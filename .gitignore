@@ -29,3 +29,16 @@ ui_*.h
 # Debug/Release 文件夹
 Debug/
 Release/
+
+# IDE 相关
+.vscode/
+.idea/
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+
+# 临时文件
+*.tmp
+*.bak
+*~

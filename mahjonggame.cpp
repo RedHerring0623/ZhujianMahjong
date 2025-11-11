@@ -3,7 +3,10 @@
 #include <algorithm>
 
 MahjongGame::MahjongGame(QObject *parent)
-    : Game(parent), m_wallIndex(0), m_dealerIndex(0) {}
+    : Game(parent), m_wallIndex(0), m_dealerIndex(0) {
+    // 初始化麻将算法引擎
+    m_logic.initialize();
+}
 
 MahjongGame::~MahjongGame() {}
 
@@ -16,6 +19,9 @@ bool MahjongGame::start() {
 
     shuffleWall();
 
+    // 随机选择癞子牌
+    selectLaiziTile();
+
     // 设置庄家（默认0）与初始轮次
     m_dealerIndex = 0;
     setCurrentPlayerIndex(m_dealerIndex);
@@ -24,9 +30,46 @@ bool MahjongGame::start() {
     sortAllHands();
 
     setState(GameState::Running);
-    m_turnHasDrawn = false; // 庄家可直接出牌（14张），其余需先摸
+    m_turnHasDrawn = true; // 庄家已持有14张，可直接出牌
     emit gameStarted();
+
+    // 若庄家是机器人或自动流程，先自动摸牌（若需要）
+    const QString dealerId = currentPlayerId();
+    if (!dealerId.isEmpty()) {
+        emit turnChanged(currentPlayerIndex(), dealerId);
+    }
     return true;
+}
+
+void MahjongGame::selectLaiziTile() {
+    // 从所有可能的牌中随机选择一张作为癞子
+    // 可选范围：万1-9，筒1-9，条1-9（共27种）
+    QVector<MahjongTile> possibleLaizi;
+    
+    // 添加所有数字牌
+    for (int r = 1; r <= 9; ++r) {
+        possibleLaizi.push_back({TileSuit::Characters, r}); // 万
+        possibleLaizi.push_back({TileSuit::Dots, r});       // 筒
+        possibleLaizi.push_back({TileSuit::Bamboo, r});     // 条
+    }
+    
+    // 也可以选择风牌和箭牌
+    for (int r = 1; r <= 4; ++r) {
+        possibleLaizi.push_back({TileSuit::Winds, r});      // 东南西北
+    }
+    for (int r = 1; r <= 3; ++r) {
+        possibleLaizi.push_back({TileSuit::Dragons, r});    // 中发白
+    }
+    
+    // 随机选择
+    int randomIndex = QRandomGenerator::global()->bounded(possibleLaizi.size());
+    m_laiziTile = possibleLaizi[randomIndex];
+    m_hasLaizi = true;
+    
+    // 通知算法引擎
+    m_logic.setLaiziTile(m_laiziTile);
+    
+    emit laiziSelected(m_laiziTile);
 }
 
 void MahjongGame::buildStandardWall() {
@@ -93,6 +136,43 @@ const QVector<MahjongTile> &MahjongGame::handOf(const QString &userId) const {
     return it.value();
 }
 
+const QVector<Meld> &MahjongGame::meldsOf(const QString &userId) const {
+    static const QVector<Meld> empty;
+    auto it = m_melds.find(userId);
+    if (it == m_melds.end()) return empty;
+    return it.value();
+}
+
+MahjongTile MahjongGame::getLastDiscard() const {
+    if (m_discards.isEmpty()) return {TileSuit::Characters, 0};
+    return m_discards.last();
+}
+
+QString MahjongGame::getLastDiscardPlayer() const {
+    return m_lastDiscardPlayer;
+}
+
+QString MahjongGame::getUpstreamPlayer(const QString &userId) const {
+    const auto &players = playerIds();
+    for (int i = 0; i < players.size(); ++i) {
+        if (players[i] == userId) {
+            int upstreamIndex = (i - 1 + players.size()) % players.size();
+            return players[upstreamIndex];
+        }
+    }
+    return QString();
+}
+
+int MahjongGame::countTileInHand(const QString &userId, const MahjongTile &tile) const {
+    auto it = m_hands.find(userId);
+    if (it == m_hands.end()) return 0;
+    int count = 0;
+    for (const auto &t : it.value()) {
+        if (t == tile) ++count;
+    }
+    return count;
+}
+
 int MahjongGame::suitOrder(TileSuit suit) {
     switch (suit) {
     case TileSuit::Characters: return 0; // 万
@@ -122,25 +202,400 @@ void MahjongGame::sortAllHands() {
     }
 }
 
-bool MahjongGame::canConcealedKong(const QString &userId) const {
+// ========== 副露判断 ==========
+
+bool MahjongGame::canPeng(const QString &userId) const {
+    if (m_discards.isEmpty()) return false;
+    if (m_lastDiscardPlayer.isEmpty()) return false;
+    MahjongTile lastTile = getLastDiscard();
+    return countTileInHand(userId, lastTile) >= 2;
+}
+
+bool MahjongGame::canChi(const QString &userId) const {
+    if (m_discards.isEmpty()) return false;
+    // 只能吃上家的牌
+    if (getUpstreamPlayer(userId) != getLastDiscardPlayer()) return false;
+    
+    MahjongTile lastTile = getLastDiscard();
+    // 只能吃数字牌
+    if (lastTile.suit != TileSuit::Characters && 
+        lastTile.suit != TileSuit::Bamboo && 
+        lastTile.suit != TileSuit::Dots) {
+        return false;
+    }
+    
     auto it = m_hands.find(userId);
     if (it == m_hands.end()) return false;
     const auto &hand = it.value();
-    // 简化：检查有无四张相同的牌
-    for (int i = 0; i < hand.size(); ++i) {
-        int count = 1;
-        for (int j = i + 1; j < hand.size(); ++j) {
-            if (hand[i] == hand[j]) ++count;
+    
+    // 检查三种吃法：低位（X,X+1,X+2）、中位（X-1,X,X+1）、高位（X-2,X-1,X）
+    int rank = lastTile.rank;
+    
+    // 低位吃：需要 rank+1 和 rank+2
+    bool canChiLow = (rank <= 7);
+    if (canChiLow) {
+        bool hasNext = false, hasNextNext = false;
+        for (const auto &t : hand) {
+            if (t.suit == lastTile.suit && t.rank == rank + 1) hasNext = true;
+            if (t.suit == lastTile.suit && t.rank == rank + 2) hasNextNext = true;
         }
-        if (count >= 4) return true;
+        if (hasNext && hasNextNext) return true;
+    }
+    
+    // 中位吃：需要 rank-1 和 rank+1
+    bool canChiMid = (rank >= 2 && rank <= 8);
+    if (canChiMid) {
+        bool hasPrev = false, hasNext = false;
+        for (const auto &t : hand) {
+            if (t.suit == lastTile.suit && t.rank == rank - 1) hasPrev = true;
+            if (t.suit == lastTile.suit && t.rank == rank + 1) hasNext = true;
+        }
+        if (hasPrev && hasNext) return true;
+    }
+    
+    // 高位吃：需要 rank-2 和 rank-1
+    bool canChiHigh = (rank >= 3);
+    if (canChiHigh) {
+        bool hasPrevPrev = false, hasPrev = false;
+        for (const auto &t : hand) {
+            if (t.suit == lastTile.suit && t.rank == rank - 2) hasPrevPrev = true;
+            if (t.suit == lastTile.suit && t.rank == rank - 1) hasPrev = true;
+        }
+        if (hasPrevPrev && hasPrev) return true;
+    }
+    
+    return false;
+}
+
+bool MahjongGame::canMingGang(const QString &userId) const {
+    if (m_discards.isEmpty()) return false;
+    MahjongTile lastTile = getLastDiscard();
+    return countTileInHand(userId, lastTile) >= 3;
+}
+
+bool MahjongGame::canAnGang(const QString &userId) const {
+    auto it = m_hands.find(userId);
+    if (it == m_hands.end()) return false;
+    const auto &hand = it.value();
+    for (int i = 0; i < hand.size(); ++i) {
+        if (countTileInHand(userId, hand[i]) >= 4) return true;
     }
     return false;
 }
 
-bool MahjongGame::canWin(const QString &userId) const {
-    // 占位：后续实现胡牌判定，这里先返回 false
-    Q_UNUSED(userId);
+bool MahjongGame::canJiaGang(const QString &userId) const {
+    auto it = m_hands.find(userId);
+    if (it == m_hands.end()) return false;
+    auto meldIt = m_melds.find(userId);
+    if (meldIt == m_melds.end()) return false;
+    
+    const auto &hand = it.value();
+    const auto &melds = meldIt.value();
+    
+    // 检查是否有碰过的牌，且手中还有一张相同的
+    for (const auto &meld : melds) {
+        if (meld.type == MeldType::Peng && !meld.tiles.isEmpty()) {
+            MahjongTile tile = meld.tiles[0];
+            if (countTileInHand(userId, tile) >= 1) return true;
+        }
+    }
     return false;
+}
+
+// ========== 副露操作 ==========
+
+bool MahjongGame::doPeng(const QString &userId) {
+    if (!canPeng(userId)) return false;
+    
+    MahjongTile tile = m_discards.takeLast();
+    QString sourcePlayer = m_lastDiscardPlayer;
+    auto &hand = m_hands[userId];
+    
+    // 从手牌中移除2张相同的牌
+    int removed = 0;
+    for (int i = hand.size() - 1; i >= 0 && removed < 2; --i) {
+        if (hand[i] == tile) {
+            hand.removeAt(i);
+            ++removed;
+        }
+    }
+    
+    // 添加副露
+    Meld meld;
+    meld.type = MeldType::Peng;
+    meld.tiles = {tile, tile, tile};
+    meld.fromPlayer = sourcePlayer;
+    m_melds[userId].push_back(meld);
+    
+    emit meldMade(userId, meld);
+    sortHand(userId);
+    
+    // 碰牌后轮到该玩家出牌
+    setCurrentPlayerById(userId);
+    m_turnHasDrawn = true; // 标记为已摸牌状态
+    return true;
+}
+
+bool MahjongGame::doChi(const QString &userId, int chiType) {
+    if (!canChi(userId)) return false;
+    
+    MahjongTile tile = m_discards.takeLast();
+    QString sourcePlayer = m_lastDiscardPlayer;
+    auto &hand = m_hands[userId];
+
+    QVector<MahjongTile> chiTiles;
+    chiTiles.push_back(tile);
+
+    // 根据吃法类型，从手牌中移除对应的牌
+    int rank = tile.rank;
+    if (chiType == 0) { // 低位吃：X, X+1, X+2
+        for (int i = hand.size() - 1; i >= 0; --i) {
+            if (hand[i].suit == tile.suit && hand[i].rank == rank + 1) {
+                chiTiles.push_back(hand[i]);
+                hand.removeAt(i);
+                break;
+            }
+        }
+        for (int i = hand.size() - 1; i >= 0; --i) {
+            if (hand[i].suit == tile.suit && hand[i].rank == rank + 2) {
+                chiTiles.push_back(hand[i]);
+                hand.removeAt(i);
+                break;
+            }
+        }
+    } else if (chiType == 1) { // 中位吃：X-1, X, X+1
+        for (int i = hand.size() - 1; i >= 0; --i) {
+            if (hand[i].suit == tile.suit && hand[i].rank == rank - 1) {
+                chiTiles.push_back(hand[i]);
+                hand.removeAt(i);
+                break;
+            }
+        }
+        for (int i = hand.size() - 1; i >= 0; --i) {
+            if (hand[i].suit == tile.suit && hand[i].rank == rank + 1) {
+                chiTiles.push_back(hand[i]);
+                hand.removeAt(i);
+                break;
+            }
+        }
+    } else { // 高位吃：X-2, X-1, X
+        for (int i = hand.size() - 1; i >= 0; --i) {
+            if (hand[i].suit == tile.suit && hand[i].rank == rank - 2) {
+                chiTiles.push_back(hand[i]);
+                hand.removeAt(i);
+                break;
+            }
+        }
+        for (int i = hand.size() - 1; i >= 0; --i) {
+            if (hand[i].suit == tile.suit && hand[i].rank == rank - 1) {
+                chiTiles.push_back(hand[i]);
+                hand.removeAt(i);
+                break;
+            }
+        }
+    }
+    
+    Meld meld;
+    meld.type = MeldType::Chi;
+    meld.tiles = chiTiles;
+    meld.fromPlayer = sourcePlayer;
+    m_melds[userId].push_back(meld);
+    
+    emit meldMade(userId, meld);
+    sortHand(userId);
+    
+    // 吃牌后轮到该玩家出牌
+    setCurrentPlayerById(userId);
+    m_turnHasDrawn = true;
+    m_lastDiscardPlayer.clear();
+    return true;
+}
+
+bool MahjongGame::doMingGang(const QString &userId) {
+    if (!canMingGang(userId)) return false;
+    
+    MahjongTile tile = m_discards.takeLast();
+    auto &hand = m_hands[userId];
+    
+    // 从手牌中移除3张
+    int removed = 0;
+    for (int i = hand.size() - 1; i >= 0 && removed < 3; --i) {
+        if (hand[i] == tile) {
+            hand.removeAt(i);
+            ++removed;
+        }
+    }
+    
+    Meld meld;
+    meld.type = MeldType::MingGang;
+    meld.tiles = {tile, tile, tile, tile};
+    meld.fromPlayer = sourcePlayer;
+    m_melds[userId].push_back(meld);
+    
+    emit meldMade(userId, meld);
+    sortHand(userId);
+    
+    // 杠后需要补牌
+    setCurrentPlayerById(userId);
+    drawTile(); // 自动摸一张
+    return true;
+}
+
+bool MahjongGame::doAnGang(const QString &userId, int handIndex) {
+    auto &hand = m_hands[userId];
+    if (handIndex < 0 || handIndex >= hand.size()) return false;
+    
+    MahjongTile tile = hand[handIndex];
+    if (countTileInHand(userId, tile) < 4) return false;
+    
+    // 从手牌中移除4张
+    int removed = 0;
+    for (int i = hand.size() - 1; i >= 0 && removed < 4; --i) {
+        if (hand[i] == tile) {
+            hand.removeAt(i);
+            ++removed;
+        }
+    }
+    
+    Meld meld;
+    meld.type = MeldType::AnGang;
+    meld.tiles = {tile, tile, tile, tile};
+    meld.fromPlayer = userId; // 暗杠来自自己
+    m_melds[userId].push_back(meld);
+    
+    emit meldMade(userId, meld);
+    sortHand(userId);
+    
+    // 杠后补牌
+    setCurrentPlayerById(userId);
+    drawTile();
+    return true;
+}
+
+bool MahjongGame::doJiaGang(const QString &userId, int handIndex) {
+    auto &hand = m_hands[userId];
+    if (handIndex < 0 || handIndex >= hand.size()) return false;
+    
+    MahjongTile tile = hand[handIndex];
+    auto &melds = m_melds[userId];
+    
+    // 找到对应的碰
+    for (auto &meld : melds) {
+        if (meld.type == MeldType::Peng && !meld.tiles.isEmpty() && meld.tiles[0] == tile) {
+            // 升级为加杠
+            meld.type = MeldType::JiaGang;
+            meld.tiles.push_back(tile);
+            
+            // 从手牌中移除
+            hand.removeAt(handIndex);
+            
+            emit meldMade(userId, meld);
+            sortHand(userId);
+            
+            // 杠后补牌
+            setCurrentPlayerById(userId);
+            drawTile();
+            return true;
+        }
+    }
+    return false;
+}
+
+// ========== 胡牌判断 ==========
+
+bool MahjongGame::canWin(const QString &userId) const {
+    auto it = m_hands.find(userId);
+    if (it == m_hands.end()) return false;
+    return m_logic.isHu(it.value());
+}
+
+bool MahjongGame::canWinByDiscard(const QString &userId) const {
+    if (m_discards.isEmpty()) return false;
+    auto it = m_hands.find(userId);
+    if (it == m_hands.end()) return false;
+    
+    // 临时添加最后打出的牌来判断是否能胡
+    QVector<MahjongTile> testHand = it.value();
+    testHand.push_back(getLastDiscard());
+    return m_logic.isHu(testHand);
+}
+
+bool MahjongGame::doWin(const QString &userId) {
+    if (!canWin(userId)) return false;
+    
+    bool isMenQing = m_melds[userId].isEmpty(); // 没有副露
+    bool isZiMo = true;
+    
+    auto result = calculateFans(userId, isMenQing, isZiMo);
+    emit playerWon(userId, QString(), result);
+    
+    setState(GameState::Finished);
+    return true;
+}
+
+bool MahjongGame::doWinByDiscard(const QString &userId) {
+    if (!canWinByDiscard(userId)) return false;
+    
+    // 将最后打出的牌加入手牌
+    MahjongTile tile = m_discards.takeLast();
+    m_hands[userId].push_back(tile);
+    
+    bool isMenQing = m_melds[userId].isEmpty();
+    bool isZiMo = false;
+    
+    auto result = calculateFans(userId, isMenQing, isZiMo);
+    emit playerWon(userId, m_lastDiscardPlayer, result);
+    
+    setState(GameState::Finished);
+    return true;
+}
+
+bool MahjongGame::isTing(const QString &userId) const {
+    auto it = m_hands.find(userId);
+    if (it == m_hands.end()) return false;
+    return m_logic.isTing(it.value());
+}
+
+QVector<MahjongTile> MahjongGame::getTingCards(const QString &userId) const {
+    auto it = m_hands.find(userId);
+    if (it == m_hands.end()) return {};
+    return m_logic.getTingCards(it.value());
+}
+
+MahjongLogic::FanResult MahjongGame::calculateFans(const QString &userId, bool isMenQing, bool isZiMo) const {
+    auto it = m_hands.find(userId);
+    if (it == m_hands.end()) return {};
+    
+    auto result = m_logic.calculateFans(it.value());
+    
+    // 添加门清番
+    if (isMenQing) {
+        result.extraFans.push_back(ExtraFan::MenQing);
+        result.totalScore += MahjongLogic::extraFanScore(ExtraFan::MenQing);
+    }
+    
+    // 添加自摸番
+    if (isZiMo) {
+        result.extraFans.push_back(ExtraFan::ZiMo);
+        result.totalScore += MahjongLogic::extraFanScore(ExtraFan::ZiMo);
+    }
+    
+    // 计算根（暗杠）
+    auto meldIt = m_melds.find(userId);
+    if (meldIt != m_melds.end()) {
+        int genCount = 0;
+        for (const auto &meld : meldIt.value()) {
+            if (meld.type == MeldType::AnGang || meld.type == MeldType::JiaGang) {
+                ++genCount;
+            }
+        }
+        for (int i = 0; i < genCount; ++i) {
+            result.extraFans.push_back(ExtraFan::Gen);
+            result.totalScore += MahjongLogic::extraFanScore(ExtraFan::Gen);
+        }
+    }
+    
+    return result;
 }
 
 bool MahjongGame::drawTile() {
@@ -153,6 +608,10 @@ bool MahjongGame::drawTile() {
     sortHand(pid);
     m_turnHasDrawn = true;
     emit tileDrawn(pid, tile);
+
+    // 抓牌后立即判断可操作
+    emit turnChanged(currentPlayerIndex(), pid);
+
     return true;
 }
 
@@ -171,11 +630,15 @@ bool MahjongGame::discardTile(int handIndex) {
     MahjongTile tile = hand[handIndex];
     hand.erase(hand.begin() + handIndex);
     m_discards.push_back(tile);
+    m_lastDiscardPlayer = pid; // 记录打牌的玩家
 
     emit tileDiscarded(pid, tile);
 
     // 回合结束，重置摸牌标记并轮到下一位
     m_turnHasDrawn = false;
-    advanceTurn();
+    m_lastDiscardPlayer = pid;
+    if (advanceTurn()) {
+        drawTile();
+    }
     return true;
 }

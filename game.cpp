@@ -61,3 +61,10 @@ bool Game::advanceTurn() {
     setCurrentPlayerIndex(next);
     return true;
 }
+
+void Game::setCurrentPlayerById(const QString &userId) {
+    int idx = m_playerIds.indexOf(userId);
+    if (idx >= 0) {
+        setCurrentPlayerIndex(idx);
+    }
+}

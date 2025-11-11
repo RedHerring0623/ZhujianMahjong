@@ -49,6 +49,7 @@ protected:
     void setPlayers(const QVector<QString> &players);
     void setCurrentPlayerIndex(int index);
     bool advanceTurn(); // 顺序轮转
+    void setCurrentPlayerById(const QString &userId);
 
 protected:
     QString m_gameId;

@@ -18,7 +18,8 @@ SOURCES += \
     gamecontrol.cpp \
     gamemanager.cpp \
     mahjongwidget.cpp \
-    mahjongtile.cpp
+    mahjongtile.cpp \
+    mahjonglogic.cpp
 
 HEADERS += \
     mainwindow.h \
@@ -29,7 +30,8 @@ HEADERS += \
     gamecontrol.h \
     gamemanager.h \
     mahjongwidget.h \
-    mahjongtile.h
+    mahjongtile.h \
+    mahjonglogic.h
 
 # Default rules for deployment.
 qnx: target.path = /tmp/$${TARGET}/bin

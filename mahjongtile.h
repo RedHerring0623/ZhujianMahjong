@@ -20,6 +20,10 @@ struct MahjongTile {
     bool operator==(const MahjongTile &other) const {
         return suit == other.suit && rank == other.rank;
     }
+    
+    bool operator!=(const MahjongTile &other) const {
+        return !(*this == other);
+    }
 };
 
 #endif // MAHJONGTILE_H
