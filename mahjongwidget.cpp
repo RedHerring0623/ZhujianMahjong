@@ -22,6 +22,7 @@ void MahjongWidget::createDemoRoom() {
     m_room->join(QStringLiteral("U2"));
     m_room->join(QStringLiteral("U3"));
     m_room->join(QStringLiteral("U4"));
+    m_playerDiscards.clear();
     update();
 }
 
@@ -134,6 +135,11 @@ void MahjongWidget::onPeng() {
     auto game = m_room->mahjong();
     const QString currentUser = game->currentPlayerId();
     if (game->doPeng(currentUser)) {
+        const QString source = game->lastDiscardPlayer();
+        if (!source.isEmpty()) {
+            m_playerDiscards[source] = game->riverOf(source);
+        }
+        m_playerDiscards[currentUser] = game->riverOf(currentUser);
         updateActionButtons();
         update();
     }
@@ -144,6 +150,11 @@ void MahjongWidget::onChi(int chiType) {
     auto game = m_room->mahjong();
     const QString currentUser = game->currentPlayerId();
     if (game->doChi(currentUser, chiType)) {
+        const QString source = game->lastDiscardPlayer();
+        if (!source.isEmpty()) {
+            m_playerDiscards[source] = game->riverOf(source);
+        }
+        m_playerDiscards[currentUser] = game->riverOf(currentUser);
         updateActionButtons();
         update();
     }
@@ -154,6 +165,7 @@ void MahjongWidget::onMingGang() {
     auto game = m_room->mahjong();
     const QString currentUser = game->currentPlayerId();
     if (game->doMingGang(currentUser)) {
+        m_playerDiscards[currentUser] = game->riverOf(currentUser);
         updateActionButtons();
         update();
     }
@@ -164,6 +176,7 @@ void MahjongWidget::onAnGang(int handIndex) {
     auto game = m_room->mahjong();
     const QString currentUser = game->currentPlayerId();
     if (game->doAnGang(currentUser, handIndex)) {
+        m_playerDiscards[currentUser] = game->riverOf(currentUser);
         updateActionButtons();
         update();
     }
@@ -174,6 +187,7 @@ void MahjongWidget::onJiaGang(int handIndex) {
     auto game = m_room->mahjong();
     const QString currentUser = game->currentPlayerId();
     if (game->doJiaGang(currentUser, handIndex)) {
+        m_playerDiscards[currentUser] = game->riverOf(currentUser);
         updateActionButtons();
         update();
     }
@@ -207,11 +221,24 @@ void MahjongWidget::connectGameSignals() {
     auto game = m_room->mahjong();
     if (!game) return;
     connect(game.get(), &MahjongGame::tileDiscarded, this, &MahjongWidget::onTileDiscarded);
+    connect(game.get(), &MahjongGame::meldMade, this, &MahjongWidget::onMeldMade);
     connect(game.get(), &MahjongGame::laiziSelected, this, &MahjongWidget::onLaiziSelected);
 }
 
 void MahjongWidget::onTileDiscarded(const QString &userId, const MahjongTile &tile) {
     m_playerDiscards[userId].push_back(tile);
+    updateActionButtons();
+    update();
+}
+
+void MahjongWidget::onMeldMade(const QString &userId, const Meld &meld) {
+    Q_UNUSED(userId);
+    if (m_room) {
+        auto game = m_room->mahjong();
+        if (game) {
+            m_playerDiscards[userId] = game->riverOf(userId);
+        }
+    }
     updateActionButtons();
     update();
 }
@@ -359,7 +386,7 @@ void MahjongWidget::drawBottomPlayer(QPainter &p, const QRect &area, const QStri
     auto game = m_room->mahjong();
     const auto &hand = game->handOf(userId);
     const auto &melds = game->meldsOf(userId);
-    const auto &discards = m_playerDiscards.value(userId);
+    const auto &discards = game->riverOf(userId);
     bool isCurrentPlayer = (game->currentPlayerIndex() == 0);
     
     // 绘制玩家名称
@@ -391,7 +418,7 @@ void MahjongWidget::drawTopPlayer(QPainter &p, const QRect &area, const QString 
     auto game = m_room->mahjong();
     const auto &hand = game->handOf(userId);
     const auto &melds = game->meldsOf(userId);
-    const auto &discards = m_playerDiscards.value(userId);
+    const auto &discards = game->riverOf(userId);
     bool isCurrentPlayer = (game->currentPlayerIndex() == 2);
     
     // 绘制玩家名称
@@ -423,7 +450,7 @@ void MahjongWidget::drawLeftPlayer(QPainter &p, const QRect &area, const QString
     auto game = m_room->mahjong();
     const auto &hand = game->handOf(userId);
     const auto &melds = game->meldsOf(userId);
-    const auto &discards = m_playerDiscards.value(userId);
+    const auto &discards = game->riverOf(userId);
     bool isCurrentPlayer = (game->currentPlayerIndex() == 3);
     
     // 绘制玩家名称（竖向）
@@ -455,7 +482,7 @@ void MahjongWidget::drawRightPlayer(QPainter &p, const QRect &area, const QStrin
     auto game = m_room->mahjong();
     const auto &hand = game->handOf(userId);
     const auto &melds = game->meldsOf(userId);
-    const auto &discards = m_playerDiscards.value(userId);
+    const auto &discards = game->riverOf(userId);
     bool isCurrentPlayer = (game->currentPlayerIndex() == 1);
     
     // 绘制玩家名称（竖向）

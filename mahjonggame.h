@@ -63,11 +63,15 @@ public:
     QVector<MahjongTile> getTingCards(const QString &userId) const; // 获取听牌列表
     MahjongLogic::FanResult calculateFans(const QString &userId, bool isMenQing, bool isZiMo) const; // 计算番数
 
+    void removeLastDiscardFromRiver(const MahjongTile &tile);
+    QString lastDiscardPlayer() const { return m_lastDiscardPlayer; }
+
     // 访问接口
     const QVector<MahjongTile> &wall() const { return m_wall; }
     const QVector<MahjongTile> &discards() const { return m_discards; }
     const QVector<MahjongTile> &handOf(const QString &userId) const;
     const QVector<Meld> &meldsOf(const QString &userId) const;
+    const QVector<MahjongTile> &riverOf(const QString &userId) const;
     MahjongTile getLaiziTile() const { return m_laiziTile; }
     bool hasLaizi() const { return m_hasLaizi; }
     MahjongTile getLastDiscard() const;
@@ -98,7 +102,8 @@ private:
     QString getUpstreamPlayer(const QString &userId) const; // 获取上家
     
     QVector<MahjongTile> m_wall; // 牌墙
-    QVector<MahjongTile> m_discards; // 弃牌堆
+    QVector<MahjongTile> m_discards; // 弃牌堆（全局顺序）
+    QHash<QString, QVector<MahjongTile>> m_playerRivers; // 玩家牌河
     QHash<QString, QVector<MahjongTile>> m_hands; // 玩家手牌
     QHash<QString, QVector<Meld>> m_melds; // 玩家副露
     int m_wallIndex; // 下一张摸牌位置

@@ -30,6 +30,7 @@ public slots:
     void onWin();
     void onWinByDiscard();
     void onTileDiscarded(const QString &userId, const MahjongTile &tile);
+    void onMeldMade(const QString &userId, const Meld &meld);
     void onLaiziSelected(const MahjongTile &tile);
 
 protected:
@@ -83,7 +84,7 @@ private:
     QHash<QString, QVector<QRect>> m_handTileRects;
     
     // 存储每个玩家的出牌记录
-    QHash<QString, QVector<MahjongTile>> m_playerDiscards;
+    QHash<QString, QVector<MahjongTile>> m_playerDiscards; // 玩家牌河
 };
 
 #endif // MAHJONGWIDGET_H
