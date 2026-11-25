@@ -1,0 +1,407 @@
+extends Control
+
+const Round = preload("res://game/round.gd")
+const Tiles = preload("res://game/tiles.gd")
+const Art = preload("res://ui/art.gd")
+const HandTile = preload("res://ui/hand_tile.gd")
+const Guide = preload("res://game/fan_guide.gd")
+const SEATS := ["我", "右家", "对家", "左家"]
+const ACTIONS := {"win":"胡牌", "pung":"碰", "kong":"明杠", "chow":"吃", "concealed":"暗杠", "added":"补杠"}
+const CREAM := Color("#f0ebd9")
+const FELT := Color("#17483e")
+
+var game := Round.new()
+var font := SystemFont.new()
+var heading := SystemFont.new()
+var controls := Control.new()
+var table_light := GradientTexture2D.new()
+var rules_open := false
+var fans_open := false
+var delay := 0.0
+var local_claims := []
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC"])
+	heading.font_names = PackedStringArray(["STZhongsong", "SimSun", "Noto Serif CJK SC"])
+	var gradient := Gradient.new()
+	gradient.colors = PackedColorArray([Color(0.35,0.56,0.43,0.25), Color(0.35,0.56,0.43,0)])
+	table_light.gradient = gradient
+	table_light.fill = GradientTexture2D.FILL_RADIAL
+	table_light.fill_from = Vector2(0.5,0.46)
+	table_light.fill_to = Vector2(1.0,0.46)
+	add_child(controls)
+	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	controls.mouse_filter = MOUSE_FILTER_IGNORE
+	game.rng.randomize()
+	_new_hand()
+
+func _new_hand() -> void:
+	game.start_hand()
+	_refresh()
+
+func _process(delta: float) -> void:
+	if rules_open or game.phase == Round.Phase.FINISHED:
+		return
+	if game.phase == Round.Phase.DISCARD and game.turn == 0:
+		return
+	if game.phase == Round.Phase.CLAIM and not local_claims.is_empty():
+		return
+	delay -= delta
+	if delay > 0:
+		return
+	if game.phase == Round.Phase.CLAIM:
+		_resolve({})
+	elif game.can_self_win():
+		game.self_win()
+		_refresh()
+	else:
+		var kongs := game.own_kongs()
+		if not kongs.is_empty():
+			game.declare_kong(kongs[0])
+		else:
+			game.discard(game.bot_discard())
+		_refresh()
+
+func _resolve(choice: Dictionary) -> void:
+	var choices := {0:choice}
+	for seat in range(1, 4):
+		choices[seat] = game.bot_claim(seat)
+	game.resolve(choices)
+	_refresh()
+
+func _discard(tile: int) -> void:
+	if game.turn == 0 and game.discard(tile):
+		_refresh()
+
+func _self_win() -> void:
+	if game.turn == 0 and game.self_win():
+		_refresh()
+
+func _kong(choice: Dictionary) -> void:
+	if game.turn == 0 and game.declare_kong(choice):
+		_refresh()
+
+func _toggle_rules() -> void:
+	rules_open = not rules_open
+	fans_open = false
+	_refresh()
+
+func _toggle_fans() -> void:
+	fans_open = not fans_open
+	_refresh()
+
+func _button(caption: String, rect: Rect2, action: Callable, primary := false) -> Button:
+	var b := Button.new()
+	b.text = caption
+	b.position = rect.position
+	b.size = rect.size
+	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	b.add_theme_font_override("font", font)
+	b.add_theme_font_size_override("font_size", 18)
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var skin := StyleBoxFlat.new()
+		skin.set_corner_radius_all(7)
+		skin.set_border_width_all(1)
+		skin.border_color = Art.GOLD if state == "focus" or primary else Art.LINE
+		skin.bg_color = (Art.GOLD if state == "normal" else Color("#edcf8d")) if primary else (Color("#193b32") if state == "normal" else Color("#2a5145"))
+		if state == "focus":
+			skin.draw_center = false
+		b.add_theme_stylebox_override(state, skin)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(state, Color("#1d382d") if primary else CREAM)
+	b.pressed.connect(action)
+	controls.add_child(b)
+	return b
+
+func _refresh() -> void:
+	for child in controls.get_children():
+		controls.remove_child(child)
+		child.queue_free()
+	local_claims = game.claims(0)
+	delay = 0.55 if game.phase == Round.Phase.CLAIM else 0.8
+	queue_redraw()
+	if rules_open:
+		if fans_open:
+			_add_fan_guide()
+			_button("返回说明", Rect2(512, 732, 195, 45), _toggle_fans)
+			_button("返回牌桌", Rect2(734, 732, 195, 45), _toggle_rules, true)
+		else:
+			_button("完整番表", Rect2(515, 643, 190, 48), _toggle_fans)
+			_button("返回牌桌", Rect2(735, 643, 190, 48), _toggle_rules, true)
+		return
+	_button("玩法说明", Rect2(1266, 24, 122, 41), _toggle_rules)
+	_make_hand()
+	if game.phase == Round.Phase.FINISHED:
+		if game.winner >= 0:
+			var rows := _scroll_rows(Rect2(483, 365, 475, 85))
+			var grid := GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 22)
+			rows.add_child(grid)
+			for pattern in game.winning_score.patterns:
+				_add_line(grid, pattern + " 番", 18, CREAM)
+		_button("开始下一局", Rect2(620, 567, 200, 44), _new_hand, true)
+		return
+	var actions := []
+	if game.phase == Round.Phase.CLAIM and not local_claims.is_empty():
+		for option in local_claims:
+			var caption: String = ACTIONS[option.kind]
+			if option.kind == "chow":
+				caption += " " + str(option.first % 9 + 1) + str(option.first % 9 + 2) + str(option.first % 9 + 3)
+			actions.append([caption, _resolve.bind(option), option.kind == "win"])
+		actions.append(["过", _resolve.bind({}), false])
+	elif game.phase == Round.Phase.DISCARD and game.turn == 0:
+		if game.can_self_win():
+			actions.append(["自摸胡牌", _self_win, true])
+		for option in game.own_kongs():
+			actions.append([ACTIONS[option.kind] + " " + Tiles.title(option.tile), _kong.bind(option), false])
+	var right := 1384.0
+	actions.reverse()
+	for item in actions:
+		var width := maxf(66.0, font.get_string_size(item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 26)
+		right -= width
+		_button(item[0], Rect2(right, 694, width, 40), item[1], item[2])
+		right -= 9
+
+func _ordered_hand(seat: int) -> Array:
+	var values: Array = game.hands[seat].duplicate()
+	values.sort_custom(func(a: int, b: int): return (-1 if a == game.wildcard else a) < (-1 if b == game.wildcard else b))
+	return values
+
+func _make_hand() -> void:
+	var values := _ordered_hand(0)
+	var separate := game.phase == Round.Phase.DISCARD and game.turn == 0 and game.drawn >= 0 and game.drawn != game.wildcard
+	if separate:
+		values.erase(game.drawn)
+		values.append(game.drawn)
+	var width := 68.0
+	var total := values.size() * (width + 6) - 6 + (17 if separate else 0)
+	var x := (1440.0 - total) / 2.0
+	for index in range(values.size()):
+		if separate and index == values.size() - 1:
+			x += 17
+		var b := HandTile.new()
+		b.tile = values[index]
+		b.is_wildcard = b.tile == game.wildcard
+		b.add_theme_font_override("font", font)
+		b.playable = game.turn == 0 and game.phase == Round.Phase.DISCARD
+		b.disabled = not b.playable
+		b.position = Vector2(x, 751)
+		b.size = Vector2(width, 108)
+		b.tooltip_text = Tiles.title(b.tile) + (" · 癞子" if b.is_wildcard else "")
+		b.pressed.connect(_discard.bind(b.tile))
+		controls.add_child(b)
+		x += width + 6
+
+func _draw() -> void:
+	draw_rect(Rect2(0, 0, 1440, 900), Color("#0c201e"))
+	# Bamboo seal and masthead.
+	Art.box(self, Rect2(49, 22, 42, 44), Color("#d2b77e"), 8)
+	for i in range(3):
+		var p := Vector2(61 + i * 8, 53 - i * 2)
+		draw_line(p, p + Vector2(1, -20), Color("#214737"), 2, true)
+		draw_line(p + Vector2(0, -9), p + Vector2(5, -14), Color("#214737"), 2, true)
+	Art.label(self, heading, Vector2(108, 57), "竹间麻将", 34, CREAM)
+	draw_line(Vector2(271, 32), Vector2(271, 57), Art.LINE, 1)
+	Art.label(self, font, Vector2(294, 51), "四人牌桌", 18, Art.DIM)
+	if game.wildcard >= 0:
+		Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
+		Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)
+	Art.label(self, font, Vector2(920, 51), "%s风圈 · 第 %02d 局     /     %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 318, HORIZONTAL_ALIGNMENT_RIGHT)
+	Art.box(self, Rect2(36, 88, 1368, 576), Color("#233c33"), 26, Color("#64745a"))
+	Art.box(self, Rect2(43, 95, 1354, 562), FELT, 22, Color("#77917a"))
+	Art.box(self, Rect2(53, 105, 1334, 542), FELT, 18, Color("#386357"))
+	draw_texture_rect(table_light, Rect2(60,110,1320,530), false)
+	_draw_bamboo(Vector2(88,238), 1)
+	_draw_bamboo(Vector2(1352,513), -1)
+	for point in [Vector2(77,128), Vector2(1363,128), Vector2(77,625), Vector2(1363,625)]:
+		draw_circle(point, 2.5, Art.GOLD, true, -1, true)
+	_draw_compass()
+	_draw_opponent(2, Vector2(720, 132))
+	_draw_opponent(3, Vector2(191, 315))
+	_draw_opponent(1, Vector2(1249, 315))
+	_draw_river(2, Vector2(553, 200), 12)
+	_draw_river(0, Vector2(553, 478), 12)
+	_draw_river(3, Vector2(317, 316), 8)
+	_draw_river(1, Vector2(901, 316), 8)
+	_draw_melds(0, Vector2(720, 588))
+	Art.label(self, font, Vector2(85, 622), game.last_play, 17, Color("#b0c8b8"))
+	var human_turn := game.turn == 0 and game.phase == Round.Phase.DISCARD
+	var status := "等待出牌"
+	if game.phase == Round.Phase.FINISHED:
+		status = "本局结束"
+	elif not local_claims.is_empty():
+		status = "请选择操作"
+	elif human_turn:
+		status = "请出牌"
+	elif game.phase == Round.Phase.CLAIM:
+		status = "等待应牌"
+	Art.label(self, font, Vector2(1120, 622), status, 18, Art.GOLD, 234, HORIZONTAL_ALIGNMENT_RIGHT)
+	Art.label(self, heading, Vector2(55, 725), "我的手牌", 30, CREAM)
+	Art.label(self, font, Vector2(205, 723), "%s · %d 花 · %d 分" % [game.seat_name(0).left(2), game.flowers[0].size(), game.scores[0]], 18, Art.GOLD)
+	if human_turn:
+		Art.label(self, font, Vector2(420, 722), "点击一张手牌打出", 17, Art.DIM)
+	draw_line(Vector2(56, 871), Vector2(1384, 871), Color("#294139"), 1)
+	if game.phase == Round.Phase.FINISHED:
+		_draw_result()
+	if rules_open:
+		if fans_open:
+			draw_rect(Rect2(0, 0, 1440, 900), Color(0.02,0.06,0.05,0.84))
+			Art.box(self, Rect2(286,91,868,713), Color("#14342c"), 18, Art.GOLD)
+			Art.label(self, heading, Vector2(345,166), "国标 81 番", 38, CREAM)
+		else:
+			_draw_rules()
+
+func _draw_bamboo(origin: Vector2, direction: int) -> void:
+	var ink := Color("#376455")
+	for i in range(3):
+		var base := origin + Vector2(i * 11, i * 2) * direction
+		var step := Vector2(6 + i * 4, -16 + i * 2) * direction
+		for joint in range(5-i):
+			var node := base + step * joint
+			draw_line(node + step * 0.08, node + step * 0.94, ink, 1.5, true)
+			var branch := Vector2(15 if joint % 2 == 0 else -8, -9) * direction
+			Art.leaf(self, node + step * 0.76, branch, ink)
+
+func _draw_compass() -> void:
+	var center := Vector2(720, 374)
+	draw_circle(center, 75, Color("#19463b"), true, -1, true)
+	draw_arc(center, 75, 0, TAU, 120, Color("#78917a"), 1.4, true)
+	draw_arc(center, 68, 0, TAU, 120, Color("#476e5d"), 1, true)
+	for i in range(48):
+		var v := Vector2.RIGHT.rotated(i * TAU / 48)
+		draw_line(center + v * 69, center + v * (74 if i % 4 == 0 else 71), Color("#80957b"), 1, true)
+	Art.centered(self, font, Rect2(675, 326, 90, 65), str(game.wall.size()), 47, CREAM)
+	Art.centered(self, font, Rect2(665, 386, 110, 31), "牌墙余张", 15, Art.GOLD)
+	var offsets := [Vector2(0, 88), Vector2(89, 0), Vector2(0, -88), Vector2(-89, 0)]
+	for seat in range(4):
+		var p: Vector2 = center + offsets[seat]
+		if seat == game.turn and game.phase != Round.Phase.FINISHED:
+			draw_circle(p, 13, Art.GOLD, true, -1, true)
+		Art.centered(self, font, Rect2(p - Vector2(14,14), Vector2(28,28)), Tiles.WINDS[posmod(seat-game.dealer,4)], 16, FELT if seat == game.turn and game.phase != Round.Phase.FINISHED else Art.DIM)
+
+func _draw_opponent(seat: int, pos: Vector2) -> void:
+	var active := seat == game.turn and game.phase != Round.Phase.FINISHED
+	var text := "%s · %s   %d 花   %d 分" % [SEATS[seat], game.seat_name(seat), game.flowers[seat].size(), game.scores[seat]]
+	Art.centered(self, font, Rect2(pos - Vector2(118,17), Vector2(236,34)), text, 19, Art.GOLD if active else CREAM)
+	var n: int = game.hands[seat].size()
+	var start := pos + Vector2(-n * 6.5,20)
+	for i in range(n):
+		Art.back(self, Rect2(start + Vector2(i * 13,0), Vector2(12,20)))
+	_draw_melds(seat, pos + Vector2(0, 48))
+
+func _draw_melds(seat: int, middle: Vector2) -> void:
+	var list: Array = game.melds[seat]
+	if list.is_empty():
+		return
+	var w := 17.0 if seat != 0 else 25.0
+	var width := -5.0
+	for meld in list:
+		width += meld.tiles.size() * (w + 1) + 5
+	# Side seats wrap groups into two rows, leaving the discard area clear.
+	var wrap := seat in [1,3] and list.size() > 2
+	var x := middle.x - (73.0 if wrap else width / 2)
+	var y := middle.y
+	for index in range(list.size()):
+		if wrap and index == 2:
+			x = middle.x - 73
+			y += 30
+		var meld: Dictionary = list[index]
+		for i in range(meld.tiles.size()):
+			var rect := Rect2(x, y, w, w * 1.32)
+			if meld.kind == "concealed" and (i == 0 or i == 3):
+				Art.back(self, rect)
+			else:
+				Art.face(self, rect, meld.tiles[i])
+			x += w + 1
+		x += 5
+
+func _draw_river(seat: int, origin: Vector2, columns: int) -> void:
+	var river: Array = game.rivers[seat]
+	for index in range(river.size()):
+		var row := index / columns
+		var cell_height := 34.0
+		if river.size() > columns * 3:
+			cell_height = minf(34, 95.0 / ceilf(float(river.size()) / columns))
+		var rect := Rect2(origin + Vector2(index % columns * 28, row * cell_height), Vector2(25, minf(31,cell_height - 2)))
+		Art.face(self, rect, river[index])
+		if seat == game.last_river_seat and index == river.size()-1:
+			draw_line(rect.position + Vector2(2,1), Vector2(rect.end.x - 2, rect.position.y + 1), Art.RED, 2.6, true)
+
+func _draw_result() -> void:
+	var r := Rect2(407, 197, 626, 435)
+	Art.box(self, r, Color("#122f29"), 18, Art.GOLD)
+	Art.centered(self, heading, Rect2(426, 247, 588, 61), "流局" if game.winner < 0 else ("你胡牌了" if game.winner == 0 else game.seat_name(game.winner) + "胡牌"), 40, CREAM)
+	Art.centered(self, font, Rect2(422, 310, 596, 37), game.result, 22, Art.GOLD)
+	if game.winner >= 0:
+		var values := []
+		for meld in game.melds[game.winner]:
+			values.append_array(meld.tiles)
+		var exposed_count := values.size()
+		values.append_array(_ordered_hand(game.winner))
+		var replaced := PackedStringArray()
+		for target: int in game.winning_score.substitutions:
+			replaced.append(Tiles.title(target))
+		if not replaced.is_empty():
+			Art.centered(self, font, Rect2(422, 452, 596, 29), "癞子作 " + "、".join(replaced), 17, CREAM)
+		for i in range(values.size()):
+			var rect := Rect2(720 - values.size()*15 + i*30, 483, 28, 39)
+			Art.face(self, rect, values[i])
+			if i >= exposed_count and values[i] == game.wildcard:
+				Art.wildcard_corner(self, font, rect)
+		Art.centered(self, font, Rect2(425, 528, 590, 34), game.payment, 18, Art.DIM)
+	else:
+		Art.centered(self, font, Rect2(455, 390, 530, 44), "本局四家积分不变", 20, Art.DIM)
+
+func _draw_rules() -> void:
+	draw_rect(Rect2(0,0,1440,900), Color(0.02,0.06,0.05,0.80))
+	Art.box(self, Rect2(360, 149, 720, 570), Color("#14342c"), 18, Art.GOLD)
+	Art.label(self, heading, Vector2(414, 227), "牌桌玩法", 39, CREAM)
+	var lines := [
+		["用牌", "144 张，含八张花。摸花亮出并从牌尾补牌。"],
+		["癞子", "胡牌时可代任意牌，取最高番；吃碰杠按原牌面。"],
+		["出牌", "轮到你时自动摸牌，点击一张手牌打出。"],
+		["应牌", "上家弃牌可吃，任意一家弃牌可碰、明杠或胡。"],
+		["杠牌", "支持暗杠、明杠、补杠。杠后从牌尾补摸，可抢补杠。"],
+		["胡牌", "普通和型、七对、十三幺、不靠和组合龙等，均须够番。"],
+		["优先", "胡优先于碰、杠，再到吃。同优先级按出牌者下家起算。"],
+		["番数", "按国标 81 番相容组合计分，起和至少 8 番，花不计入门槛。"],
+		["圈风", "每四盘换圈，依次为东、南、西、北。"],
+		["积分", "未和者各付底分 8。自摸三家另付番分，点胡由放铳者另付。"]
+	]
+	for i in range(lines.size()):
+		var y := 263 + i * 39
+		Art.label(self, font, Vector2(415,y), lines[i][0], 18, Art.GOLD)
+		Art.label(self, font, Vector2(486,y), lines[i][1], 17, CREAM)
+
+func _scroll_rows(rect: Rect2) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.position = rect.position
+	scroll.size = rect.size
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	controls.add_child(scroll)
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 8)
+	scroll.add_child(rows)
+	return rows
+
+func _add_line(rows: Container, text: String, font_size: int, ink: Color) -> void:
+	var line := Label.new()
+	line.text = text
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_theme_font_override("font", font)
+	line.add_theme_font_size_override("font_size", font_size)
+	line.add_theme_color_override("font_color", ink)
+	rows.add_child(line)
+
+func _add_fan_guide() -> void:
+	var rows := _scroll_rows(Rect2(345, 198, 756, 507))
+	var last_value := -1
+	for item in McrCalculator.catalog():
+		if item.value != last_value:
+			_add_line(rows, "%d 番" % item.value, 25, Art.GOLD)
+			last_value = item.value
+		_add_line(rows, "%s　%s" % [item.name, Guide.NOTES[item.name]], 18, CREAM)

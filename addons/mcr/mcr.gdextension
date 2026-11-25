@@ -1,0 +1,8 @@
+[configuration]
+entry_symbol = "mahjong_mcr_init"
+compatibility_minimum = "4.4"
+
+[libraries]
+windows.x86_64 = "res://addons/mcr/bin/mahjong_mcr.dll"
+linux.x86_64 = "res://addons/mcr/bin/mahjong_mcr.so"
+macos = "res://addons/mcr/bin/mahjong_mcr.dylib"
