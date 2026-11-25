@@ -1,0 +1,44 @@
+extends RefCounted
+
+const SEAT_POS := [Vector2.ZERO, Vector2(1249,315), Vector2(720,132), Vector2(191,315)]
+const RIVER_ORIGIN := [Vector2(553,478), Vector2(901,316), Vector2(553,200), Vector2(317,316)]
+const HAND_FACE := Vector2(68, 93)
+const WALL := Vector2(788, 415)
+
+static func hand_slot(index: int, count: int, separate := false) -> Rect2:
+	var gap := 17 if separate else 0
+	var start := (1440.0 - (count * 74 - 6 + gap)) / 2
+	var x := start + index * 74 + (gap if index == count - 1 else 0)
+	return Rect2(Vector2(x, 758), HAND_FACE)
+
+static func back_slot(seat: int, index: int, count: int) -> Rect2:
+	var pos: Vector2 = SEAT_POS[seat] + Vector2(-count * 6.5 + index * 13, 20)
+	return Rect2(pos, Vector2(12, 20))
+
+static func river_slot(seat: int, index: int, count: int) -> Rect2:
+	var columns := 12 if seat in [0,2] else 8
+	var step := 34.0 if count <= columns * 3 else 95.0 / ceilf(float(count) / columns)
+	var pos: Vector2 = RIVER_ORIGIN[seat] + Vector2(index % columns * 28, (index / columns) * step)
+	return Rect2(pos, Vector2(25, minf(31, step - 2)))
+
+static func meld_slot(seat: int, groups: Array, index: int) -> Rect2:
+	var width := 25.0 if seat == 0 else 23.0
+	var anchor := Vector2(720, 588)
+	var start := 0
+	var end := groups.size()
+	if seat in [1,3]:
+		start = (index / 2) * 2
+		end = mini(start + 2, groups.size())
+		anchor = SEAT_POS[seat] + Vector2(0, 48 + (index / 2) * 38)
+	elif seat == 2:
+		anchor = Vector2(833, 146)
+	var row_width := -7.0
+	var offset := 0.0
+	for i in range(start, end):
+		var span: float = groups[i].tiles.size() * (width + 1) + 6
+		row_width += span
+		if i < index:
+			offset += span
+	if seat != 2:
+		anchor.x -= row_width / 2
+	return Rect2(anchor + Vector2(offset, 0), Vector2(width, width * 1.32))

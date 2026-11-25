@@ -4,22 +4,39 @@ const Art = preload("res://ui/art.gd")
 var tile: int
 var playable := true
 var is_wildcard := false
+var lift_tween: Tween
+var lift := 0.0:
+	set(value):
+		lift = value
+		queue_redraw()
 
 func _ready() -> void:
 	flat = true
 	for style in ["normal", "hover", "pressed", "disabled", "focus"]:
 		add_theme_stylebox_override(style, StyleBoxEmpty.new())
-	mouse_entered.connect(queue_redraw)
-	mouse_exited.connect(queue_redraw)
-	focus_entered.connect(queue_redraw)
-	focus_exited.connect(queue_redraw)
+	mouse_entered.connect(_update_lift)
+	mouse_exited.connect(_update_lift)
+	focus_entered.connect(_update_lift)
+	focus_exited.connect(_update_lift)
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if playable else Control.CURSOR_ARROW
+
+func _update_lift() -> void:
+	if not playable:
+		return
+	if lift_tween:
+		lift_tween.kill()
+	var target := 1.0 if is_hovered() or has_focus() else 0.0
+	lift_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	lift_tween.tween_property(self, "lift", target, 0.10)
+
+func face_rect() -> Rect2:
+	return Rect2(Vector2(0, 7 * (1 - lift)), size - Vector2(0, 15))
 
 func _draw() -> void:
 	var raised := playable and (is_hovered() or has_focus())
-	var rect := Rect2(Vector2(0, 0 if raised else 7), size - Vector2(0, 15))
+	var rect := face_rect()
 	Art.face(self, rect, tile, raised)
 	if raised:
-		draw_line(rect.position + Vector2(7, 3), Vector2(rect.end.x - 7, 3), Art.GOLD, 2, true)
+		draw_line(rect.position + Vector2(7, 3), rect.position + Vector2(rect.size.x - 7, 3), Art.GOLD, 2, true)
 	if is_wildcard:
 		Art.wildcard_corner(self, get_theme_font("font"), rect)

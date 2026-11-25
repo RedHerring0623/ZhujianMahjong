@@ -4,6 +4,7 @@
 #include <godot_cpp/godot.hpp>
 #include <algorithm>
 #include <array>
+#include <vector>
 
 using namespace godot;
 
@@ -23,6 +24,43 @@ String fan_label(int id) {
     return String::utf8(fan_name<>::text[id]);
 }
 
+int face_index(tile_t tile) {
+    static constexpr int offset[] = {0, 0, 18, 9, 27};
+    return offset[tile_get_suit(tile)] + tile_get_rank(tile) - 1;
+}
+
+PackedInt32Array group_faces(pack_t pack) {
+    const int tile = face_index(pack_get_tile(pack));
+    const int type = pack_get_type(pack);
+    PackedInt32Array group;
+    if (type == PACK_TYPE_CHOW) {
+        for (int face = tile - 1; face <= tile + 1; ++face) group.append(face);
+    } else {
+        const int count = type == PACK_TYPE_PAIR ? 2 : type == PACK_TYPE_KONG ? 4 : 3;
+        for (int i = 0; i < count; ++i) group.append(tile);
+    }
+    return group;
+}
+
+Dictionary score_result(int fan, const fan_table_t &counts, const std::array<int, 4> &assigned, int jokers) {
+    Dictionary result, details;
+    PackedStringArray patterns;
+    PackedInt32Array substitutions;
+    for (int id = 1; id < FAN_TABLE_SIZE; ++id) {
+        if (!counts[id]) continue;
+        const String name = fan_label(id);
+        const int subtotal = fan_value<>::table[id] * counts[id];
+        details[name] = subtotal;
+        patterns.append(name + String(" ") + String::num_int64(subtotal));
+    }
+    for (int i = 0; i < jokers; ++i) substitutions.append(assigned[i]);
+    result["fan"] = fan;
+    result["details"] = details;
+    result["patterns"] = patterns;
+    result["substitutions"] = substitutions;
+    return result;
+}
+
 struct Search {
     calculate_param_t param{};
     std::array<int, 34> used{};
@@ -30,6 +68,44 @@ struct Search {
     int joker_count = 0, natural_count = 0, best = 0;
     bool winning_joker = false;
     fan_table_t breakdown{};
+    bool list_options = false;
+    std::vector<std::pair<int, Dictionary>> options;
+
+    Array groups_for(const pack_t *packs, const fan_table_t &counts) const {
+        Array groups;
+        if (packs) {
+            for (int i = 0; i < 5; ++i) groups.append(group_faces(packs[i]));
+            return groups;
+        }
+        const auto &hand = param.hand_tiles;
+        for (int i = 0; i < hand.pack_count; ++i) groups.append(group_faces(hand.fixed_packs[i]));
+        PackedInt32Array tiles;
+        for (int i = 0; i < hand.tile_count; ++i) tiles.append(face_index(hand.standing_tiles[i]));
+        tiles.append(face_index(param.win_tile));
+        tiles.sort();
+        const bool pairs = counts[SEVEN_PAIRS] || counts[SEVEN_SHIFTED_PAIRS];
+        for (int first = 0; first < tiles.size();) {
+            int end = first + 1;
+            if (pairs) ++end;
+            else while (end < tiles.size() && tiles[end] / 9 == tiles[first] / 9) ++end;
+            groups.append(tiles.slice(first, end));
+            first = end;
+        }
+        return groups;
+    }
+
+    static void collect(void *context, int base, const fan_table_t &counts, const pack_t *packs) {
+        if (base < 1) return;
+        auto &s = *static_cast<Search *>(context);
+        fan_table_t with_flowers;
+        std::copy(std::begin(counts), std::end(counts), std::begin(with_flowers));
+        with_flowers[FLOWER_TILES] = s.param.flower_count;
+        const int total = base + s.param.flower_count;
+        Dictionary option = score_result(total, with_flowers, s.assigned, s.joker_count);
+        option["groups"] = s.groups_for(packs, counts);
+        option["win_as"] = face_index(s.param.win_tile);
+        s.options.emplace_back(total, option);
+    }
 
     void score(int win_index) {
         int index = natural_count;
@@ -38,7 +114,7 @@ struct Search {
             else param.hand_tiles.standing_tiles[index++] = native_tile(assigned[i]);
         }
         fan_table_t current{};
-        const int fan = calculate_fan(&param, &current);
+        const int fan = calculate_fan(&param, &current, list_options ? collect : nullptr, this);
         if (fan > best) {
             best = fan;
             witness = assigned;
@@ -70,7 +146,7 @@ class McrCalculator : public RefCounted {
 protected:
     static void _bind_methods() {
         ClassDB::bind_static_method("McrCalculator", D_METHOD("catalog"), &McrCalculator::catalog);
-        ClassDB::bind_static_method("McrCalculator", D_METHOD("evaluate", "hand", "packs", "wildcard", "win", "flags", "seat", "round_wind", "flowers"), &McrCalculator::evaluate);
+        ClassDB::bind_static_method("McrCalculator", D_METHOD("evaluate", "hand", "packs", "wildcard", "win", "flags", "seat", "round_wind", "flowers", "list_options"), &McrCalculator::evaluate, DEFVAL(false));
     }
 public:
     static Array catalog() {
@@ -85,7 +161,7 @@ public:
     }
 
     static Dictionary evaluate(const PackedInt32Array &hand, const PackedInt32Array &packs,
-            int wildcard, int win, int flags, int seat, int round_wind, int flowers) {
+            int wildcard, int win, int flags, int seat, int round_wind, int flowers, bool list_options) {
         Search s;
         const int melds = packs.size() / 2;
         if (packs.size() % 2 || melds > 4 || hand.size() != 14 - 3*melds ||
@@ -126,23 +202,17 @@ public:
         if (!found_win || *std::max_element(physical.begin(), physical.end()) > 4) return {};
         s.param.win_tile = native_tile(win);
         s.winning_joker = win == wildcard;
+        s.list_options = list_options;
         s.substitute(0, 0);
-        if (s.best - flowers < 8) return {};
-        Dictionary result, details;
-        PackedStringArray patterns;
-        PackedInt32Array substitutions;
-        for (int id = 1; id < FAN_TABLE_SIZE; ++id) {
-            if (!s.breakdown[id]) continue;
-            const String name = fan_label(id);
-            const int subtotal = fan_value<>::table[id] * s.breakdown[id];
-            details[name] = subtotal;
-            patterns.append(name + String(" ") + String::num_int64(subtotal));
+        if (s.best - flowers < 1) return {};
+        Dictionary result = score_result(s.best, s.breakdown, s.witness, s.joker_count);
+        if (list_options) {
+            std::stable_sort(s.options.begin(), s.options.end(),
+                [](const auto &a, const auto &b) { return a.first > b.first; });
+            Array options;
+            for (const auto &entry : s.options) options.append(entry.second);
+            result["options"] = options;
         }
-        for (int i = 0; i < s.joker_count; ++i) substitutions.append(s.witness[i]);
-        result["fan"] = s.best;
-        result["details"] = details;
-        result["patterns"] = patterns;
-        result["substitutions"] = substitutions;
         return result;
     }
 };

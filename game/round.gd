@@ -1,5 +1,9 @@
 extends RefCounted
 
+signal opening_dealt(player_tiles: Array)
+signal tile_drawn(seat: int, tile: int)
+signal meld_formed(seat: int, meld: Dictionary)
+
 const Tiles = preload("res://game/tiles.gd")
 const Scoring = preload("res://game/scoring.gd")
 enum Phase { DISCARD, CLAIM, FINISHED }
@@ -68,7 +72,9 @@ func start_hand() -> void:
 				flowers[seat].append(tile)
 				hands[seat].erase(tile)
 				hands[seat].append(_take_tile(seat, true))
-		hands[seat].sort()
+	opening_dealt.emit(hands[0].duplicate())
+	for hand in hands:
+		hand.sort()
 	_draw(dealer)
 	opening_draw = true
 	last_play = seat_name(dealer) + "坐庄"
@@ -97,11 +103,12 @@ func _draw(seat: int, supplement := false) -> void:
 	hands[seat].append(drawn)
 	hands[seat].sort()
 	phase = Phase.DISCARD
+	tile_drawn.emit(seat, drawn)
 
 func can_self_win() -> bool:
 	return phase == Phase.DISCARD and drawn >= 0 and not _score(turn).is_empty()
 
-func _score(seat: int, extra := -1) -> Dictionary:
+func _score(seat: int, extra := -1, list_options := false) -> Dictionary:
 	var hand: Array = hands[seat] if extra < 0 else hands[seat] + [extra]
 	var win := drawn if extra < 0 else extra
 	var flags := Scoring.SELF_DRAW if extra < 0 else 0
@@ -122,15 +129,31 @@ func _score(seat: int, extra := -1) -> Dictionary:
 			visible -= 1 # The offered discard is already in its river.
 		if visible == 3:
 			flags |= Scoring.LAST_COPY
-	return Scoring.evaluate(hand, melds[seat], wildcard, win, flags, posmod(seat-dealer,4), round_wind(), flowers[seat].size())
+	return Scoring.evaluate(hand, melds[seat], wildcard, win, flags, posmod(seat-dealer,4), round_wind(), flowers[seat].size(), list_options)
+
+func wildcard_win_options(seat: int) -> Array:
+	var extra := -1
+	if phase == Phase.CLAIM and seat != turn:
+		extra = offered
+	elif phase != Phase.DISCARD or seat != turn or drawn < 0:
+		return []
+	if wildcard < 0 or (not hands[seat].has(wildcard) and extra != wildcard):
+		return []
+	return _score(seat, extra, true).get("options", [])
+
+func _settlement_score(seat: int, extra: int, option: int) -> Dictionary:
+	if option == -1:
+		return _score(seat, extra)
+	var options := wildcard_win_options(seat)
+	return options[option] if option >= 0 and option < options.size() else {}
 
 func round_wind() -> int:
 	return maxi(number-1, 0) / 4 % 4
 
-func self_win() -> bool:
+func self_win(option := -1) -> bool:
 	if phase != Phase.DISCARD or drawn < 0:
 		return false
-	var score := _score(turn)
+	var score := _settlement_score(turn, -1, option)
 	if score.is_empty():
 		return false
 	_finish_win(turn, -1, score)
@@ -195,12 +218,13 @@ func declare_kong(option: Dictionary) -> bool:
 		for i in range(4):
 			hands[turn].erase(tile)
 		melds[turn].append({"kind": "concealed", "tiles": [tile, tile, tile, tile]})
+		meld_formed.emit(turn, melds[turn].back())
 		last_play = seat_name(turn) + "暗杠"
 		_draw(turn, true)
 	return true
 
 # Resolve all choices together. Equal priority follows distance from the discarder.
-func resolve(choices: Dictionary) -> void:
+func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 	if phase != Phase.CLAIM:
 		return
 	var best := {"kind": "pass"}
@@ -212,7 +236,9 @@ func resolve(choices: Dictionary) -> void:
 			best = choice
 			claimant = seat
 	if best.kind == "win":
-		var score := _score(claimant, offered)
+		var score := _settlement_score(claimant, offered, win_indices.get(claimant, -1))
+		if score.is_empty():
+			return
 		if rob_kong:
 			hands[turn].erase(offered)
 		else:
@@ -225,6 +251,7 @@ func resolve(choices: Dictionary) -> void:
 			if meld.kind == "pung" and meld.tiles[0] == offered:
 				meld.kind = "added"
 				meld.tiles.append(offered)
+				meld_formed.emit(turn, meld)
 				break
 		hands[turn].erase(offered)
 		last_play = seat_name(turn) + "补杠" + Tiles.title(offered)
@@ -244,6 +271,7 @@ func resolve(choices: Dictionary) -> void:
 		for tile in from_hand:
 			hands[claimant].erase(tile)
 		melds[claimant].append({"kind": best.kind, "tiles": tiles})
+		meld_formed.emit(claimant, melds[claimant].back())
 		turn = claimant
 		last_play = seat_name(turn) + {"pung":"碰", "kong":"明杠", "chow":"吃"}[best.kind] + Tiles.title(offered)
 		offered = -1

@@ -1,0 +1,166 @@
+extends Node2D
+
+const Art = preload("res://ui/art.gd")
+const Layout = preload("res://ui/table_layout.gd")
+
+enum Kind { IDLE, DEAL, DRAW, DISCARD, MELD }
+const DEAL_STEP := 0.078
+const DEAL_FLIGHT := 0.26
+const SORT_START := 1.44
+const SORT_TIME := 0.50
+
+var queue: Array[Dictionary] = []
+var elapsed := 0.0
+var marker := Rect2()
+var marker_angle := 0.0
+var wildcard := -1
+var font: Font
+
+func kind() -> Kind:
+	return Kind.IDLE if queue.is_empty() else queue[0].kind
+
+func reset() -> void:
+	queue.clear()
+	elapsed = 0
+	marker = Rect2()
+	queue_redraw()
+
+func deal(tiles: Array, dealer: int) -> void:
+	# Assign each physical copy a destination, preserving the order of equal faces.
+	var indices := range(tiles.size())
+	indices.sort_custom(func(a: int, b: int):
+		var left: int = -1 if tiles[a] == wildcard else tiles[a]
+		var right: int = -1 if tiles[b] == wildcard else tiles[b]
+		return a < b if left == right else left < right)
+	var slots := range(tiles.size())
+	for i in range(indices.size()):
+		slots[indices[i]] = i
+	queue.append({"kind": Kind.DEAL, "duration": SORT_START + SORT_TIME, "dealer": dealer,
+		"tiles": tiles, "slots": slots})
+
+func draw_tile(seat: int, values: Array, count: int, index: int, separate: bool) -> void:
+	queue.append({"kind": Kind.DRAW, "duration": 0.57 if seat == 0 else 0.32, "seat": seat,
+		"values": values, "count": count, "index": index, "separate": separate})
+
+func discard(tile: int, source: Rect2, target: Rect2, from_player: bool) -> void:
+	queue.append({"kind": Kind.DISCARD, "duration": 0.49, "tile": tile, "source": source,
+		"target": target, "from_player": from_player})
+
+func show_meld(seat: int, index: int, caption: String, meld: Dictionary, slot: Rect2) -> void:
+	queue.append({"kind": Kind.MELD, "duration": 0.85, "caption": caption,
+		"seat": seat, "index": index, "slot": slot,
+		"tiles": meld.tiles.duplicate(), "concealed": meld.kind == "concealed"})
+
+# Finish at most one event per frame so the table can swap in its settled tiles.
+func advance(delta: float) -> bool:
+	if not queue.is_empty():
+		elapsed += delta
+		queue_redraw()
+		if elapsed >= queue[0].duration:
+			queue.pop_front()
+			elapsed = 0
+			return true
+	if marker.has_area():
+		marker_angle = fmod(marker_angle + delta * 4.4, TAU)
+		queue_redraw()
+	return false
+
+func _draw() -> void:
+	if marker.has_area():
+		_draw_marker()
+	if queue.is_empty():
+		return
+	var event := queue[0]
+	var t := clampf(elapsed / event.duration, 0, 1)
+	match kind():
+		Kind.DEAL: _draw_deal(event)
+		Kind.DRAW: _draw_pickup(event, t)
+		Kind.DISCARD: _draw_throw(event, t)
+		Kind.MELD: _draw_group(event, t)
+
+func _draw_marker() -> void:
+	# Rotate a faceted arrow around its vertical axis so its tip always points at the tile.
+	var tip := Vector2(marker.get_center().x, marker.position.y - 3 + sin(marker_angle) * 1.5)
+	var crown := tip - Vector2(0, 17)
+	var colors := [Color("#ffe5a0"), Art.GOLD, Color("#ae7940"), Color("#f0c16a")]
+	for i in range(4):
+		var a := marker_angle + i * PI / 2
+		var b := a + PI / 2
+		if sin((a + b) / 2) <= 0:
+			continue
+		var left := crown + Vector2(9 * cos(a), 3 * sin(a))
+		var right := crown + Vector2(9 * cos(b), 3 * sin(b))
+		draw_colored_polygon(PackedVector2Array([tip, left, right]), colors[i])
+
+func _draw_deal(event: Dictionary) -> void:
+	for seat in range(4):
+		for i in range(event.tiles.size()):
+			var start := (i + posmod(seat - int(event.dealer), 4) * 0.25) * DEAL_STEP
+			if elapsed <= start:
+				break
+			var count: int = event.tiles.size()
+			var slot := Layout.hand_slot(i, count) if seat == 0 else Layout.back_slot(seat, i, count)
+			var slide := clampf((elapsed - start) / DEAL_FLIGHT, 0, 1)
+			var center := Layout.WALL.lerp(slot.get_center(), ease(slide, 0.42))
+			var size := Vector2(18, 25).lerp(slot.size, slide)
+			if seat == 0:
+				var order := smoothstep(SORT_START, SORT_START + SORT_TIME, elapsed)
+				center = center.lerp(Layout.hand_slot(event.slots[i], count).get_center(), order)
+				center.y -= sin(order * PI) * (12 + 4 * (i % 3))
+				_paint(center, size, event.tiles[i], smoothstep(0.12, 0.86, slide))
+			else:
+				Art.back(self, Rect2(center - size / 2, size))
+
+func _draw_pickup(event: Dictionary, t: float) -> void:
+	var count: int = event.count
+	if event.seat != 0:
+		var slot := Layout.back_slot(event.seat, count - 1, count)
+		var size := Vector2(24, 34).lerp(slot.size, t)
+		var center := Layout.WALL.lerp(slot.get_center(), smoothstep(0, 1, t))
+		Art.back(self, Rect2(center - size / 2, size))
+		return
+	var target := Layout.hand_slot(event.index, count, event.separate)
+	for i in range(count):
+		if i != event.index:
+			var old := Layout.hand_slot(i if i < event.index else i - 1, count - 1)
+			var slot := Layout.hand_slot(i, count, event.separate)
+			_paint(old.get_center().lerp(slot.get_center(), smoothstep(0.18, 0.84, t)),
+				slot.size, event.values[i], 1)
+	var slide := smoothstep(0, 1, t)
+	var center := Layout.WALL.lerp(target.get_center(), slide) - Vector2(0, 58 * sin(slide * PI))
+	var size := Vector2(35, 49).lerp(target.size, ease(t, 0.5))
+	_paint(center, size, event.values[event.index], smoothstep(0.14, 0.68, t))
+
+func _draw_throw(event: Dictionary, t: float) -> void:
+	var rise := smoothstep(0, 0.40, t)
+	var settle := smoothstep(0.40, 1, t)
+	var source: Rect2 = event.source
+	var target: Rect2 = event.target
+	var high := source.get_center().lerp(target.get_center(), 0.55) - Vector2(0, 32)
+	var center := source.get_center().lerp(high, rise).lerp(target.get_center(), settle)
+	var size := source.size.lerp(Vector2(48,67), rise).lerp(target.size, settle)
+	var flip := 1.0 if event.from_player else smoothstep(0, 0.36, t)
+	_paint(center, size, event.tile, flip, false)
+
+func _paint(center: Vector2, size: Vector2, tile: int, flip: float, mark_wild := true) -> void:
+	size.x *= maxf(0.05, absf(cos(PI * flip)))
+	var rect := Rect2(center - size / 2, size)
+	if flip < 0.5:
+		Art.back(self, rect)
+	else:
+		Art.face(self, rect, tile)
+		if mark_wild and tile == wildcard and flip > 0.8:
+			Art.wildcard_corner(self, font, rect)
+
+func _draw_group(event: Dictionary, t: float) -> void:
+	var lift := 9 * (1 - smoothstep(0, 0.18, t))
+	var width: float = 42.0 * event.tiles.size() - 1
+	var top := Vector2(720 - width / 2, 358 + lift)
+	var opacity := 1 - smoothstep(0.63, 0.82, t)
+	if opacity > 0:
+		var gold := Color(Art.GOLD, opacity)
+		Art.box(self, Rect2(top - Vector2(16,38), Vector2(width + 32, 110)), Color(Color("#14392f"), opacity), 12, gold)
+		Art.centered(self, font, Rect2(top - Vector2(16,36), Vector2(width + 32,32)), event.caption, 19, gold)
+	var travel := smoothstep(0.67, 1, t)
+	var slot: Rect2 = event.slot
+	Art.meld_faces(self, top.lerp(slot.position, travel), Vector2(41,57).lerp(slot.size, travel), event.tiles, event.concealed)

@@ -2339,7 +2339,8 @@ static int get_fan_by_table(const fan_table_t &fan_table) {
 ////////////////////////////////////////////////////////////////////////////////////////////////////////
 // 算番
 //
-int calculate_fan(const calculate_param_t *calculate_param, fan_table_t *fan_table) {
+int calculate_fan(const calculate_param_t *calculate_param, fan_table_t *fan_table,
+    division_visitor_t visit, void *context) {
     const hand_tiles_t *hand_tiles = &calculate_param->hand_tiles;
     const intptr_t fixed_cnt = hand_tiles->pack_count;
     const intptr_t standing_cnt = hand_tiles->tile_count;
@@ -2387,7 +2388,8 @@ int calculate_fan(const calculate_param_t *calculate_param, fan_table_t *fan_tab
 
     // 无法构成特殊和型或者为七对
     // 七对也要按基本和型划分，因为极端情况下，基本和型的番会超过七对的番
-    if (max_fan == 0 || tmp_table[SEVEN_PAIRS] == 1) {
+    if (visit && max_fan > 0) visit(context, max_fan, tmp_table, nullptr);
+    if (visit || max_fan == 0 || tmp_table[SEVEN_PAIRS] == 1) {
         const bool heavenly = calculate_param->seat_wind == wind_t::EAST
             && fixed_cnt == 0
             && (win_flag & (WIN_FLAG_INITIAL | WIN_FLAG_SELF_DRAWN)) == (WIN_FLAG_INITIAL | WIN_FLAG_SELF_DRAWN);
@@ -2408,6 +2410,7 @@ int calculate_fan(const calculate_param_t *calculate_param, fan_table_t *fan_tab
                 calculate_regular_fan(result.divisions[i].packs, fixed_table, standing_table, unique_tiles, unique_cnt,
                     calculate_param, unique_waiting, win_flag, current_table);
                 int current_fan = get_fan_by_table(current_table);
+                if (visit) visit(context, current_fan, current_table, result.divisions[i].packs);
                 if (current_fan > max_fan) {
                     max_fan = current_fan;
                     selected_fan_table = &current_table;

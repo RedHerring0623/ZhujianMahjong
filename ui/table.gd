@@ -4,6 +4,9 @@ const Round = preload("res://game/round.gd")
 const Tiles = preload("res://game/tiles.gd")
 const Art = preload("res://ui/art.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
+const Motion = preload("res://ui/table_motion.gd")
+const WinPicker = preload("res://ui/win_picker.gd")
+const Layout = preload("res://ui/table_layout.gd")
 const Guide = preload("res://game/fan_guide.gd")
 const SEATS := ["我", "右家", "对家", "左家"]
 const ACTIONS := {"win":"胡牌", "pung":"碰", "kong":"明杠", "chow":"吃", "concealed":"暗杠", "added":"补杠"}
@@ -14,11 +17,13 @@ var game := Round.new()
 var font := SystemFont.new()
 var heading := SystemFont.new()
 var controls := Control.new()
+var motion := Motion.new()
 var table_light := GradientTexture2D.new()
 var rules_open := false
 var fans_open := false
 var delay := 0.0
 var local_claims := []
+var win_options := []
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -33,15 +38,44 @@ func _ready() -> void:
 	add_child(controls)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	controls.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(motion)
+	motion.font = font
+	game.opening_dealt.connect(_on_deal)
+	game.tile_drawn.connect(_on_draw)
+	game.meld_formed.connect(_on_meld)
 	game.rng.randomize()
 	_new_hand()
 
 func _new_hand() -> void:
+	win_options.clear()
+	motion.reset()
 	game.start_hand()
 	_refresh()
 
+func _on_deal(tiles: Array) -> void:
+	motion.wildcard = game.wildcard
+	motion.deal(tiles, game.dealer)
+
+func _on_draw(seat: int, tile: int) -> void:
+	var values := _hand_values() if seat == 0 else []
+	var index := values.rfind(tile)
+	motion.draw_tile(seat, values, game.hands[seat].size(), index, _separate_draw())
+
+func _on_meld(seat: int, meld: Dictionary) -> void:
+	var groups: Array = game.melds[seat]
+	var index := groups.rfind(meld)
+	motion.show_meld(seat, index, SEATS[seat] + " · " + ACTIONS[meld.kind],
+		meld, Layout.meld_slot(seat, groups, index))
+
 func _process(delta: float) -> void:
-	if rules_open or game.phase == Round.Phase.FINISHED:
+	if rules_open or not win_options.is_empty():
+		return
+	if motion.kind() == Motion.Kind.DEAL and motion.elapsed < Motion.SORT_START and motion.elapsed + delta >= Motion.SORT_START:
+		queue_redraw()
+	if motion.advance(delta):
+		_refresh()
+		return
+	if motion.kind() != Motion.Kind.IDLE or game.phase == Round.Phase.FINISHED:
 		return
 	if game.phase == Round.Phase.DISCARD and game.turn == 0:
 		return
@@ -60,23 +94,49 @@ func _process(delta: float) -> void:
 		if not kongs.is_empty():
 			game.declare_kong(kongs[0])
 		else:
-			game.discard(game.bot_discard())
+			var count: int = game.hands[game.turn].size()
+			_play_discard(game.bot_discard(), Layout.back_slot(game.turn, count - 1, count))
+			return
 		_refresh()
 
-func _resolve(choice: Dictionary) -> void:
+func _resolve(choice: Dictionary, win_option := -1) -> void:
 	var choices := {0:choice}
 	for seat in range(1, 4):
 		choices[seat] = game.bot_claim(seat)
-	game.resolve(choices)
+	game.resolve(choices, {0:win_option})
 	_refresh()
 
-func _discard(tile: int) -> void:
-	if game.turn == 0 and game.discard(tile):
+func _discard(button: HandTile) -> void:
+	if game.turn == 0 and motion.kind() == Motion.Kind.IDLE:
+		var source := button.face_rect()
+		source.position += button.position
+		_play_discard(button.tile, source)
+
+func _play_discard(tile: int, source: Rect2) -> void:
+	if game.discard(tile):
+		var count: int = game.rivers[game.turn].size()
+		motion.discard(tile, source, Layout.river_slot(game.turn, count - 1, count), game.turn == 0)
 		_refresh()
 
-func _self_win() -> void:
-	if game.turn == 0 and game.self_win():
+func _request_win() -> void:
+	win_options = game.wildcard_win_options(0)
+	if win_options.is_empty():
+		_confirm_win(-1)
+	else:
 		_refresh()
+
+func _confirm_win(index: int) -> void:
+	win_options.clear()
+	if game.phase == Round.Phase.CLAIM:
+		_resolve({"kind":"win"}, index)
+	else:
+		if game.turn == 0:
+			game.self_win(index)
+		_refresh()
+
+func _cancel_win() -> void:
+	win_options.clear()
+	_refresh()
 
 func _kong(choice: Dictionary) -> void:
 	if game.turn == 0 and game.declare_kong(choice):
@@ -118,9 +178,31 @@ func _refresh() -> void:
 	for child in controls.get_children():
 		controls.remove_child(child)
 		child.queue_free()
-	local_claims = game.claims(0)
+	var busy := motion.kind() != Motion.Kind.IDLE
+	local_claims = [] if busy else game.claims(0)
 	delay = 0.55 if game.phase == Round.Phase.CLAIM else 0.8
+	motion.visible = not rules_open and win_options.is_empty()
+	motion.marker = Rect2()
+	var latest := game.last_river_seat
+	if latest >= 0 and motion.kind() != Motion.Kind.DISCARD and game.phase != Round.Phase.FINISHED:
+		var count: int = game.rivers[latest].size()
+		if count > 0:
+			motion.marker = Layout.river_slot(latest, count - 1, count)
+	motion.queue_redraw()
 	queue_redraw()
+	if not win_options.is_empty():
+		var picker := WinPicker.new()
+		picker.options = win_options
+		picker.font = font
+		picker.heading = heading
+		picker.wildcard = game.wildcard
+		picker.winning_tile = game.drawn if game.phase == Round.Phase.DISCARD else game.offered
+		picker.method = "自摸" if game.phase == Round.Phase.DISCARD else ("抢杠胡" if game.rob_kong else "点胡")
+		controls.add_child(picker)
+		_button("返回牌桌", Rect2(848,698,169,52), _cancel_win)
+		var confirm := _button("按此牌型胡牌", Rect2(1033,698,225,52), func(): _confirm_win(picker.selected), true)
+		picker.selection_changed.connect(func(available: bool): confirm.disabled = not available)
+		return
 	if rules_open:
 		if fans_open:
 			_add_fan_guide()
@@ -132,6 +214,8 @@ func _refresh() -> void:
 		return
 	_button("玩法说明", Rect2(1266, 24, 122, 41), _toggle_rules)
 	_make_hand()
+	if busy:
+		return
 	if game.phase == Round.Phase.FINISHED:
 		if game.winner >= 0:
 			var rows := _scroll_rows(Rect2(483, 365, 475, 85))
@@ -149,50 +233,77 @@ func _refresh() -> void:
 			var caption: String = ACTIONS[option.kind]
 			if option.kind == "chow":
 				caption += " " + str(option.first % 9 + 1) + str(option.first % 9 + 2) + str(option.first % 9 + 3)
-			actions.append([caption, _resolve.bind(option), option.kind == "win"])
-		actions.append(["过", _resolve.bind({}), false])
+			var action := _request_win if option.kind == "win" else _resolve.bind(option)
+			actions.append([caption, action, option.kind == "win", _option_tiles(option)])
+		actions.append(["过", _resolve.bind({}), false, []])
 	elif game.phase == Round.Phase.DISCARD and game.turn == 0:
 		if game.can_self_win():
-			actions.append(["自摸胡牌", _self_win, true])
+			actions.append(["自摸胡牌", _request_win, true, []])
 		for option in game.own_kongs():
-			actions.append([ACTIONS[option.kind] + " " + Tiles.title(option.tile), _kong.bind(option), false])
+			actions.append([ACTIONS[option.kind], _kong.bind(option), false, _option_tiles(option)])
 	var right := 1384.0
 	actions.reverse()
 	for item in actions:
 		var width := maxf(66.0, font.get_string_size(item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 26)
+		var faces: Array = item[3]
+		var face_width := faces.size() * 26.0
+		width += face_width
 		right -= width
-		_button(item[0], Rect2(right, 694, width, 40), item[1], item[2])
+		var button := _button(item[0], Rect2(right, 687, width, 48), item[1], item[2])
+		if not faces.is_empty():
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			for state in ["normal", "hover", "pressed"]:
+				button.get_theme_stylebox(state).content_margin_left = 10
+			var preview := Node2D.new()
+			button.add_child(preview)
+			preview.position = Vector2(width - face_width - 8, 5)
+			preview.draw.connect(func(): Art.meld_faces(preview, Vector2.ZERO, Vector2(25,35), faces))
 		right -= 9
+
+func _option_tiles(option: Dictionary) -> Array:
+	if option.kind == "win":
+		return []
+	if option.kind == "chow":
+		return [option.first, option.first + 1, option.first + 2]
+	var tile: int = option.get("tile", game.offered)
+	return [tile, tile, tile] if option.kind == "pung" else [tile, tile, tile, tile]
 
 func _ordered_hand(seat: int) -> Array:
 	var values: Array = game.hands[seat].duplicate()
 	values.sort_custom(func(a: int, b: int): return (-1 if a == game.wildcard else a) < (-1 if b == game.wildcard else b))
 	return values
 
-func _make_hand() -> void:
+func _separate_draw() -> bool:
+	return game.phase == Round.Phase.DISCARD and game.turn == 0 and game.drawn >= 0 and game.drawn != game.wildcard
+
+func _hand_values() -> Array:
 	var values := _ordered_hand(0)
-	var separate := game.phase == Round.Phase.DISCARD and game.turn == 0 and game.drawn >= 0 and game.drawn != game.wildcard
-	if separate:
+	if _separate_draw():
 		values.erase(game.drawn)
 		values.append(game.drawn)
-	var width := 68.0
-	var total := values.size() * (width + 6) - 6 + (17 if separate else 0)
-	var x := (1440.0 - total) / 2.0
+	return values
+
+func _make_hand() -> void:
+	if motion.kind() == Motion.Kind.DEAL or (motion.kind() == Motion.Kind.DRAW and game.turn == 0):
+		return
+	var values := _hand_values()
+	var separate := _separate_draw()
+	if motion.kind() == Motion.Kind.MELD and game.turn == 0 and game.drawn >= 0:
+		values.erase(game.drawn)
+		separate = false
 	for index in range(values.size()):
-		if separate and index == values.size() - 1:
-			x += 17
+		var slot := Layout.hand_slot(index, values.size(), separate)
 		var b := HandTile.new()
 		b.tile = values[index]
 		b.is_wildcard = b.tile == game.wildcard
 		b.add_theme_font_override("font", font)
-		b.playable = game.turn == 0 and game.phase == Round.Phase.DISCARD
+		b.playable = game.turn == 0 and game.phase == Round.Phase.DISCARD and motion.kind() == Motion.Kind.IDLE
 		b.disabled = not b.playable
-		b.position = Vector2(x, 751)
-		b.size = Vector2(width, 108)
+		b.position = slot.position - Vector2(0, 7)
+		b.size = slot.size + Vector2(0, 15)
 		b.tooltip_text = Tiles.title(b.tile) + (" · 癞子" if b.is_wildcard else "")
-		b.pressed.connect(_discard.bind(b.tile))
+		b.pressed.connect(_discard.bind(b))
 		controls.add_child(b)
-		x += width + 6
 
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 1440, 900), Color("#0c201e"))
@@ -218,18 +329,23 @@ func _draw() -> void:
 	for point in [Vector2(77,128), Vector2(1363,128), Vector2(77,625), Vector2(1363,625)]:
 		draw_circle(point, 2.5, Art.GOLD, true, -1, true)
 	_draw_compass()
-	_draw_opponent(2, Vector2(720, 132))
-	_draw_opponent(3, Vector2(191, 315))
-	_draw_opponent(1, Vector2(1249, 315))
-	_draw_river(2, Vector2(553, 200), 12)
-	_draw_river(0, Vector2(553, 478), 12)
-	_draw_river(3, Vector2(317, 316), 8)
-	_draw_river(1, Vector2(901, 316), 8)
-	_draw_melds(0, Vector2(720, 588))
+	for seat in range(1,4):
+		_draw_opponent(seat, Layout.SEAT_POS[seat])
+	for seat in range(4):
+		_draw_river(seat)
+	_draw_melds(0)
 	Art.label(self, font, Vector2(85, 622), game.last_play, 17, Color("#b0c8b8"))
 	var human_turn := game.turn == 0 and game.phase == Round.Phase.DISCARD
 	var status := "等待出牌"
-	if game.phase == Round.Phase.FINISHED:
+	if motion.kind() == Motion.Kind.DEAL:
+		status = "理牌中" if motion.elapsed >= Motion.SORT_START else "发牌中"
+	elif motion.kind() == Motion.Kind.DRAW:
+		status = "摸牌中"
+	elif motion.kind() == Motion.Kind.DISCARD:
+		status = "出牌中"
+	elif motion.kind() == Motion.Kind.MELD:
+		status = "亮牌中"
+	elif game.phase == Round.Phase.FINISHED:
 		status = "本局结束"
 	elif not local_claims.is_empty():
 		status = "请选择操作"
@@ -240,10 +356,10 @@ func _draw() -> void:
 	Art.label(self, font, Vector2(1120, 622), status, 18, Art.GOLD, 234, HORIZONTAL_ALIGNMENT_RIGHT)
 	Art.label(self, heading, Vector2(55, 725), "我的手牌", 30, CREAM)
 	Art.label(self, font, Vector2(205, 723), "%s · %d 花 · %d 分" % [game.seat_name(0).left(2), game.flowers[0].size(), game.scores[0]], 18, Art.GOLD)
-	if human_turn:
+	if human_turn and motion.kind() == Motion.Kind.IDLE:
 		Art.label(self, font, Vector2(420, 722), "点击一张手牌打出", 17, Art.DIM)
 	draw_line(Vector2(56, 871), Vector2(1384, 871), Color("#294139"), 1)
-	if game.phase == Round.Phase.FINISHED:
+	if game.phase == Round.Phase.FINISHED and motion.kind() == Motion.Kind.IDLE:
 		_draw_result()
 	if rules_open:
 		if fans_open:
@@ -286,48 +402,30 @@ func _draw_opponent(seat: int, pos: Vector2) -> void:
 	var text := "%s · %s   %d 花   %d 分" % [SEATS[seat], game.seat_name(seat), game.flowers[seat].size(), game.scores[seat]]
 	Art.centered(self, font, Rect2(pos - Vector2(118,17), Vector2(236,34)), text, 19, Art.GOLD if active else CREAM)
 	var n: int = game.hands[seat].size()
-	var start := pos + Vector2(-n * 6.5,20)
-	for i in range(n):
-		Art.back(self, Rect2(start + Vector2(i * 13,0), Vector2(12,20)))
-	_draw_melds(seat, pos + Vector2(0, 48))
+	var visible_count := n
+	if motion.kind() == Motion.Kind.DEAL:
+		visible_count = 0
+	elif seat == game.turn and game.drawn >= 0 and motion.kind() in [Motion.Kind.MELD, Motion.Kind.DRAW]:
+		visible_count -= 1
+	for i in range(visible_count):
+		Art.back(self, Layout.back_slot(seat, i, n))
+	_draw_melds(seat)
 
-func _draw_melds(seat: int, middle: Vector2) -> void:
+func _draw_melds(seat: int) -> void:
 	var list: Array = game.melds[seat]
-	if list.is_empty():
-		return
-	var w := 17.0 if seat != 0 else 25.0
-	var width := -5.0
-	for meld in list:
-		width += meld.tiles.size() * (w + 1) + 5
-	# Side seats wrap groups into two rows, leaving the discard area clear.
-	var wrap := seat in [1,3] and list.size() > 2
-	var x := middle.x - (73.0 if wrap else width / 2)
-	var y := middle.y
 	for index in range(list.size()):
-		if wrap and index == 2:
-			x = middle.x - 73
-			y += 30
+		if motion.kind() == Motion.Kind.MELD and motion.queue[0].seat == seat and motion.queue[0].index == index:
+			continue
+		var slot := Layout.meld_slot(seat, list, index)
 		var meld: Dictionary = list[index]
-		for i in range(meld.tiles.size()):
-			var rect := Rect2(x, y, w, w * 1.32)
-			if meld.kind == "concealed" and (i == 0 or i == 3):
-				Art.back(self, rect)
-			else:
-				Art.face(self, rect, meld.tiles[i])
-			x += w + 1
-		x += 5
+		Art.meld_faces(self, slot.position, slot.size, meld.tiles, meld.kind == "concealed")
 
-func _draw_river(seat: int, origin: Vector2, columns: int) -> void:
+func _draw_river(seat: int) -> void:
 	var river: Array = game.rivers[seat]
 	for index in range(river.size()):
-		var row := index / columns
-		var cell_height := 34.0
-		if river.size() > columns * 3:
-			cell_height = minf(34, 95.0 / ceilf(float(river.size()) / columns))
-		var rect := Rect2(origin + Vector2(index % columns * 28, row * cell_height), Vector2(25, minf(31,cell_height - 2)))
-		Art.face(self, rect, river[index])
-		if seat == game.last_river_seat and index == river.size()-1:
-			draw_line(rect.position + Vector2(2,1), Vector2(rect.end.x - 2, rect.position.y + 1), Art.RED, 2.6, true)
+		if motion.kind() == Motion.Kind.DISCARD and seat == game.turn and index == river.size() - 1:
+			continue
+		Art.face(self, Layout.river_slot(seat, index, river.size()), river[index])
 
 func _draw_result() -> void:
 	var r := Rect2(407, 197, 626, 435)
@@ -345,11 +443,16 @@ func _draw_result() -> void:
 			replaced.append(Tiles.title(target))
 		if not replaced.is_empty():
 			Art.centered(self, font, Rect2(422, 452, 596, 29), "癞子作 " + "、".join(replaced), 17, CREAM)
-		for i in range(values.size()):
-			var rect := Rect2(720 - values.size()*15 + i*30, 483, 28, 39)
-			Art.face(self, rect, values[i])
-			if i >= exposed_count and values[i] == game.wildcard:
-				Art.wildcard_corner(self, font, rect)
+		var groups: Array = game.winning_score.get("groups", [values])
+		var x := 720.0 - (values.size() * 30 + (groups.size() - 1) * 7) / 2.0
+		for group in groups:
+			for i in range(group.size()):
+				var rect := Rect2(x, 483, 28, 39)
+				Art.face(self, rect, group[i])
+				if not game.winning_score.has("groups") and i >= exposed_count and group[i] == game.wildcard:
+					Art.wildcard_corner(self, font, rect)
+				x += 30
+			x += 7
 		Art.centered(self, font, Rect2(425, 528, 590, 34), game.payment, 18, Art.DIM)
 	else:
 		Art.centered(self, font, Rect2(455, 390, 530, 44), "本局四家积分不变", 20, Art.DIM)
@@ -360,13 +463,13 @@ func _draw_rules() -> void:
 	Art.label(self, heading, Vector2(414, 227), "牌桌玩法", 39, CREAM)
 	var lines := [
 		["用牌", "144 张，含八张花。摸花亮出并从牌尾补牌。"],
-		["癞子", "胡牌时可代任意牌，取最高番；吃碰杠按原牌面。"],
+		["癞子", "胡牌时可代任意牌，选定和法后按其番数结算。吃碰杠按原牌面。"],
 		["出牌", "轮到你时自动摸牌，点击一张手牌打出。"],
 		["应牌", "上家弃牌可吃，任意一家弃牌可碰、明杠或胡。"],
 		["杠牌", "支持暗杠、明杠、补杠。杠后从牌尾补摸，可抢补杠。"],
 		["胡牌", "普通和型、七对、十三幺、不靠和组合龙等，均须够番。"],
 		["优先", "胡优先于碰、杠，再到吃。同优先级按出牌者下家起算。"],
-		["番数", "按国标 81 番相容组合计分，起和至少 8 番，花不计入门槛。"],
+		["番数", "本桌 1 番起和，按国标番种计分。和牌后每张花另加 1 番。"],
 		["圈风", "每四盘换圈，依次为东、南、西、北。"],
 		["积分", "未和者各付底分 8。自摸三家另付番分，点胡由放铳者另付。"]
 	]

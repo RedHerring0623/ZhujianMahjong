@@ -100,7 +100,11 @@ func _initialize() -> void:
 	# No fan except the 8-point chicken hand. 6m completes a two-sided wait.
 	example("无番和","888567s22z456m",[pack("234p","chow")])
 	var low := tiles("234m678p22z564s")
-	check(Scoring.evaluate(low,[pack("234p","chow")],-1,21,0,0,0,8).is_empty(), "flowers cannot qualify an under-eight hand")
+	var exposed := [pack("234p","chow")]
+	for flowers in [0,8]:
+		var score := Scoring.evaluate(low,exposed,-1,21,0,0,0,flowers)
+		check(score.get("fan",0) == 1 + flowers and score.get("details",{}).get("喜相逢",0) == 1, "one non-flower fan qualifies")
+	check(Scoring.evaluate(tiles("234m678p22z569s"),exposed,-1,26,0,0,0,8).is_empty(), "flowers cannot complete an invalid hand")
 	var wildcard_win := example("连七对","1122334455667m7z",[],0,0,33)
 	check(wildcard_win.substitutions == PackedInt32Array([6]), "winning joker maximizes across different shapes")
 	example("十三幺","19m19p19s12345776z",[],0,0,33)
@@ -111,6 +115,7 @@ func _initialize() -> void:
 	for name in Guide.NOTES:
 		check(seen.has(name),"missing positive fixture: "+name)
 	_test_assignments()
+	_test_win_options()
 	_test_physical_events()
 	print("Verified positive scoring coverage %d/81; failures %d." % [seen.size(),failures])
 	quit(1 if failures else 0)
@@ -133,6 +138,59 @@ func _test_assignments() -> void:
 				expected = maxi(expected, scored.get("fan",0))
 		var scored := Scoring.evaluate(hand, [], 33, hand[-1], Scoring.SELF_DRAW)
 		check(scored.get("fan",0) == expected, "ordered wildcard search " + notation)
+
+func _test_win_options() -> void:
+	var hand := tiles("1122334455667m7z")
+	var options: Array = Scoring.evaluate(hand, [], 33, 33, Scoring.SELF_DRAW, 0, 0, 2, true).options
+	check(options.size() == 7, "all seven distinct divisions and assignments")
+	check(options[0].fan == 91 and options[0].details.has("连七对"), "best first, flowers counted once")
+	var previous := int(options[0].fan)
+	var unique := {}
+	for score in options:
+		var key := str([score.groups, score.substitutions, score.win_as])
+		check(not unique.has(key) and score.fan <= previous, "unique divisions in descending order")
+		unique[key] = true
+		previous = score.fan
+		var reconstructed := []
+		for group in score.groups:
+			reconstructed.append_array(group)
+		var concrete := hand.duplicate()
+		concrete[-1] = score.win_as
+		concrete.sort()
+		reconstructed.sort()
+		check(concrete == reconstructed and score.substitutions[0] == score.win_as, "groups agree with wildcard assignment")
+
+	var g := Round.new()
+	g.phase = Round.Phase.DISCARD
+	g.wildcard = 33
+	g.turn = 1
+	g.wall = [8,9]
+	g.hands[1] = [33]
+	g.drawn = 33
+	g.melds[1] = [pack("777z","pung")]
+	g.hands[0] = tiles("1122334455667m")
+	g.declare_kong({"kind":"added","tile":33})
+	var rob_options := g.wildcard_win_options(0)
+	var index := rob_options.size()-1
+	check(index > 0 and rob_options[index].details.has("抢杠和"), "robbed wildcard offered as a selectable win")
+	g.resolve({0:{"kind":"win"}}, {0:index+1})
+	check(g.phase == Round.Phase.CLAIM and g.hands[1] == [33], "invalid selection leaves claim intact")
+	g.resolve({0:{"kind":"win"}}, {0:index})
+	check(g.winner == 0 and g.winning_score == rob_options[index] and g.melds[1][0].kind == "pung", "settle selected rob-kong option")
+
+	# Seat 3 is closer to seat 2's discard than the player at seat 0.
+	g = Round.new()
+	g.phase = Round.Phase.DISCARD
+	g.wall = [8,9]
+	g.turn = 2
+	g.wildcard = 33
+	g.hands[0] = tiles("1122334455667m")
+	g.hands[2] = [33]
+	g.hands[3] = tiles("123456p789s555z2z")
+	g.discard(33)
+	var closer_score := g._score(3,33)
+	g.resolve({0:{"kind":"win"}, 3:{"kind":"win"}}, {0:1})
+	check(g.winner == 3 and g.winning_score == closer_score, "closer winner keeps its own automatic score")
 
 func _test_physical_events() -> void:
 	var g := Round.new()
