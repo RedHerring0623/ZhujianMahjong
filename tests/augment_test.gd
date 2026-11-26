@@ -23,6 +23,7 @@ func _run() -> void:
 	_dance()
 	_pandora()
 	_opening_gifts()
+	_grab_bag()
 	_suit_locks()
 	_bonuses()
 	await _table_flow()
@@ -82,10 +83,10 @@ func _dance() -> void:
 	g.wall.assign([12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32])
 	g._draw(0)
 	check(g.phase==Round.Phase.EXCHANGE and g.exchange_pool.size()==20 and g.hands[0].size()==13,"20 real options replace the eighth draw")
-	check(not g.dance_pick(30) and not g.finish_dance(),"must choose a real tile")
-	check(g.dance_pick(g.exchange_pool.find(32)) and g.hands[0].size()==14,"choose one draw")
-	check(g.dance_pick(g.exchange_pool.find(31),g.hands[0].find(32)) and g.exchange_pool.size()==19,"equal exchange")
-	check(g.finish_dance() and g.wall.size()==20 and g.can_self_win(),"finish once, return unused tiles, allow self win")
+	check(not g.exchange_pick(30) and not g.finish_exchange(),"must choose a real tile")
+	check(g.exchange_pick(g.exchange_pool.find(32)) and g.hands[0].size()==14,"choose one draw")
+	check(g.exchange_pick(g.exchange_pool.find(31),g.hands[0].find(32)) and g.exchange_pool.size()==19,"equal exchange")
+	check(g.finish_exchange() and g.wall.size()==20 and g.can_self_win(),"finish once, return unused tiles, allow self win")
 	check(g.self_win() and g.winner==0,"exchange wins by self draw")
 	g._draw(0)
 	check(g.turn==1,"pass future active draws to next seat")
@@ -110,7 +111,7 @@ func _dance() -> void:
 	g.wall=[34,12]
 	g._draw(0)
 	check(g.exchange_pool==[12] and g.flowers[0].has(34),"short wall with flowers")
-	check(g.dance_pick(0) and g.finish_dance() and g.wall.is_empty(),"short-wall pool finishes")
+	check(g.exchange_pick(0) and g.finish_exchange() and g.wall.is_empty(),"short-wall pool finishes")
 
 func _pandora() -> void:
 	var g := Round.new()
@@ -173,6 +174,30 @@ func _opening_gifts() -> void:
 			for face in range(42):
 				check(physical.count(face) == (4 if face < 34 else 1), "generated tiles are external")
 			check(g.hands[0].size() == (14 if dealer == 0 else 13), "gifts replace opening draws")
+
+func _grab_bag() -> void:
+	var g := Round.new()
+	g.augment = Augments.Id.GRAB_BAG
+	g.start_hand()
+	check(g.exchange_pool.size() == 5 and g.exchange_pool.filter(func(f): return f >= 27).size() == 2, "bag generates three numbered tiles and two honors")
+	check(g.phase == Round.Phase.EXCHANGE and not g.exchange_pick(0), "bag requires a matching outgoing tile")
+	var wall := g.wall.duplicate()
+	var pool := g.exchange_pool.duplicate()
+	var hand: Array = g.hands[0].duplicate()
+	var incoming: int = pool.pop_front()
+	pool.append(hand.pop_front())
+	hand.append(incoming)
+	hand.sort()
+	check(g.exchange_pick(0, 0) and g.hands[0] == hand and g.wall == wall and g.drawn < 0, "bag exchange preserves hand size and wall order")
+	var after := g.exchange_pool.duplicate()
+	pool.sort()
+	after.sort()
+	check(pool == after and g.finish_exchange() and not g.finish_exchange(), "bag can confirm only once")
+	check(g.exchange_pool.is_empty() and g.active_draws == 1 and not g.dance_finished and g.hands[0].size() == 14, "dealer draws normally after bag")
+	var pickup: int = wall.pop_back()
+	while pickup >= 34:
+		pickup = wall.pop_front()
+	check(g.drawn == pickup and g.wall == wall, "unused exchange pool never enters wall")
 
 func _suit_locks() -> void:
 	var g := Round.new()
@@ -383,6 +408,18 @@ func _new_card_controls() -> void:
 		while table.motion.kind() != Motion.Kind.IDLE:
 			table._process(3)
 		match id:
+			Augments.Id.GRAB_BAG:
+				var n: int = _hand_buttons().size()
+				var incoming: int = g.exchange_pool[0]
+				var outgoing: int = _hand_buttons()[0].tile
+				var expected: Array = g.hands[0].duplicate()
+				expected.erase(outgoing)
+				expected.append(incoming)
+				expected.sort()
+				await _drag(Layout.augment_slot(0,5).get_center(), _hand_point(0))
+				check(g.hands[0] == expected and _hand_buttons().size() == n and g.drawn == -1, "drag a generated tile onto hand")
+				_click(_button(table.controls,"完成交换"))
+				check(g.phase == Round.Phase.DISCARD and not g.dance_finished, "bag finish button resumes dealer")
 			Augments.Id.CHARACTERS, Augments.Id.DOTS, Augments.Id.BAMBOO:
 				var locks := _hand_buttons().filter(func(b): return b.locked)
 				check(locks.size() == 5 and locks.all(func(b): return b.disabled), "five opening copies marked and disabled")

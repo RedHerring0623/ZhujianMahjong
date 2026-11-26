@@ -13,6 +13,7 @@ const ICONS := {
 	Augments.Id.ONES: preload("res://assets/augments/ones.png"),
 	Augments.Id.QUICK_START: preload("res://assets/augments/quick_start.png"),
 	Augments.Id.ASCENSION: preload("res://assets/augments/ascension.png"),
+	Augments.Id.GRAB_BAG: preload("res://assets/augments/grab_bag.png"),
 	Augments.Id.CHARACTERS: preload("res://assets/augments/suit.png"),
 	Augments.Id.DOTS: preload("res://assets/augments/suit.png"),
 	Augments.Id.BAMBOO: preload("res://assets/augments/suit.png"),

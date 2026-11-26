@@ -14,6 +14,7 @@ const CARDS := {
 	Id.ONES: {"title":"别再错过", "rule":"每盘起手自带一万、一筒、一条各一张。", "color":Color("#e5cf86")},
 	Id.QUICK_START: {"title":"快速启动", "rule":"每盘起手自带三张相同的随机基础牌，作为手牌。", "color":Color("#eda383")},
 	Id.ASCENSION: {"title":"飞升", "rule":"牌墙余张少于二十时胡牌，本次总番数翻倍。", "color":Color("#f3cf7b")},
+	Id.GRAB_BAG: {"title":"大百宝袋", "rule":"发牌后，换牌区生成三张随机数牌和两张随机字牌，可与手牌等量交换。", "color":Color("#ccafea")},
 	Id.CHARACTERS: {"title":"这是“万”！", "rule":"", "color":Color("#ffbc85")},
 	Id.DOTS: {"title":"这是“筒”！", "rule":"", "color":Color("#adbeff")},
 	Id.BAMBOO: {"title":"这是“条”！", "rule":"", "color":Color("#86e0cc")},

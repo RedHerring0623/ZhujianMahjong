@@ -111,6 +111,12 @@ func start_hand() -> void:
 		augment_triggered.emit(augment, Augments.CARDS[augment].title + " · 起手", [], gifts)
 	turn = dealer
 	last_play = seat_name(dealer) + "坐庄"
+	if augment == Augments.Id.GRAB_BAG:
+		for i in range(5):
+			exchange_pool.append(rng.randi_range(0, 26) if i < 3 else rng.randi_range(27, 33))
+		phase = Phase.EXCHANGE
+		augment_triggered.emit(augment, "大百宝袋 · 换牌区", [], exchange_pool.duplicate())
+		return
 	if augment == Augments.Id.REFORGE:
 		phase = Phase.REFORGE
 		return
@@ -417,20 +423,21 @@ func reforge(selected: Array) -> bool:
 	_opening_pickup()
 	return true
 
-# The first pick is the normal draw. Every later exchange is strictly one for one.
-func dance_pick(pool_index: int, hand_index := -1) -> bool:
+# Last Dance takes its draw first. Both exchange effects then swap one for one.
+func exchange_pick(pool_index: int, hand_index := -1) -> bool:
 	if phase != Phase.EXCHANGE or pool_index < 0 or pool_index >= exchange_pool.size():
 		return false
 	var tile: int = exchange_pool[pool_index]
-	if drawn < 0 and hand_index == -1:
+	if needs_exchange_draw() and hand_index == -1:
 		exchange_pool.remove_at(pool_index)
 		hands[0].append(tile)
 		drawn = tile
-	elif drawn >= 0 and hand_index >= 0 and hand_index < hands[0].size():
+	elif not needs_exchange_draw() and hand_index >= 0 and hand_index < hands[0].size():
 		var outgoing: int = hands[0][hand_index]
 		hands[0][hand_index] = tile
 		exchange_pool[pool_index] = outgoing
-		drawn = tile
+		if augment == Augments.Id.LAST_DANCE:
+			drawn = tile
 	else:
 		return false
 	hands[0].sort()
@@ -438,9 +445,16 @@ func dance_pick(pool_index: int, hand_index := -1) -> bool:
 		return (-1 if a == wildcard else a) < (-1 if b == wildcard else b))
 	return true
 
-func finish_dance() -> bool:
-	if phase != Phase.EXCHANGE or drawn < 0:
+func needs_exchange_draw() -> bool:
+	return augment == Augments.Id.LAST_DANCE and drawn < 0
+
+func finish_exchange() -> bool:
+	if phase != Phase.EXCHANGE or needs_exchange_draw():
 		return false
+	if augment == Augments.Id.GRAB_BAG:
+		exchange_pool.clear()
+		_opening_pickup()
+		return true
 	# Insert unused tiles back at random positions; keep the rest of the wall in order.
 	for face in exchange_pool:
 		wall.insert(rng.randi_range(0, wall.size()), face)

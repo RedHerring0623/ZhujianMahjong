@@ -314,7 +314,7 @@ func _refresh() -> void:
 			_button("跳过",Rect2(1064,687,112,48),_apply_reforge.bind(true))
 			_button("变形",Rect2(1190,687,192,48),_apply_reforge.bind(false),true).disabled = tray.staged.is_empty()
 		else:
-			_button("完成交换",Rect2(1190,687,192,48),_finish_exchange,true).disabled = game.drawn < 0
+			_button("完成交换",Rect2(1190,687,192,48),_finish_exchange,true).disabled = game.needs_exchange_draw()
 		return
 	if bench_target >= 0:
 		return
@@ -425,7 +425,7 @@ func _apply_reforge(skip: bool) -> void:
 		_refresh()
 
 func _finish_exchange() -> void:
-	if game.finish_dance():
+	if game.finish_exchange():
 		_refresh()
 
 func _store_bench(face: int, slot: int) -> void:
@@ -528,7 +528,7 @@ func _draw() -> void:
 	elif game.phase == Round.Phase.FINISHED:
 		status = "本局结束"
 	elif game.phase == Round.Phase.EXCHANGE:
-		status = "最后一舞 · 换牌中"
+		status = Augments.CARDS[game.augment].title + " · 换牌中"
 	elif game.phase == Round.Phase.REFORGE:
 		status = "起手变形"
 	elif not local_claims.is_empty():
@@ -547,7 +547,7 @@ func _draw() -> void:
 	if human_turn and motion.kind() == Motion.Kind.IDLE:
 		Art.label(self, font, Vector2(420, 722), "点击一张手牌打出", 17, Art.DIM)
 	elif game.phase == Round.Phase.EXCHANGE:
-		var hint := "从摸牌区拖一张到手牌" if game.drawn < 0 else "将一张牌拖到对区的目标牌上交换"
+		var hint := "从摸牌区拖一张到手牌" if game.needs_exchange_draw() else "将一张牌拖到对区的目标牌上交换"
 		Art.label(self,font,Vector2(420,722),hint,18,Art.DIM)
 	elif game.phase == Round.Phase.REFORGE:
 		Art.label(self,font,Vector2(420,722),"拖入最多七张，拖回手牌可撤选",18,Art.DIM)

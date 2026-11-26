@@ -35,7 +35,7 @@ func populate(parent: Control, font: Font) -> void:
 	var tray := Control.new()
 	tray.position = rect.position
 	tray.size = rect.size
-	var caption := "变形区 · %d / 7" % staged.size() if reforge else "最后一舞 · 摸牌区 %d 张" % count
+	var caption := "变形区 · %d / 7" % staged.size() if reforge else "%s · 换牌区 %d 张" % [Augments.CARDS[game.augment].title, count]
 	tray.draw.connect(func():
 		Art.box(tray,Rect2(Vector2.ZERO,rect.size),Color("#112e2d"),16,ink)
 		Art.centered(tray,font,Rect2(0,0,rect.size.x,48),caption,22,ink))
@@ -80,8 +80,8 @@ func _can_drop(_pos: Vector2, data: Variant, dest: Area, face: int, index: int) 
 	match game.phase:
 		Round.Phase.EXCHANGE:
 			if data.area == Area.POOL and dest == Area.HAND:
-				return game.drawn < 0 or face >= 0
-			return game.drawn >= 0 and data.area == Area.HAND and dest == Area.POOL and index >= 0
+				return game.needs_exchange_draw() or face >= 0
+			return not game.needs_exchange_draw() and data.area == Area.HAND and dest == Area.POOL and index >= 0
 		Round.Phase.REFORGE:
 			if data.area == Area.HAND and dest == Area.REFORGE:
 				return staged.size() < 7 and game.hands[0].count(data.face) > staged.count(data.face)
@@ -98,8 +98,8 @@ func _drop(pos: Vector2, data: Variant, dest: Area, face: int, index: int) -> vo
 		Round.Phase.EXCHANGE:
 			var pool_index: int = data.index if dest == Area.HAND else index
 			var outgoing: int = face if dest == Area.HAND else data.face
-			var hand_index: int = game.hands[0].find(outgoing) if game.drawn >= 0 else -1
-			if not game.dance_pick(pool_index,hand_index):
+			var hand_index: int = game.hands[0].find(outgoing) if not game.needs_exchange_draw() else -1
+			if not game.exchange_pick(pool_index,hand_index):
 				return
 		Round.Phase.REFORGE:
 			if dest == Area.REFORGE:
