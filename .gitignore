@@ -1,5 +1,6 @@
 .godot/
 /build/
+/dist/
 *.tmp
 ~$*.xlsx
 /addons/mcr/bin/~*.dll
