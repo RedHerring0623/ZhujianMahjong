@@ -27,6 +27,7 @@ func _run() -> void:
 	_carry()
 	_suit_locks()
 	_bonuses()
+	_first_pung()
 	await _table_flow()
 	await _new_card_controls()
 	print("Augment rules, animation and input checks: %d failures." % failures)
@@ -267,6 +268,27 @@ func _bonuses() -> void:
 	g.resolve({0:{"kind":"win"}})
 	check(g.winner == 0 and g.winning_score.details[Augments.CARDS[g.augment].title] == 7, "discard win counts claimed tile exactly once")
 
+func _first_pung() -> void:
+	var g := Round.new()
+	g.augment = Augments.Id.WORTH_WAITING
+	g.phase = Round.Phase.DISCARD
+	g.hands = [[0,0,1,1,8],[],[],[0,1]]
+	g.turn = 3
+	g.wall = [19]
+	g.wildcard = 32
+	g.discard(0)
+	g.resolve({0:{"kind":"pung"}})
+	check(g.phase == Round.Phase.CONVERT and not g.discard(8) and not g.convert_to_wildcard(9), "first pung waits for a held tile")
+	check(g.convert_to_wildcard(8) and g.hands[0] == [1,1,32] and g.wall == [19], "chosen tile becomes current wildcard")
+	check(not g.convert_to_wildcard(1) and g.discard(32), "conversion is followed by normal discard")
+	g.phase = Round.Phase.DISCARD
+	g.turn = 3
+	g.discard(1)
+	g.resolve({0:{"kind":"pung"}})
+	check(g.phase == Round.Phase.DISCARD, "second pung cannot convert")
+	g.start_hand()
+	check(not g.converted_after_pung, "first pung resets next hand")
+
 func _button(parent: Node, caption: String) -> Button:
 	for b in parent.get_children():
 		if b is Button and b.text==caption:
@@ -453,3 +475,14 @@ func _new_card_controls() -> void:
 			Augments.Id.CHARACTERS, Augments.Id.DOTS, Augments.Id.BAMBOO:
 				var locks := _hand_buttons().filter(func(b): return b.locked)
 				check(locks.size() == 5 and locks.all(func(b): return b.disabled), "five opening copies marked and disabled")
+			Augments.Id.WORTH_WAITING:
+				g.phase = Round.Phase.DISCARD
+				g.hands = [[0,0,1,9],[],[],[0]]
+				g.wildcard = 33
+				g.turn = 3
+				g.discard(0)
+				g.resolve({0:{"kind":"pung"}})
+				table._refresh()
+				table._process(3)
+				_click(_hand_buttons()[0])
+				check(g.hands[0] == [9,33] and g.rivers[0].is_empty() and g.phase == Round.Phase.DISCARD, "first pung click converts without discarding")

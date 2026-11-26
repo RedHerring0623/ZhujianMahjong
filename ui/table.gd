@@ -144,7 +144,7 @@ func _process(delta: float) -> void:
 		return
 	if motion.kind() != Motion.Kind.IDLE or game.phase == Round.Phase.FINISHED:
 		return
-	if tray.inline_active():
+	if tray.inline_active() or game.phase == Round.Phase.CONVERT:
 		return
 	if game.phase == Round.Phase.DISCARD and game.turn == 0:
 		return
@@ -178,6 +178,10 @@ func _resolve(choice: Dictionary, win_option := -1) -> void:
 func _discard(button: HandTile) -> void:
 	if bench_target >= 0:
 		_store_bench(button.tile, bench_target)
+		return
+	if game.phase == Round.Phase.CONVERT and motion.kind() == Motion.Kind.IDLE:
+		if game.convert_to_wildcard(button.tile):
+			_refresh()
 		return
 	if game.turn == 0 and game.phase == Round.Phase.DISCARD and motion.kind() == Motion.Kind.IDLE:
 		var source := button.face_rect()
@@ -417,7 +421,7 @@ func _make_hand(draggable: bool) -> void:
 		b.playable = game.turn == 0 and game.phase == Round.Phase.DISCARD and motion.kind() == Motion.Kind.IDLE
 		if b.locked and not game.meld_discard:
 			b.playable = false
-		if bench_target >= 0:
+		if bench_target >= 0 or (game.phase == Round.Phase.CONVERT and motion.kind() == Motion.Kind.IDLE):
 			b.playable = true
 		b.disabled = not (b.playable or draggable)
 		b.position = slot.position - Vector2(0, 7)
@@ -548,6 +552,8 @@ func _draw() -> void:
 		status = Augments.CARDS[game.augment].title + " · 换牌中"
 	elif game.phase == Round.Phase.CARRY:
 		status = "路径依赖 · 留牌"
+	elif game.phase == Round.Phase.CONVERT:
+		status = "值得等待 · 选牌"
 	elif game.phase == Round.Phase.REFORGE:
 		status = "起手变形"
 	elif not local_claims.is_empty():
@@ -572,6 +578,8 @@ func _draw() -> void:
 		Art.label(self,font,Vector2(420,722),"拖入最多七张，拖回手牌可撤选",18,Art.DIM)
 	elif game.phase == Round.Phase.CARRY:
 		Art.label(self,font,Vector2(420,722),"从手牌和副露中拖入五张，带到下一盘",18,Art.DIM)
+	elif game.phase == Round.Phase.CONVERT:
+		Art.label(self,font,Vector2(420,722),"点击一张手牌，变为本局癞子",18,Art.DIM)
 	draw_line(Vector2(56, 871), Vector2(1384, 871), Color("#294139"), 1)
 	if rules_open:
 		_draw_rules_overlay()

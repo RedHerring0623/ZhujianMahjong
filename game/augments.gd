@@ -19,6 +19,7 @@ const CARDS := {
 	Id.CHARACTERS: {"title":"这是“万”！", "rule":"", "color":Color("#ffbc85")},
 	Id.DOTS: {"title":"这是“筒”！", "rule":"", "color":Color("#adbeff")},
 	Id.BAMBOO: {"title":"这是“条”！", "rule":"", "color":Color("#86e0cc")},
+	Id.WORTH_WAITING: {"title":"值得等待", "rule":"每盘第一次碰牌后，点击一张手牌，将它变为本局癞子，然后出牌。", "color":Color("#f3cf7b")},
 }
 const SUITS := {Id.CHARACTERS: 0, Id.DOTS: 1, Id.BAMBOO: 2}
 const Tiles = preload("res://game/tiles.gd")

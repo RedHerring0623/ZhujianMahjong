@@ -8,7 +8,7 @@ signal augment_triggered(id: int, caption: String, old_tiles: Array, new_tiles: 
 const Tiles = preload("res://game/tiles.gd")
 const Scoring = preload("res://game/scoring.gd")
 const Augments = preload("res://game/augments.gd")
-enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY }
+enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT }
 const PRIORITY := {"pass": 0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
 
 var rng := RandomNumberGenerator.new()
@@ -46,6 +46,7 @@ var bench := [-1, -1]
 # Only generated opening copies are locked. Equal faces drawn later stay free.
 var locked_tiles: Array = []
 var meld_discard := false
+var converted_after_pung := false
 var carry_pool: Array = []
 
 func seat_name(seat: int) -> String:
@@ -57,6 +58,7 @@ func start_hand() -> void:
 func _deal(carried: Array) -> void:
 	locked_tiles.clear()
 	meld_discard = false
+	converted_after_pung = false
 	carry_pool.clear()
 	active_draws = 0
 	dance_finished = false
@@ -382,10 +384,23 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 		phase = Phase.DISCARD
 		if best.kind == "kong":
 			_draw(turn, true)
+		elif best.kind == "pung" and turn == 0 and augment == Augments.Id.WORTH_WAITING and not converted_after_pung:
+			phase = Phase.CONVERT
 
 func _on_meld(seat: int, meld: Dictionary) -> void:
 	meld_discard = seat == 0
 	meld_formed.emit(seat, meld)
+
+func convert_to_wildcard(face: int) -> bool:
+	if phase != Phase.CONVERT or not hands[0].has(face):
+		return false
+	hands[0].erase(face)
+	hands[0].append(wildcard)
+	hands[0].sort()
+	converted_after_pung = true
+	phase = Phase.DISCARD
+	augment_triggered.emit(augment, "值得等待 · 化为癞子", [face], [wildcard])
+	return true
 
 func begin_carry() -> bool:
 	if augment != Augments.Id.PATH or phase != Phase.FINISHED or number == 0:

@@ -18,6 +18,7 @@ const ICONS := {
 	Augments.Id.CHARACTERS: preload("res://assets/augments/suit.png"),
 	Augments.Id.DOTS: preload("res://assets/augments/suit.png"),
 	Augments.Id.BAMBOO: preload("res://assets/augments/suit.png"),
+	Augments.Id.WORTH_WAITING: preload("res://assets/augments/worth_waiting.png"),
 }
 const PAGE_SIZE := 4
 var page := 0
