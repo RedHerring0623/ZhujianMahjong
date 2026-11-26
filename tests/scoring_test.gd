@@ -144,9 +144,14 @@ func _test_win_options() -> void:
 	var options: Array = Scoring.evaluate(hand, [], 33, 33, Scoring.SELF_DRAW, 0, 0, 2, true).options
 	check(options.size() == 7, "all seven distinct divisions and assignments")
 	check(options[0].fan == 91 and options[0].details.has("连七对"), "best first, flowers counted once")
+	check(options[0].included.get("七对") == 24 and not options[0].details.has("七对"), "seven pairs shown within shifted pairs")
 	var previous := int(options[0].fan)
 	var unique := {}
 	for score in options:
+		if score.groups.size() == 5:
+			check(not score.included.has("七对"), "regular division does not inherit seven-pairs reveal")
+		for name_text in score.included:
+			check(not score.details.has(name_text), "a pattern is shown only once")
 		var key := str([score.groups, score.substitutions, score.win_as])
 		check(not unique.has(key) and score.fan <= previous, "unique divisions in descending order")
 		unique[key] = true

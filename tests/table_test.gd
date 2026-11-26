@@ -30,6 +30,11 @@ func _click_point(point: Vector2) -> void:
 		event.pressed = down
 		root.push_input(event, true)
 
+func _hover(point: Vector2) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = point
+	root.push_input(event, true)
+
 func _button(caption: String) -> Button:
 	for node in table.controls.get_children():
 		if node is Button and node.text == caption:
@@ -69,6 +74,15 @@ func _run() -> void:
 	var tiles: Array = table.controls.get_children().filter(func(node): return node is HandTile)
 	_check(tiles[0].tile == 33 and tiles[1].tile == 33 and tiles[0].is_wildcard and tiles[1].is_wildcard, "all jokers including the draw are marked at the left")
 	_check(not tiles[2].is_wildcard and tiles[-1].tile == 5, "regular tiles follow jokers")
+	_hover(tiles[0].get_global_rect().get_center())
+	_check(table.hovered_face == 33, "hover matches the printed joker face")
+	_hover(tiles[2].get_global_rect().get_center())
+	_check(table.hovered_face == 0, "move directly to another face")
+	table._refresh()
+	await process_frame
+	_check(table.hovered_face == 0, "stationary pointer keeps its match after rebuilding the hand")
+	_hover(Vector2(70,675))
+	_check(table.hovered_face == -1, "leaving the hand clears the highlight")
 	g.drawn = 2
 	table._refresh()
 	tiles = table.controls.get_children().filter(func(node): return node is HandTile)
@@ -128,12 +142,41 @@ func _run() -> void:
 	table.motion.reset()
 	g.turn = 0
 	g.wildcard = 33
-	g.drawn = 31
-	g.hands[0] = [0,1,2,9,10,11,18,19,20,27,27,27,31,31]
+	g.opening_draw = false
+	g.flowers[0] = []
+	g.drawn = 30
+	g.hands[0] = [0,0,0,3,3,3,10,10,10,25,25,25,30,30]
 	table._refresh()
 	_click(_button("自摸胡牌"))
 	var points: int = g.scores[0]
 	_check(g.phase == Round.Phase.FINISHED and points == (8 + g.winning_score.fan) * 3, "self-win from table")
+	var result = table.settlement
+	_check(g.winning_tile == 30 and result._hand_groups()[0].size() == 13, "one self-drawn tile displayed separately")
+	_check(not result.fan_scroll.visible and _button("开始下一局") == null, "settlement opens on tiles alone")
+	table._process(1.10)
+	_check(result.fan_scroll.visible and result.elapsed < result.total_at, "fans appear before the total")
+	var previous := 0
+	for name_text in result.names:
+		var amount: int = result.amounts[name_text]
+		_check(amount >= previous, "fan reveal in ascending subtotal order")
+		previous = amount
+	var pung: int = result.names.find("碰碰和")
+	var four: int = result.names.find("四暗刻")
+	_check(pung >= 0 and four == pung + 1, "all pungs pops before four concealed pungs")
+	_check(g.winning_score.included.get("碰碰和") == 6 and not g.winning_score.details.has("碰碰和"), "absorbed six fan are display-only")
+	table._process(result.FIRST_FAN + pung * result.FAN_STEP + 0.4 - result.elapsed)
+	_check(result.pop.visible and result.active_fan == pung, "only the all-pungs card is presented")
+	table._process(result.FAN_STEP)
+	_check(result.pop.visible and result.active_fan == four, "next card presents four concealed pungs")
+	_click(_button("玩法说明"))
+	var elapsed: float = result.elapsed
+	table._process(5)
+	_click(_button("返回牌桌"))
+	_check(result.elapsed == elapsed, "rules pause and resume the settlement")
+	table._process(result.total_at - result.elapsed + 0.1)
+	_check(result.elapsed < result.payment_at, "total revealed before seat payments")
+	table._process(2)
+	_check(result.finished() and not result.pop.visible and _button("开始下一局") != null, "next hand available after scoring finishes")
 	var old_number: int = g.number
 	_click(_button("开始下一局"))
 	_check(g.number == old_number+1 and g.hands[g.dealer].size() == 14 and g.scores[0] == points, "restart and carry score")
@@ -150,10 +193,23 @@ func _run() -> void:
 	table._process(1)
 	table._process(1)
 	_check(g.phase == Round.Phase.CLAIM, "wait for the player's five-fan discard win")
+	var waiting_tiles: Array = table.controls.get_children().filter(func(node): return node is HandTile)
+	_hover(waiting_tiles[-1].get_global_rect().get_center())
+	_check(waiting_tiles[-1].disabled and table.hovered_face == 26, "hover still works while waiting for a claim")
 	_click(_button("胡牌"))
 	_check(g.winner == 0 and g.winning_score.get("fan",0) == 9, "five fan plus four flowers on 9 bamboo")
+	_check(g.winning_tile == 26 and table.settlement._hand_groups()[0] == [9,10,11,26], "claimed tile split from hand and melds")
+	_click(_button("跳过动画"))
+	_check(table.settlement.finished() and _button("开始下一局") != null, "skip reveals complete settlement")
 	await _test_win_picker(false)
 	await _test_win_picker(true)
+	g.start_hand()
+	table.motion.reset()
+	g.wall = []
+	g._draw(1)
+	table._refresh()
+	table._process(1)
+	_check(table.settlement.finished() and table.settlement.names.is_empty() and g.opening_scores == g.scores, "drawn hand reveals unchanged scores")
 	print("Table mouse-input checks: %d failures." % failures)
 	quit(1 if failures else 0)
 
@@ -195,5 +251,13 @@ func _test_win_picker(self_draw: bool) -> void:
 	_check(fan < top and chosen.details.has("清一色") and chosen.win_as == 6, "same joker completes a lower regular form")
 	_click(_button("按此牌型胡牌"))
 	_check(g.winner == 0 and g.winning_score == chosen, "settle the exact selected division")
+	var shown := []
+	for group in table.settlement._hand_groups():
+		shown.append_array(group)
+	shown.sort()
+	var standing: Array = g.hands[0].duplicate()
+	standing.erase(33)
+	standing.sort()
+	_check(g.winning_tile == 33 and shown == standing, "selected joker win shows the physical winning tile exactly once")
 	var delta: int = 3 * (8 + fan) if self_draw else 24 + fan
 	_check(g.scores[0] - before[0] == delta, "selected fan determines payment")

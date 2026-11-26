@@ -5,6 +5,13 @@ const RIVER_ORIGIN := [Vector2(553,478), Vector2(901,316), Vector2(553,200), Vec
 const HAND_FACE := Vector2(68, 93)
 const WALL := Vector2(788, 415)
 
+static func augment_tray(slots: int) -> Rect2:
+	var width := maxf(295, slots * 48 + 56)
+	return Rect2(720 - width / 2, 292, width, 146)
+
+static func augment_slot(index: int, slots: int) -> Rect2:
+	return Rect2(700 + (index - (slots - 1) * 0.5) * 48, 353.5, 40, 55)
+
 static func hand_slot(index: int, count: int, separate := false) -> Rect2:
 	var gap := 17 if separate else 0
 	var start := (1440.0 - (count * 74 - 6 + gap)) / 2

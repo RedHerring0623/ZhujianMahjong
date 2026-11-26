@@ -42,12 +42,17 @@ PackedInt32Array group_faces(pack_t pack) {
     return group;
 }
 
-Dictionary score_result(int fan, const fan_table_t &counts, const std::array<int, 4> &assigned, int jokers) {
-    Dictionary result, details;
+using JokerAssignments = std::array<int, 14>;
+
+Dictionary score_result(int fan, const fan_table_t &counts, const fan_table_t &matched, const JokerAssignments &assigned, int jokers) {
+    Dictionary result, details, included;
     PackedStringArray patterns;
     PackedInt32Array substitutions;
     for (int id = 1; id < FAN_TABLE_SIZE; ++id) {
-        if (!counts[id]) continue;
+        if (!counts[id]) {
+            if (matched[id]) included[fan_label(id)] = int(fan_value<>::table[id]);
+            continue;
+        }
         const String name = fan_label(id);
         const int subtotal = fan_value<>::table[id] * counts[id];
         details[name] = subtotal;
@@ -56,6 +61,7 @@ Dictionary score_result(int fan, const fan_table_t &counts, const std::array<int
     for (int i = 0; i < jokers; ++i) substitutions.append(assigned[i]);
     result["fan"] = fan;
     result["details"] = details;
+    result["included"] = included;
     result["patterns"] = patterns;
     result["substitutions"] = substitutions;
     return result;
@@ -64,10 +70,11 @@ Dictionary score_result(int fan, const fan_table_t &counts, const std::array<int
 struct Search {
     calculate_param_t param{};
     std::array<int, 34> used{};
-    std::array<int, 4> assigned{}, witness{};
+    JokerAssignments assigned{}, witness{};
     int joker_count = 0, natural_count = 0, best = 0;
     bool winning_joker = false;
     fan_table_t breakdown{};
+    fan_table_t best_matches{};
     bool list_options = false;
     std::vector<std::pair<int, Dictionary>> options;
 
@@ -94,14 +101,14 @@ struct Search {
         return groups;
     }
 
-    static void collect(void *context, int base, const fan_table_t &counts, const pack_t *packs) {
+    static void collect(void *context, int base, const fan_table_t &counts, const fan_table_t &matched, const pack_t *packs) {
         if (base < 1) return;
         auto &s = *static_cast<Search *>(context);
         fan_table_t with_flowers;
         std::copy(std::begin(counts), std::end(counts), std::begin(with_flowers));
         with_flowers[FLOWER_TILES] = s.param.flower_count;
         const int total = base + s.param.flower_count;
-        Dictionary option = score_result(total, with_flowers, s.assigned, s.joker_count);
+        Dictionary option = score_result(total, with_flowers, matched, s.assigned, s.joker_count);
         option["groups"] = s.groups_for(packs, counts);
         option["win_as"] = face_index(s.param.win_tile);
         s.options.emplace_back(total, option);
@@ -114,11 +121,13 @@ struct Search {
             else param.hand_tiles.standing_tiles[index++] = native_tile(assigned[i]);
         }
         fan_table_t current{};
-        const int fan = calculate_fan(&param, &current, list_options ? collect : nullptr, this);
+        fan_table_t matched{};
+        const int fan = calculate_fan(&param, &current, list_options ? collect : nullptr, this, &matched);
         if (fan > best) {
             best = fan;
             witness = assigned;
             std::copy(std::begin(current), std::end(current), std::begin(breakdown));
+            std::copy(std::begin(matched), std::end(matched), std::begin(best_matches));
         }
     }
 
@@ -182,30 +191,30 @@ public:
             for (int j = 0; j < (type == PACK_TYPE_KONG ? 4 : 3); ++j)
                 ++s.used[type == PACK_TYPE_CHOW ? face - 1 + j : face];
         }
-        auto physical = s.used;
+        if (*std::max_element(s.used.begin(), s.used.end()) > 4) return {};
         bool found_win = false;
         for (int i = 0; i < hand.size(); ++i) {
             const int face = hand[i];
-            if (face < 0 || face >= 34 || ++physical[face] > 4) return {};
+            if (face < 0 || face >= 34) return {};
             const bool winning = !found_win && face == win;
             found_win |= winning;
             if (face == wildcard) {
                 ++s.joker_count;
                 continue;
             }
-            ++s.used[face];
+            if (++s.used[face] > 4) return {};
             if (!winning) {
                 if (s.natural_count >= 13) return {};
                 s.param.hand_tiles.standing_tiles[s.natural_count++] = native_tile(face);
             }
         }
-        if (!found_win || *std::max_element(physical.begin(), physical.end()) > 4) return {};
+        if (!found_win) return {};
         s.param.win_tile = native_tile(win);
         s.winning_joker = win == wildcard;
         s.list_options = list_options;
         s.substitute(0, 0);
         if (s.best - flowers < 1) return {};
-        Dictionary result = score_result(s.best, s.breakdown, s.witness, s.joker_count);
+        Dictionary result = score_result(s.best, s.breakdown, s.best_matches, s.witness, s.joker_count);
         if (list_options) {
             std::stable_sort(s.options.begin(), s.options.end(),
                 [](const auto &a, const auto &b) { return a.first > b.first; });

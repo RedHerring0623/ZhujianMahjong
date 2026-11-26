@@ -1,0 +1,249 @@
+extends Control
+
+signal completed
+
+const Round = preload("res://game/round.gd")
+const Tiles = preload("res://game/tiles.gd")
+const Art = preload("res://ui/art.gd")
+const SEATS := ["你", "右家", "对家", "左家"]
+const PAPER := Color("#f3eddc")
+const PANEL := Color("#163b32")
+const FADE := 0.28
+const FIRST_FAN := 0.98
+const FAN_STEP := 1.12
+const FAN_FLY := 0.76
+const FAN_LAND := 1.02
+const POP_CENTER := Vector2(1183,506)
+
+var game: Round
+var font: Font
+var heading: Font
+var elapsed := 0.0
+var duration := 0.0
+var reveals := []
+var names: Array = []
+var amounts := {}
+var fan_slots: Array[Control] = []
+var pop: Node2D
+var active_fan := -1
+var total_at := 0.0
+var payment_at := 0.27
+var fan_scroll: ScrollContainer
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if game.winner >= 0:
+		_prepare_tiles()
+		_prepare_fans()
+		total_at = FIRST_FAN + names.size() * FAN_STEP + 0.18
+		_stage(total_at, Vector2(1007,399), _draw_total)
+		payment_at = total_at + 0.66
+	var y := 635 if game.winner >= 0 else 285
+	_stage(payment_at, Vector2(80,y), _draw_payment)
+	duration = payment_at + FADE
+
+func _stage(at: float, pos: Vector2, paint: Callable, parent: Node = self) -> void:
+	var layer := Node2D.new()
+	layer.visible = false
+	parent.add_child(layer)
+	layer.draw.connect(paint.bind(layer))
+	reveals.append({"at":at, "pos":pos, "layer":layer})
+
+func advance(delta: float) -> void:
+	if finished():
+		return
+	elapsed = minf(duration, elapsed + delta)
+	if fan_scroll:
+		fan_scroll.visible = elapsed >= FIRST_FAN
+		_animate_fan()
+	for item in reveals:
+		var layer: Node2D = item.layer
+		if elapsed < item.at or (layer.visible and layer.modulate.a == 1.0):
+			continue
+		var t := smoothstep(0.0, FADE, elapsed - item.at)
+		layer.visible = true
+		layer.position = item.pos + Vector2(0, (1 - t) * 11)
+		layer.modulate.a = t
+	if finished():
+		completed.emit()
+
+func finished() -> bool:
+	return elapsed >= duration
+
+func finish() -> void:
+	advance(duration)
+
+# Keep the selected division where available, displaying physical jokers in their
+# assigned positions. One winning copy is removed from the concealed groups.
+func _hand_groups() -> Array:
+	var remaining: Array = game.hands[game.winner].duplicate()
+	remaining.erase(game.winning_tile)
+	var score := game.winning_score
+	if not score.has("groups"):
+		remaining.sort_custom(func(a: int, b: int):
+			return (-1 if a == game.wildcard else a) < (-1 if b == game.wildcard else b))
+		return [remaining]
+	var win_as: int = score.win_as
+	var removed := false
+	var groups := []
+	for group in score.groups.slice(game.melds[game.winner].size()):
+		var physical := []
+		for face in group:
+			if not removed and face == win_as:
+				removed = true
+				continue
+			var tile: int = face if remaining.has(face) else game.wildcard
+			physical.append(tile)
+			remaining.erase(tile)
+		if not physical.is_empty():
+			groups.append(physical)
+	return groups
+
+func _prepare_tiles() -> void:
+	var hand := _hand_groups()
+	var hand_count: int = game.hands[game.winner].size() - 1
+	var meld_x := maxf(275, 112 + hand_count * 50 + (hand.size() - 1) * 8 + 56)
+	var meld_groups := []
+	for meld in game.melds[game.winner]:
+		meld_groups.append(meld.tiles)
+	_stage(0.0, Vector2(112,206), _draw_tiles.bind("手牌", hand, true))
+	_stage(0.14, Vector2(meld_x,206), _draw_tiles.bind("副露", meld_groups, false))
+	_stage(0.28, Vector2(1190,206), _draw_tiles.bind("和牌张", [[game.winning_tile]], true))
+	var assigned := PackedStringArray()
+	for face in game.winning_score.substitutions:
+		assigned.append(Tiles.title(face))
+	if not assigned.is_empty():
+		var note := "癞子%s作%s" % [Tiles.title(game.wildcard), "、".join(assigned)]
+		if game.winning_tile == game.wildcard and game.winning_score.has("win_as"):
+			note += "　·　和牌张作" + Tiles.title(game.winning_score.win_as)
+		_stage(0.35, Vector2(112,345), _draw_note.bind(note))
+
+func _draw_tiles(layer: Node2D, title: String, groups: Array, wild: bool) -> void:
+	Art.label(layer, font, Vector2.ZERO, title, 20, Art.GOLD)
+	var x := 0.0
+	for group in groups:
+		for face in group:
+			var rect := Rect2(x,20,48,68)
+			Art.face(layer, rect, face)
+			if wild and face == game.wildcard:
+				Art.wildcard_corner(layer, font, rect)
+			x += 50
+		x += 8
+	if groups.is_empty():
+		Art.label(layer, font, Vector2(0,63), "无副露", 21, Art.DIM)
+
+func _draw_note(layer: Node2D, note: String) -> void:
+	Art.label(layer, font, Vector2.ZERO, note, 17, Art.DIM)
+
+func _prepare_fans() -> void:
+	amounts = game.winning_score.details.duplicate()
+	amounts.merge(game.winning_score.get("included", {}))
+	names = amounts.keys()
+	names.sort_custom(func(a: String, b: String):
+		return a < b if amounts[a] == amounts[b] else amounts[a] < amounts[b])
+	_stage(FIRST_FAN, Vector2(80,399), _draw_fan_panel)
+	fan_scroll = ScrollContainer.new()
+	fan_scroll.position = Vector2(104,461)
+	fan_scroll.size = Vector2(865,134)
+	fan_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	fan_scroll.hide()
+	add_child(fan_scroll)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 4)
+	fan_scroll.add_child(grid)
+	for i in range(names.size()):
+		var slot := Control.new()
+		slot.custom_minimum_size = Vector2(269,41)
+		slot.mouse_filter = Control.MOUSE_FILTER_PASS
+		grid.add_child(slot)
+		fan_slots.append(slot)
+		_stage(FIRST_FAN + i * FAN_STEP + FAN_LAND - 0.09, Vector2.ZERO, _draw_fan.bind(names[i]), slot)
+	pop = Node2D.new()
+	pop.hide()
+	pop.z_index = 1
+	add_child(pop)
+	pop.draw.connect(_draw_pop)
+
+func _animate_fan() -> void:
+	var since := elapsed - FIRST_FAN
+	var index := floori(since / FAN_STEP)
+	var age := since - index * FAN_STEP
+	if index < 0 or index >= names.size() or age >= FAN_LAND:
+		active_fan = -1
+		pop.hide()
+		return
+	if active_fan != index:
+		active_fan = index
+		fan_scroll.ensure_control_visible(fan_slots[index])
+		pop.queue_redraw()
+	var entry := clampf(age / 0.30, 0, 1)
+	var bounce: float = Tween.interpolate_value(0.56, 0.44, entry, 1.0, Tween.TRANS_BACK, Tween.EASE_OUT)
+	var travel := smoothstep(FAN_FLY, FAN_LAND, age)
+	var destination := fan_slots[index].get_global_rect().get_center() - global_position
+	pop.position = POP_CENTER.lerp(destination, travel) + Vector2(0, (1-entry)*23 - sin(travel*PI)*18)
+	pop.scale = Vector2.ONE * lerpf(bounce, 0.45, travel)
+	pop.modulate.a = smoothstep(0,0.10,age) * (1 - smoothstep(0.60,1.0,travel))
+	pop.show()
+
+func _display_name(key: String) -> String:
+	return "对对胡" if key == "碰碰和" else key
+
+func _fan_value(key: String) -> String:
+	var value := "%d 番" % amounts[key]
+	return value if game.winning_score.details.has(key) else value + " · 已包含"
+
+func _draw_pop() -> void:
+	if active_fan < 0:
+		return
+	var key: String = names[active_fan]
+	Art.box(pop, Rect2(-157,-78,314,156), Color("#23483a"), 14, Art.GOLD)
+	Art.centered(pop, heading, Rect2(-150,-57,300,69), _display_name(key), 43, PAPER)
+	Art.centered(pop, font, Rect2(-150,20,300,39), _fan_value(key), 23, Art.GOLD)
+
+func _draw_fan_panel(layer: Node2D) -> void:
+	Art.box(layer, Rect2(0,0,910,217), PANEL, 14, Art.LINE)
+	Art.label(layer, heading, Vector2(25,41), "番型明细", 25, PAPER)
+	if not game.winning_score.get("included", {}).is_empty():
+		Art.label(layer, font, Vector2(395,39), "已包含的番型不重复加番", 16, Art.DIM, 488, HORIZONTAL_ALIGNMENT_RIGHT)
+
+func _draw_fan(layer: Node2D, key: String) -> void:
+	Art.label(layer, font, Vector2(7,27), _display_name(key), 19, PAPER)
+	var ink := Art.GOLD if game.winning_score.details.has(key) else Art.DIM
+	Art.label(layer, font, Vector2(127,27), _fan_value(key), 17, ink, 134, HORIZONTAL_ALIGNMENT_RIGHT)
+	layer.draw_line(Vector2(6,39), Vector2(261,39), Art.LINE, 1)
+
+func _draw_total(layer: Node2D) -> void:
+	Art.box(layer, Rect2(0,0,353,217), Color("#284b3a"), 14, Art.GOLD)
+	Art.label(layer, heading, Vector2(28,45), "总番数", 26, PAPER)
+	Art.centered(layer, heading, Rect2(10,61,333,124), "%d 番" % game.winning_score.fan, 58, Art.GOLD)
+
+func _draw_payment(layer: Node2D) -> void:
+	Art.box(layer, Rect2(0,0,1280,154), PANEL, 14, Art.LINE)
+	Art.label(layer, heading, Vector2(26,39), "本局结分", 25, PAPER)
+	var note := game.payment if game.winner >= 0 else "流局 · 四家各计 0 分"
+	Art.label(layer, font, Vector2(266,37), note, 17, Art.DIM, 984, HORIZONTAL_ALIGNMENT_RIGHT)
+	for seat in range(4):
+		var x := 28 + seat * 316
+		var change: int = game.scores[seat] - game.opening_scores[seat]
+		var value := "+%d" % change if change > 0 else str(change)
+		if seat > 0:
+			layer.draw_line(Vector2(x - 15,63), Vector2(x - 15,130), Art.LINE, 1)
+		Art.label(layer, font, Vector2(x,88), "%s · %s风" % [SEATS[seat], Tiles.WINDS[posmod(seat-game.dealer,4)]], 20, PAPER)
+		Art.label(layer, font, Vector2(x,121), "累计 %d 分" % game.scores[seat], 16, Art.DIM)
+		Art.label(layer, heading, Vector2(x+103,104), value, 34, Art.GOLD if change > 0 else PAPER, 163, HORIZONTAL_ALIGNMENT_RIGHT)
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#102b25"))
+	Art.label(self, font, Vector2(82,56), "%s风圈　/　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number], 20, Art.GOLD)
+	var title := "牌墙摸尽 · 流局"
+	if game.winner >= 0:
+		title = SEATS[game.winner] + "胡牌了"
+		var method := "自摸"
+		if game.winner != game.turn:
+			method = ("抢杠胡 · " + SEATS[game.turn] + "补杠") if game.rob_kong else ("点胡 · " + SEATS[game.turn] + "打出")
+		Art.label(self, font, Vector2(700,112), method, 20, Art.GOLD, 658, HORIZONTAL_ALIGNMENT_RIGHT)
+		Art.box(self, Rect2(80,151,1280,223), PANEL, 16, Art.LINE)
+		draw_line(Vector2(1155,180), Vector2(1155,320), Art.LINE, 1)
+	Art.label(self, heading, Vector2(80,120), title, 42, PAPER)

@@ -228,9 +228,9 @@ typedef uint16_t fan_table_t[FAN_TABLE_SIZE];
  */
 // Optional visitor receives each scored division before maximum selection.
 // A null packs pointer denotes a special form. Flower points are added by the caller.
-using division_visitor_t = void (*)(void *, int, const fan_table_t &, const pack_t *);
+using division_visitor_t = void (*)(void *, int, const fan_table_t &, const fan_table_t &, const pack_t *);
 int calculate_fan(const calculate_param_t *calculate_param, fan_table_t *fan_table,
-    division_visitor_t visit = nullptr, void *context = nullptr);
+    division_visitor_t visit = nullptr, void *context = nullptr, fan_table_t *matched = nullptr);
 
 #if SUPPORT_BLESSINGS
 /**

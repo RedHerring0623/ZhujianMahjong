@@ -1665,9 +1665,27 @@ static void adjust_by_initial_hands(bool east, win_flag_t win_flag, fan_table_t 
 #endif
 
 // 基本和型算番
+// Capture the component patterns of this division before scoring exclusions.
+// These flags only drive the reveal. They never enter the payment calculation.
+static void match_pack_subsets(const pack_t *packs, int count, bool chows, fan_table_t &matched) {
+    tile_t tiles[4];
+    for (int i = 0; i < count; ++i) tiles[i] = pack_get_tile(packs[i]);
+    std::sort(tiles, tiles + count);
+    for (int i = 0; i < count; ++i) {
+        for (int j = i + 1; j < count; ++j) {
+            const auto pair = chows ? get_2_chows_fan_unordered(tiles[i], tiles[j]) : get_2_pungs_fan_unordered(tiles[i], tiles[j]);
+            if (pair != FAN_NONE) matched[pair] = 1;
+            for (int k = j + 1; k < count; ++k) {
+                const auto triple = chows ? get_3_chows_fan(tiles[i], tiles[j], tiles[k]) : get_3_pungs_fan(tiles[i], tiles[j], tiles[k]);
+                if (triple != FAN_NONE) matched[triple] = 1;
+            }
+        }
+    }
+}
+
 static void calculate_regular_fan(const pack_t (&packs)[5], const tile_table_t &fixed_table, const tile_table_t &standing_table,
     const tile_t *unique_tiles, intptr_t unique_cnt,
-    const calculate_param_t *calculate_param, bool unique_waiting, win_flag_t win_flag, fan_table_t &fan_table) {
+    const calculate_param_t *calculate_param, bool unique_waiting, win_flag_t win_flag, fan_table_t &fan_table, fan_table_t &matched) {
 
     pack_t pair_pack = 0, chow_packs[4], pung_packs[4];
     int chow_cnt = 0, pung_cnt = 0, concealed_pung_cnt = 0, melded_kong_cnt = 0, concealed_kong_cnt = 0;
@@ -1848,6 +1866,19 @@ static void calculate_regular_fan(const pack_t (&packs)[5], const tile_table_t &
         adjust_by_waiting_form(packs + fixed_cnt, 5 - fixed_cnt, win_tile, fan_table);
     }
 
+    std::memcpy(matched, fan_table, sizeof(matched));
+    if (pung_cnt == 4) matched[ALL_PUNGS] = 1;
+    if (melded_kong_cnt) matched[MELDED_KONG] = 1;
+    if (concealed_kong_cnt) matched[CONCEALED_KONG] = 1;
+    match_pack_subsets(chow_packs, chow_cnt, true, matched);
+    match_pack_subsets(pung_packs, pung_cnt, false, matched);
+    for (int i = 0; i < pung_cnt; ++i) {
+        const auto tile = pack_get_tile(pung_packs[i]);
+        if (tile == TILE_E + static_cast<int>(calculate_param->seat_wind)) matched[SEAT_WIND] = 1;
+        if (tile == TILE_E + static_cast<int>(calculate_param->prevalent_wind)) matched[PREVALENT_WIND] = 1;
+    }
+    adjust_by_tiles_hog(merged_table, melded_kong_cnt + concealed_kong_cnt, matched);
+    if (matched[ONE_VOIDED_SUIT] != 1) matched[ONE_VOIDED_SUIT] = 0;
     // 统一调整一些不计的
     final_adjust(fan_table);
 
@@ -2340,7 +2371,7 @@ static int get_fan_by_table(const fan_table_t &fan_table) {
 // 算番
 //
 int calculate_fan(const calculate_param_t *calculate_param, fan_table_t *fan_table,
-    division_visitor_t visit, void *context) {
+    division_visitor_t visit, void *context, fan_table_t *matched) {
     const hand_tiles_t *hand_tiles = &calculate_param->hand_tiles;
     const intptr_t fixed_cnt = hand_tiles->pack_count;
     const intptr_t standing_cnt = hand_tiles->tile_count;
@@ -2388,7 +2419,27 @@ int calculate_fan(const calculate_param_t *calculate_param, fan_table_t *fan_tab
 
     // 无法构成特殊和型或者为七对
     // 七对也要按基本和型划分，因为极端情况下，基本和型的番会超过七对的番
-    if (visit && max_fan > 0) visit(context, max_fan, tmp_table, nullptr);
+    fan_table_t common_matches{};
+    auto match_tile_traits = [&]() {
+        adjust_by_suits(unique_tiles, unique_cnt, common_matches);
+        if (common_matches[ONE_VOIDED_SUIT] != 1) common_matches[ONE_VOIDED_SUIT] = 0;
+        adjust_by_rank_range(unique_tiles, unique_cnt, common_matches);
+        adjust_by_tiles_traits(unique_tiles, unique_cnt, common_matches);
+        if (common_matches[FULL_FLUSH]) common_matches[NO_HONORS] = 1;
+        if (common_matches[UPPER_TILES]) common_matches[UPPER_FOUR] = 1;
+        if (common_matches[LOWER_TILES]) common_matches[LOWER_FOUR] = 1;
+        if (win_flag & WIN_FLAG_SELF_DRAWN) common_matches[SELF_DRAWN] = 1;
+        if (std::none_of(hand_tiles->fixed_packs, hand_tiles->fixed_packs + fixed_cnt, &is_pack_melded))
+            common_matches[(win_flag & WIN_FLAG_SELF_DRAWN) ? FULLY_CONCEALED_HAND : CONCEALED_HAND] = 1;
+    };
+    if (max_fan > 0) {
+        match_tile_traits();
+        fan_table_t special_matches;
+        std::memcpy(special_matches, common_matches, sizeof(special_matches));
+        if (tmp_table[SEVEN_SHIFTED_PAIRS]) special_matches[SEVEN_PAIRS] = 1;
+        if (visit) visit(context, max_fan, tmp_table, special_matches, nullptr);
+        if (matched) std::memcpy(*matched, special_matches, sizeof(special_matches));
+    }
     if (visit || max_fan == 0 || tmp_table[SEVEN_PAIRS] == 1) {
         const bool heavenly = calculate_param->seat_wind == wind_t::EAST
             && fixed_cnt == 0
@@ -2398,6 +2449,7 @@ int calculate_fan(const calculate_param_t *calculate_param, fan_table_t *fan_tab
         // 划分
         division_result_t result;
         if (divide_win_hand(standing_table, hand_tiles->fixed_packs, fixed_cnt, &result)) {
+            if (max_fan == 0) match_tile_traits();
             fan_table_t fan_tables[MAX_DIVISION_CNT] = { { 0 } };
             const fan_table_t *selected_fan_table = nullptr;
 
@@ -2407,10 +2459,13 @@ int calculate_fan(const calculate_param_t *calculate_param, fan_table_t *fan_tab
                 // print division
 #endif
                 fan_table_t &current_table = fan_tables[i];
+                fan_table_t current_matches{};
                 calculate_regular_fan(result.divisions[i].packs, fixed_table, standing_table, unique_tiles, unique_cnt,
-                    calculate_param, unique_waiting, win_flag, current_table);
+                    calculate_param, unique_waiting, win_flag, current_table, current_matches);
+                for (int id = 1; id < FAN_TABLE_SIZE; ++id)
+                    current_matches[id] |= common_matches[id];
                 int current_fan = get_fan_by_table(current_table);
-                if (visit) visit(context, current_fan, current_table, result.divisions[i].packs);
+                if (visit) visit(context, current_fan, current_table, current_matches, result.divisions[i].packs);
                 if (current_fan > max_fan) {
                     max_fan = current_fan;
                     selected_fan_table = &current_table;
@@ -2422,6 +2477,8 @@ int calculate_fan(const calculate_param_t *calculate_param, fan_table_t *fan_tab
                         selected_fan_table = &current_table;
                     }
                 }
+                if (matched && selected_fan_table == &current_table)
+                    std::memcpy(*matched, current_matches, sizeof(current_matches));
                 LOG("fan = %d\n\n", current_fan);
             }
 

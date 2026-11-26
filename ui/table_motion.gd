@@ -2,8 +2,9 @@ extends Node2D
 
 const Art = preload("res://ui/art.gd")
 const Layout = preload("res://ui/table_layout.gd")
+const Augments = preload("res://game/augments.gd")
 
-enum Kind { IDLE, DEAL, DRAW, DISCARD, MELD }
+enum Kind { IDLE, DEAL, DRAW, DISCARD, MELD, AUGMENT }
 const DEAL_STEP := 0.078
 const DEAL_FLIGHT := 0.26
 const SORT_START := 1.44
@@ -14,6 +15,7 @@ var elapsed := 0.0
 var marker := Rect2()
 var marker_angle := 0.0
 var wildcard := -1
+var hovered_face := -1
 var font: Font
 
 func kind() -> Kind:
@@ -51,6 +53,10 @@ func show_meld(seat: int, index: int, caption: String, meld: Dictionary, slot: R
 		"seat": seat, "index": index, "slot": slot,
 		"tiles": meld.tiles.duplicate(), "concealed": meld.kind == "concealed"})
 
+func show_augment(id: int, caption: String, before: Array, after: Array) -> void:
+	queue.append({"kind": Kind.AUGMENT, "duration": 1.35, "id": id, "caption": caption,
+		"before": before.duplicate(), "after": after.duplicate()})
+
 # Finish at most one event per frame so the table can swap in its settled tiles.
 func advance(delta: float) -> bool:
 	if not queue.is_empty():
@@ -77,6 +83,34 @@ func _draw() -> void:
 		Kind.DRAW: _draw_pickup(event, t)
 		Kind.DISCARD: _draw_throw(event, t)
 		Kind.MELD: _draw_group(event, t)
+		Kind.AUGMENT: _draw_augment(event, t)
+
+func _draw_augment(event: Dictionary, t: float) -> void:
+	var ink: Color = Augments.COLORS[event.id]
+	var count: int = event.after.size()
+	var area := Layout.augment_tray(count)
+	Art.box(self, area, Color("#112e2d"), 16, ink)
+	Art.centered(self, font, Rect2(area.position, Vector2(area.size.x, 48)), event.caption, 22, ink)
+	for i in range(count):
+		var u := clampf((t - 0.18 * i / maxi(1,count - 1)) / 0.70, 0, 1)
+		var target := Layout.augment_slot(i, count).get_center()
+		var tile: int = event.after[i]
+		var size := Vector2(40, 55)
+		if event.id == Augments.Id.DRAGONS:
+			target.y -= sin(u * PI) * 40
+			size *= 0.62 + 0.38 * u
+		elif event.id == Augments.Id.LAST_DANCE:
+			target = Layout.WALL.lerp(target, ease(u, 0.38))
+		elif not event.before.is_empty():
+			size.x *= maxf(0.06,absf(cos(PI * u)))
+			if u < 0.5:
+				tile = event.before[i]
+			if event.id == Augments.Id.PANDORA:
+				target.y -= 16 * sin(u * PI)
+		var face := Rect2(target - size / 2, size)
+		Art.face(self, face, tile)
+		if tile == wildcard and size.x > 24:
+			Art.wildcard_corner(self, font, face)
 
 func _draw_marker() -> void:
 	# Rotate a faceted arrow around its vertical axis so its tip always points at the tile.
@@ -163,4 +197,4 @@ func _draw_group(event: Dictionary, t: float) -> void:
 		Art.centered(self, font, Rect2(top - Vector2(16,36), Vector2(width + 32,32)), event.caption, 19, gold)
 	var travel := smoothstep(0.67, 1, t)
 	var slot: Rect2 = event.slot
-	Art.meld_faces(self, top.lerp(slot.position, travel), Vector2(41,57).lerp(slot.size, travel), event.tiles, event.concealed)
+	Art.meld_faces(self, top.lerp(slot.position, travel), Vector2(41,57).lerp(slot.size, travel), event.tiles, event.concealed, hovered_face)

@@ -54,10 +54,16 @@ static func back(canvas: CanvasItem, rect: Rect2) -> void:
 	box(canvas, Rect2(rect.position, rect.size - Vector2(0, 3)), Color("#6b9b86"), 3, Color("#98b6a0"))
 	canvas.draw_line(rect.position + Vector2(3, 4), rect.end - Vector2(3, 7), Color("#82aa93"), 1, true)
 
-static func meld_faces(canvas: CanvasItem, pos: Vector2, size: Vector2, tiles: Array, concealed := false) -> void:
+static func public_face(canvas: CanvasItem, rect: Rect2, tile: int, hovered: int) -> void:
+	face(canvas, rect, tile)
+	if tile == hovered:
+		canvas.draw_rect(rect, Color(1.0, 0.69, 0.10, 0.27))
+		canvas.draw_rect(rect.grow(-1), Color("#ffc34d"), false, 2.4, true)
+
+static func meld_faces(canvas: CanvasItem, pos: Vector2, size: Vector2, tiles: Array, concealed := false, hovered := -1) -> void:
 	for index in range(tiles.size()):
 		var rect := Rect2(pos + Vector2(index * (size.x + 1), 0), size)
 		if concealed and (index == 0 or index == tiles.size() - 1):
 			back(canvas, rect)
 		else:
-			face(canvas, rect, tiles[index])
+			public_face(canvas, rect, tiles[index], hovered)
