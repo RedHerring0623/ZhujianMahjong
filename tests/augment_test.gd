@@ -445,6 +445,9 @@ func _new_card_controls() -> void:
 		_click(card)
 		var g: Round = table.game
 		check(g.augment == id, "new card reachable from paginated selector")
+		if Augments.SUITS.has(id):
+			var deal: Dictionary = table.motion.queue[0]
+			check(deal.locks.count(1) == 5 and deal.locks.slice(0,5).count(1) == 5, "opening lock badges follow the five gift copies through sorting")
 		while table.motion.kind() != Motion.Kind.IDLE:
 			table._process(3)
 		match id:
@@ -475,6 +478,8 @@ func _new_card_controls() -> void:
 			Augments.Id.CHARACTERS, Augments.Id.DOTS, Augments.Id.BAMBOO:
 				var locks := _hand_buttons().filter(func(b): return b.locked)
 				check(locks.size() == 5 and locks.all(func(b): return b.disabled), "five opening copies marked and disabled")
+				if id == Augments.Id.CHARACTERS:
+					_check_draw_locks(g)
 			Augments.Id.WORTH_WAITING:
 				g.phase = Round.Phase.DISCARD
 				g.hands = [[0,0,1,9],[],[],[0]]
@@ -486,3 +491,22 @@ func _new_card_controls() -> void:
 				table._process(3)
 				_click(_hand_buttons()[0])
 				check(g.hands[0] == [9,33] and g.rivers[0].is_empty() and g.phase == Round.Phase.DISCARD, "first pung click converts without discarding")
+
+func _check_draw_locks(g: Round) -> void:
+	g.hands[0] = [1,1,2]
+	g.locked_tiles = [1,2]
+	g.wildcard = 1
+	g.wall = [1]
+	g._draw(0)
+	table._refresh()
+	var draw: Dictionary = table.motion.queue[0]
+	check(draw.values == [1,1,1,2] and draw.index == 2, "drawn wildcard slides beside identical copies")
+	check(draw.locks == PackedByteArray([1,0,0,1]), "moving hand keeps badges on the original copies")
+	table._process(1)
+	var buttons := _hand_buttons()
+	for i in range(buttons.size()):
+		check(buttons[i].locked == bool(draw.locks[i]), "static hand uses the same lock as the last animation frame")
+	g.meld_discard = true
+	table._refresh()
+	_click(_hand_buttons()[0])
+	check(table.motion.queue[0].locked and g.locked_tiles == [2], "lock follows the selected copy during its permitted discard")

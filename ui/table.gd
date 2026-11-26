@@ -118,12 +118,12 @@ func _clear_settlement() -> void:
 func _on_deal(tiles: Array) -> void:
 	_clear_settlement()
 	motion.wildcard = game.wildcard
-	motion.deal(tiles, game.dealer)
+	motion.deal(tiles, game.dealer, _hand_locks(tiles))
 
 func _on_draw(seat: int, tile: int) -> void:
 	var values := _hand_values() if seat == 0 else []
 	var index := values.rfind(tile)
-	motion.draw_tile(seat, values, values.size() if seat == 0 else game.hands[seat].size(), index, _separate_draw())
+	motion.draw_tile(seat, values, values.size() if seat == 0 else game.hands[seat].size(), index, _separate_draw(), _hand_locks(values))
 
 func _on_meld(seat: int, meld: Dictionary) -> void:
 	var groups: Array = game.melds[seat]
@@ -191,7 +191,7 @@ func _discard(button: HandTile) -> void:
 func _play_discard(tile: int, source: Rect2, locked_copy := false) -> void:
 	if game.discard(tile, -1, locked_copy):
 		var count: int = game.rivers[game.turn].size()
-		motion.discard(tile, source, Layout.river_slot(game.turn, count - 1, count), game.turn == 0)
+		motion.discard(tile, source, Layout.river_slot(game.turn, count - 1, count), game.turn == 0, locked_copy)
 		_refresh()
 
 func _request_win() -> void:
@@ -400,23 +400,36 @@ func _hand_values() -> Array:
 		values.append(game.drawn)
 	return values
 
+func _hand_locks(values: Array) -> PackedByteArray:
+	var flags := PackedByteArray()
+	flags.resize(values.size())
+	if not game.locked_tiles.is_empty() and not values.is_empty():
+		# Opening gifts precede equal free copies. Later draws use the last equal slot.
+		var remaining := game.locked_tiles.duplicate()
+		for i in range(values.size()):
+			var index := remaining.find(values[i])
+			if index >= 0:
+				flags[i] = 1
+				remaining.remove_at(index)
+	return flags
+
 func _make_hand(draggable: bool) -> void:
 	if motion.kind() == Motion.Kind.DEAL or (motion.kind() == Motion.Kind.DRAW and game.turn == 0):
 		return
 	var values := _hand_values()
 	var separate := _separate_draw()
 	if motion.kind() == Motion.Kind.MELD and game.turn == 0 and game.drawn >= 0:
-		values.erase(game.drawn)
+		var draw_index := values.rfind(game.drawn)
+		if draw_index >= 0:
+			values.remove_at(draw_index)
 		separate = false
-	var locks := game.locked_tiles.duplicate()
+	var locks := _hand_locks(values)
 	for index in range(values.size()):
 		var slot := Layout.hand_slot(index, values.size(), separate)
 		var b := HandTile.new()
 		b.tile = values[index]
 		b.is_wildcard = b.tile == game.wildcard
-		b.locked = locks.has(b.tile)
-		if b.locked:
-			locks.erase(b.tile)
+		b.locked = locks[index] != 0
 		b.add_theme_font_override("font", font)
 		b.playable = game.turn == 0 and game.phase == Round.Phase.DISCARD and motion.kind() == Motion.Kind.IDLE
 		if b.locked and not game.meld_discard:

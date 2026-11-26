@@ -27,7 +27,7 @@ func reset() -> void:
 	marker = Rect2()
 	queue_redraw()
 
-func deal(tiles: Array, dealer: int) -> void:
+func deal(tiles: Array, dealer: int, locks: PackedByteArray) -> void:
 	# Assign each physical copy a destination, preserving the order of equal faces.
 	var indices := range(tiles.size())
 	indices.sort_custom(func(a: int, b: int):
@@ -38,15 +38,15 @@ func deal(tiles: Array, dealer: int) -> void:
 	for i in range(indices.size()):
 		slots[indices[i]] = i
 	queue.append({"kind": Kind.DEAL, "duration": SORT_START + SORT_TIME, "dealer": dealer,
-		"tiles": tiles, "slots": slots})
+		"tiles": tiles, "slots": slots, "locks": locks})
 
-func draw_tile(seat: int, values: Array, count: int, index: int, separate: bool) -> void:
+func draw_tile(seat: int, values: Array, count: int, index: int, separate: bool, locks: PackedByteArray) -> void:
 	queue.append({"kind": Kind.DRAW, "duration": 0.57 if seat == 0 else 0.32, "seat": seat,
-		"values": values, "count": count, "index": index, "separate": separate})
+		"values": values, "count": count, "index": index, "separate": separate, "locks": locks})
 
-func discard(tile: int, source: Rect2, target: Rect2, from_player: bool) -> void:
+func discard(tile: int, source: Rect2, target: Rect2, from_player: bool, locked: bool) -> void:
 	queue.append({"kind": Kind.DISCARD, "duration": 0.49, "tile": tile, "source": source,
-		"target": target, "from_player": from_player})
+		"target": target, "from_player": from_player, "locked": locked})
 
 func show_meld(seat: int, index: int, caption: String, meld: Dictionary, slot: Rect2) -> void:
 	queue.append({"kind": Kind.MELD, "duration": 0.85, "caption": caption,
@@ -111,6 +111,8 @@ func _draw_augment(event: Dictionary, t: float) -> void:
 		Art.face(self, face, tile)
 		if tile == wildcard and size.x > 24:
 			Art.wildcard_corner(self, font, face)
+		if Augments.SUITS.has(event.id):
+			Art.lock_badge(self, font, face)
 
 func _draw_marker() -> void:
 	# Rotate a faceted arrow around its vertical axis so its tip always points at the tile.
@@ -141,7 +143,7 @@ func _draw_deal(event: Dictionary) -> void:
 				var order := smoothstep(SORT_START, SORT_START + SORT_TIME, elapsed)
 				center = center.lerp(Layout.hand_slot(event.slots[i], count).get_center(), order)
 				center.y -= sin(order * PI) * (12 + 4 * (i % 3))
-				_paint(center, size, event.tiles[i], smoothstep(0.12, 0.86, slide))
+				_paint(center, size, event.tiles[i], smoothstep(0.12, 0.86, slide), event.locks[i] != 0)
 			else:
 				Art.back(self, Rect2(center - size / 2, size))
 
@@ -159,11 +161,11 @@ func _draw_pickup(event: Dictionary, t: float) -> void:
 			var old := Layout.hand_slot(i if i < event.index else i - 1, count - 1)
 			var slot := Layout.hand_slot(i, count, event.separate)
 			_paint(old.get_center().lerp(slot.get_center(), smoothstep(0.18, 0.84, t)),
-				slot.size, event.values[i], 1)
+				slot.size, event.values[i], 1, event.locks[i] != 0)
 	var slide := smoothstep(0, 1, t)
 	var center := Layout.WALL.lerp(target.get_center(), slide) - Vector2(0, 58 * sin(slide * PI))
 	var size := Vector2(35, 49).lerp(target.size, ease(t, 0.5))
-	_paint(center, size, event.values[event.index], smoothstep(0.14, 0.68, t))
+	_paint(center, size, event.values[event.index], smoothstep(0.14, 0.68, t), event.locks[event.index] != 0)
 
 func _draw_throw(event: Dictionary, t: float) -> void:
 	var rise := smoothstep(0, 0.40, t)
@@ -174,9 +176,9 @@ func _draw_throw(event: Dictionary, t: float) -> void:
 	var center := source.get_center().lerp(high, rise).lerp(target.get_center(), settle)
 	var size := source.size.lerp(Vector2(48,67), rise).lerp(target.size, settle)
 	var flip := 1.0 if event.from_player else smoothstep(0, 0.36, t)
-	_paint(center, size, event.tile, flip, false)
+	_paint(center, size, event.tile, flip, event.locked, false)
 
-func _paint(center: Vector2, size: Vector2, tile: int, flip: float, mark_wild := true) -> void:
+func _paint(center: Vector2, size: Vector2, tile: int, flip: float, locked: bool, mark_wild := true) -> void:
 	size.x *= maxf(0.05, absf(cos(PI * flip)))
 	var rect := Rect2(center - size / 2, size)
 	if flip < 0.5:
@@ -185,6 +187,8 @@ func _paint(center: Vector2, size: Vector2, tile: int, flip: float, mark_wild :=
 		Art.face(self, rect, tile)
 		if mark_wild and tile == wildcard and flip > 0.8:
 			Art.wildcard_corner(self, font, rect)
+		if locked:
+			Art.lock_badge(self, font, rect)
 
 func _draw_group(event: Dictionary, t: float) -> void:
 	var lift := 9 * (1 - smoothstep(0, 0.18, t))
