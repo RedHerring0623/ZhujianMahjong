@@ -88,6 +88,7 @@ func _leave_tests() -> void:
 	_refresh()
 
 func _new_hand() -> void:
+	tray.game = game
 	bench_target = -1
 	tray.staged.clear()
 	win_options.clear()
@@ -130,7 +131,7 @@ func _process(delta: float) -> void:
 		return
 	if motion.kind() != Motion.Kind.IDLE or game.phase == Round.Phase.FINISHED:
 		return
-	if game.phase in [Round.Phase.REFORGE, Round.Phase.EXCHANGE]:
+	if tray.inline_active():
 		return
 	if game.phase == Round.Phase.DISCARD and game.turn == 0:
 		return
@@ -168,10 +169,10 @@ func _discard(button: HandTile) -> void:
 	if game.turn == 0 and game.phase == Round.Phase.DISCARD and motion.kind() == Motion.Kind.IDLE:
 		var source := button.face_rect()
 		source.position += button.position
-		_play_discard(button.tile, source)
+		_play_discard(button.tile, source, button.locked)
 
-func _play_discard(tile: int, source: Rect2) -> void:
-	if game.discard(tile):
+func _play_discard(tile: int, source: Rect2, locked_copy := false) -> void:
+	if game.discard(tile, -1, locked_copy):
 		var count: int = game.rivers[game.turn].size()
 		motion.discard(tile, source, Layout.river_slot(game.turn, count - 1, count), game.turn == 0)
 		_refresh()
@@ -387,13 +388,19 @@ func _make_hand(draggable: bool) -> void:
 	if motion.kind() == Motion.Kind.MELD and game.turn == 0 and game.drawn >= 0:
 		values.erase(game.drawn)
 		separate = false
+	var locks := game.locked_tiles.duplicate()
 	for index in range(values.size()):
 		var slot := Layout.hand_slot(index, values.size(), separate)
 		var b := HandTile.new()
 		b.tile = values[index]
 		b.is_wildcard = b.tile == game.wildcard
+		b.locked = locks.has(b.tile)
+		if b.locked:
+			locks.erase(b.tile)
 		b.add_theme_font_override("font", font)
 		b.playable = game.turn == 0 and game.phase == Round.Phase.DISCARD and motion.kind() == Motion.Kind.IDLE
+		if b.locked and not game.meld_discard:
+			b.playable = false
 		if bench_target >= 0:
 			b.playable = true
 		b.disabled = not (b.playable or draggable)
@@ -488,7 +495,7 @@ func _draw() -> void:
 		draw_line(p + Vector2(0, -9), p + Vector2(5, -14), Color("#214737"), 2, true)
 	Art.label(self, heading, Vector2(108, 57), "竹间麻将", 34, CREAM)
 	draw_line(Vector2(271, 32), Vector2(271, 57), Art.LINE, 1)
-	Art.label(self, font, Vector2(294, 51), "四人牌桌" if normal_game == null else Augments.NAMES[game.augment], 18, Art.DIM)
+	Art.label(self, font, Vector2(294, 51), "四人牌桌" if normal_game == null else Augments.CARDS[game.augment].title, 18, Art.DIM)
 	if game.wildcard >= 0:
 		Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
 		Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)

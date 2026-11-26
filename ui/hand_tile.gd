@@ -2,6 +2,7 @@ extends Button
 
 const Art = preload("res://ui/art.gd")
 var tile: int
+var locked := false
 var playable := true
 var is_wildcard := false
 var lift_tween: Tween
@@ -40,3 +41,5 @@ func _draw() -> void:
 		draw_line(rect.position + Vector2(7, 3), rect.position + Vector2(rect.size.x - 7, 3), Art.GOLD, 2, true)
 	if is_wildcard:
 		Art.wildcard_corner(self, get_theme_font("font"), rect)
+	if locked:
+		Art.lock_badge(self, get_theme_font("font"), rect)

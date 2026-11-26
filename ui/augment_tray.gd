@@ -30,7 +30,7 @@ func populate(parent: Control, font: Font) -> void:
 	var faces: Array = staged if reforge else game.exchange_pool
 	var count := 7 if reforge else faces.size()
 	var area := Area.REFORGE if reforge else Area.POOL
-	var ink: Color = Augments.COLORS[game.augment]
+	var ink: Color = Augments.CARDS[game.augment].color
 	var rect := Layout.augment_tray(count)
 	var tray := Control.new()
 	tray.position = rect.position

@@ -22,7 +22,11 @@ func _run() -> void:
 	_reforge()
 	_dance()
 	_pandora()
+	_opening_gifts()
+	_suit_locks()
+	_bonuses()
 	await _table_flow()
+	await _new_card_controls()
 	print("Augment rules, animation and input checks: %d failures." % failures)
 	quit(1 if failures else 0)
 
@@ -143,6 +147,83 @@ func _pandora() -> void:
 	g.resolve({0:{"kind":"chow","first":0}})
 	check(g.bench==[-1,-1] and g.melds[0][0].tiles==[0,1,2],"chow consumes both reserve slots")
 
+func _opening_gifts() -> void:
+	for id in [Augments.Id.ONES, Augments.Id.QUICK_START, Augments.Id.CHARACTERS, Augments.Id.DOTS, Augments.Id.BAMBOO]:
+		var g := Round.new()
+		g.augment = id
+		g.rng.seed = 106
+		var gifts := []
+		g.augment_triggered.connect(func(_id, _caption, _old, tiles): gifts.assign(tiles))
+		for dealer in range(2):
+			g.start_hand()
+			if id == Augments.Id.ONES:
+				check(gifts == [0, 9, 18], "opening ones in all three suits")
+			elif id == Augments.Id.QUICK_START:
+				check(gifts.size() == 3 and gifts.count(gifts[0]) == 3 and g.melds[0].is_empty(), "concealed opening triplet")
+			else:
+				check(gifts.size() == 5 and g.locked_tiles == gifts, "lock exactly five opening copies")
+				for tile: int in gifts:
+					check(tile / 9 == Augments.SUITS[id], "opening suit")
+			var physical := g.wall.duplicate()
+			for seat in range(4):
+				physical.append_array(g.hands[seat])
+				physical.append_array(g.flowers[seat])
+			for face in gifts:
+				physical.erase(face)
+			for face in range(42):
+				check(physical.count(face) == (4 if face < 34 else 1), "generated tiles are external")
+			check(g.hands[0].size() == (14 if dealer == 0 else 13), "gifts replace opening draws")
+
+func _suit_locks() -> void:
+	var g := Round.new()
+	g.augment = Augments.Id.CHARACTERS
+	g.hands = [[0,0,1,1,2,3,4,8],[],[],[1]]
+	g.locked_tiles = [0,1,1,2,3]
+	g.phase = Round.Phase.DISCARD
+	check(not g.discard(1) and not g.discard(0,-1,true), "locked copies cannot be discarded normally")
+	check(g.discard(0) and g.locked_tiles.count(0) == 1, "unlocked copy of same face is playable")
+	g.phase = Round.Phase.DISCARD
+	g.turn = 3
+	g.wall = [20,21]
+	g.discard(1)
+	g.resolve({0:{"kind":"pung"}})
+	check(g.locked_tiles == [0,2,3] and g.discard(2) and not g.meld_discard, "locked copies form pung and one locked discard is permitted")
+	g._draw(0)
+	check(not g.discard(3), "next draw restores discard restriction")
+	g.hands[0] = [0,0,0,0,3]
+	g.locked_tiles = [0,0,3]
+	check(g.declare_kong({"kind":"concealed","tile":0}) and g.discard(3) and g.locked_tiles.is_empty(), "kong supplement preserves permission for one discard")
+
+func _bonuses() -> void:
+	var g := Round.new()
+	g.phase = Round.Phase.DISCARD
+	g.wildcard = 33
+	g.wall.resize(20)
+	g.flowers[0] = [34]
+	g.hands[0] = [0,1,2,9,10,11,18,19,20,31,33]
+	g.melds[0] = [{"kind":"concealed","tiles":[3,3,3,3]}]
+	g.drawn = 33
+	var base := g._score(0)
+	g.augment = Augments.Id.ASCENSION
+	check(g._score(0).fan == base.fan, "ascension excludes exactly twenty")
+	g.wall.pop_back()
+	var options := g.wildcard_win_options(0)
+	check(not options.is_empty() and options[0].details["飞升 ×2"] * 2 == options[0].fan, "each ascension option includes its own bonus")
+	check(g.self_win(0) and g.winning_score.fan == base.fan * 2 and g.scores[0] == (8 + 2 * base.fan) * 3, "ascension doubles flowers and fan, then applies base payment")
+	g.phase = Round.Phase.DISCARD
+	g.augment = Augments.Id.CHARACTERS
+	var suit := g._score(0)
+	check(suit.fan == base.fan + 7 and suit.details[Augments.CARDS[g.augment].title] == 7, "count printed suit in concealed tiles and all four kong tiles")
+	g.hands[1] = g.hands[0].duplicate()
+	g.melds[1] = g.melds[0].duplicate(true)
+	check(not g._score(1).details.has(Augments.CARDS[g.augment].title), "opponents do not receive player bonus")
+	g.hands[0].erase(2)
+	g.turn = 3
+	g.hands[3] = [2]
+	g.discard(2)
+	g.resolve({0:{"kind":"win"}})
+	check(g.winner == 0 and g.winning_score.details[Augments.CARDS[g.augment].title] == 7, "discard win counts claimed tile exactly once")
+
 func _button(parent: Node, caption: String) -> Button:
 	for b in parent.get_children():
 		if b is Button and b.text==caption:
@@ -200,7 +281,7 @@ func _table_flow() -> void:
 		_click(_button(table.controls,"测试模式" if table.normal_game==null else "重选海克斯"))
 		var picker=_panel()
 		check(picker!=null,"test selector opens")
-		_click(_button(picker,Augments.NAMES[id]))
+		_click(_button(picker,Augments.CARDS[id].title))
 		check(table.game.augment==id,"start selected test")
 		match id:
 			Augments.Id.DRAGONS:
@@ -284,3 +365,24 @@ func _table_flow() -> void:
 	_click(_button(table.controls,"重选海克斯"))
 	_click(_button(table.controls,"返回普通牌局"))
 	check(table.game==normal and table.game.augment==Augments.Id.NONE,"normal game resumes")
+
+
+func _new_card_controls() -> void:
+	for id in Augments.CARDS:
+		if id < Augments.Id.ONES:
+			continue
+		_click(_button(table.controls,"测试模式" if table.normal_game == null else "重选海克斯"))
+		var panel = _panel()
+		var card: Button = _button(panel, Augments.CARDS[id].title)
+		while card == null and not _button(panel, "下一页").disabled:
+			_click(_button(panel, "下一页"))
+			card = _button(panel, Augments.CARDS[id].title)
+		_click(card)
+		var g: Round = table.game
+		check(g.augment == id, "new card reachable from paginated selector")
+		while table.motion.kind() != Motion.Kind.IDLE:
+			table._process(3)
+		match id:
+			Augments.Id.CHARACTERS, Augments.Id.DOTS, Augments.Id.BAMBOO:
+				var locks := _hand_buttons().filter(func(b): return b.locked)
+				check(locks.size() == 5 and locks.all(func(b): return b.disabled), "five opening copies marked and disabled")

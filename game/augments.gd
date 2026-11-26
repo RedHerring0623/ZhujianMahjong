@@ -1,10 +1,68 @@
 extends RefCounted
 
-enum Id { NONE, DRAGONS, LAST_DANCE, REFORGE, PANDORA }
-const NAMES := ["", "大三元！", "最后一舞", "变形重组器", "潘朵拉的备战席"]
-const RULES := ["",
-	"起手自带中、发、白和本局癞子。四张牌来自牌墙之外，替代四张常规起手牌。",
-	"第八次主动摸牌时展开最多二十张。拖一张进手牌，再自由拖换，可自摸。此后跳过主动摸牌，仍可应牌。",
-	"起手发牌后，可将最多七张手牌拖入变形区，各自随机变成一张其他的牌。每盘一次。",
-	"手牌可拖入备战席，也可拖回。每次主动摸牌前，留在栏内的牌各变一次，照常参与吃碰杠胡。"]
-const COLORS := [Color.WHITE, Color("#ffbc85"), Color("#adbeff"), Color("#f3cf7b"), Color("#86e0cc")]
+enum Id {
+	NONE, DRAGONS, LAST_DANCE, REFORGE, PANDORA, ONES, QUICK_START, PATH,
+	ASCENSION, GRAB_BAG, CHARACTERS, DOTS, BAMBOO, WORTH_WAITING,
+}
+
+# Card order is also the order in the test selector.
+const CARDS := {
+	Id.DRAGONS: {"title":"大三元！", "rule":"起手自带中、发、白和本局癞子，各占一个起手位。", "color":Color("#ffbc85")},
+	Id.LAST_DANCE: {"title":"最后一舞", "rule":"第八次主动摸牌时展开最多二十张。拖一张进手牌，再自由拖换，可自摸。此后跳过主动摸牌，仍可应牌。", "color":Color("#adbeff")},
+	Id.REFORGE: {"title":"变形重组器", "rule":"起手发牌后，可将最多七张手牌拖入变形区，各自随机变成一张其他的牌。每盘一次。", "color":Color("#f3cf7b")},
+	Id.PANDORA: {"title":"潘朵拉的备战席", "rule":"手牌可拖入备战席，也可拖回。每次主动摸牌前，留在栏内的牌各变一次，照常参与吃碰杠胡。", "color":Color("#86e0cc")},
+	Id.ONES: {"title":"别再错过", "rule":"每盘起手自带一万、一筒、一条各一张。", "color":Color("#e5cf86")},
+	Id.QUICK_START: {"title":"快速启动", "rule":"每盘起手自带三张相同的随机基础牌，作为手牌。", "color":Color("#eda383")},
+	Id.ASCENSION: {"title":"飞升", "rule":"牌墙余张少于二十时胡牌，本次总番数翻倍。", "color":Color("#f3cf7b")},
+	Id.CHARACTERS: {"title":"这是“万”！", "rule":"", "color":Color("#ffbc85")},
+	Id.DOTS: {"title":"这是“筒”！", "rule":"", "color":Color("#adbeff")},
+	Id.BAMBOO: {"title":"这是“条”！", "rule":"", "color":Color("#86e0cc")},
+}
+const SUITS := {Id.CHARACTERS: 0, Id.DOTS: 1, Id.BAMBOO: 2}
+const Tiles = preload("res://game/tiles.gd")
+
+static func rule(id: int) -> String:
+	if SUITS.has(id):
+		var suit: String = Tiles.SUITS[SUITS[id]]
+		return "起手获得五张锁定的%s牌。可用于吃碰杠，也可在吃碰杠后打出。胡牌时每张%s牌加一番（含副露）。" % [suit, suit]
+	return CARDS[id].rule
+
+static func opening_tiles(id: int, rng: RandomNumberGenerator, wildcard: int) -> Array:
+	match id:
+		Id.DRAGONS:
+			return [31, 33, 32, wildcard]
+		Id.ONES:
+			return [0, 9, 18]
+		Id.QUICK_START:
+			var face := rng.randi_range(0, 33)
+			return [face, face, face]
+	var tiles := []
+	if SUITS.has(id):
+		var first: int = SUITS[id] * 9
+		for i in range(5):
+			tiles.append(rng.randi_range(first, first + 8))
+	return tiles
+
+static func apply_win_bonus(id: int, score: Dictionary, wall_left: int, hand: Array, melds: Array) -> void:
+	var doubled := id == Id.ASCENSION and wall_left < 20
+	var suit_tiles := 0
+	if SUITS.has(id):
+		var suit: int = SUITS[id]
+		for tile: int in hand:
+			suit_tiles += int(tile / 9 == suit)
+		for meld in melds:
+			for tile: int in meld.tiles:
+				suit_tiles += int(tile / 9 == suit)
+	if not doubled and suit_tiles == 0:
+		return
+	var source: String = CARDS[id].title
+	if doubled:
+		source += " ×2"
+	_add_bonus(score, source, score.fan if doubled else suit_tiles)
+	for option in score.get("options", []):
+		_add_bonus(option, source, option.fan if doubled else suit_tiles)
+
+static func _add_bonus(score: Dictionary, source: String, bonus: int) -> void:
+	score.fan += bonus
+	score.details[source] = bonus
+	score.patterns.append("%s +%d" % [source, bonus])

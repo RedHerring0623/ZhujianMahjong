@@ -5,9 +5,20 @@ signal closed
 
 const Augments = preload("res://game/augments.gd")
 const Art = preload("res://ui/art.gd")
-const ICONS := [null, preload("res://assets/augments/dragons.png"), preload("res://assets/augments/dance.png"),
-	preload("res://assets/augments/reforge.png"), preload("res://assets/augments/pandora.png")]
-
+const ICONS := {
+	Augments.Id.DRAGONS: preload("res://assets/augments/dragons.png"),
+	Augments.Id.LAST_DANCE: preload("res://assets/augments/dance.png"),
+	Augments.Id.REFORGE: preload("res://assets/augments/reforge.png"),
+	Augments.Id.PANDORA: preload("res://assets/augments/pandora.png"),
+	Augments.Id.ONES: preload("res://assets/augments/ones.png"),
+	Augments.Id.QUICK_START: preload("res://assets/augments/quick_start.png"),
+	Augments.Id.ASCENSION: preload("res://assets/augments/ascension.png"),
+	Augments.Id.CHARACTERS: preload("res://assets/augments/suit.png"),
+	Augments.Id.DOTS: preload("res://assets/augments/suit.png"),
+	Augments.Id.BAMBOO: preload("res://assets/augments/suit.png"),
+}
+const PAGE_SIZE := 4
+var page := 0
 var font: Font
 
 func _ready() -> void:
@@ -54,9 +65,16 @@ func _button(caption: String, rect: Rect2, action: Callable, ink := Art.GOLD) ->
 func _build_choices() -> void:
 	_label("海克斯测试", Vector2(175,142), Vector2(700,52), 36, Art.IVORY)
 	_label("任选一项开始新的测试牌局，本盘由你持有。", Vector2(177,202), Vector2(940,40), 20, Art.DIM)
-	for id in range(1,Augments.NAMES.size()):
-		var pos := Vector2(175 + ((id-1)%2)*559, 281 + ((id-1)/2)*178)
-		var b := _button(Augments.NAMES[id],Rect2(pos,Vector2(531,155)),_choose.bind(id),Augments.COLORS[id])
+	var ids := Augments.CARDS.keys()
+	var page_count := ceili(float(ids.size()) / PAGE_SIZE)
+	for slot in range(PAGE_SIZE):
+		var index := page * PAGE_SIZE + slot
+		if index >= ids.size():
+			break
+		var id: int = ids[index]
+		var card: Dictionary = Augments.CARDS[id]
+		var pos := Vector2(175 + (slot % 2) * 559, 281 + (slot / 2) * 178)
+		var b := _button(card.title, Rect2(pos,Vector2(531,155)), _choose.bind(id), card.color)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		for state in ["normal","hover","pressed","focus"]:
 			var skin := b.get_theme_stylebox(state)
@@ -69,8 +87,18 @@ func _build_choices() -> void:
 		icon.position = Vector2(24,18)
 		icon.mouse_filter = MOUSE_FILTER_IGNORE
 		b.add_child(icon)
-		_label(Augments.RULES[id],pos+Vector2(25,69),Vector2(480,72),18,Art.IVORY)
+		_label(Augments.rule(id),pos+Vector2(25,66),Vector2(485,79),18,Art.IVORY)
+	_button("上一页",Rect2(175,691,118,50),_change_page.bind(-1)).disabled = page == 0
+	_label("%d / %d" % [page + 1, page_count],Vector2(318,691),Vector2(72,50),20,Art.IVORY)
+	_button("下一页",Rect2(386,691,118,50),_change_page.bind(1)).disabled = page + 1 == page_count
 	_button("返回",Rect2(1082,691,170,50),func(): closed.emit())
+
+func _change_page(step: int) -> void:
+	page += step
+	for child in get_children():
+		remove_child(child)
+		child.queue_free()
+	_build_choices()
 
 func _choose(id: int) -> void:
 	chosen.emit(id)

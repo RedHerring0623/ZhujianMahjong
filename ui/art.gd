@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Layout = preload("res://ui/table_layout.gd")
 const FACES: Texture2D = preload("res://assets/tiles/hongkong.png")
 const CELL_SIZE := Vector2(160, 224)
 const IVORY := Color("#f0e6cd")
@@ -7,6 +8,7 @@ const GOLD := Color("#d7b978")
 const DIM := Color("#9eb5a8")
 const LINE := Color("#396058")
 const RED := Color("#ae4535")
+static var lock_style: StyleBoxFlat
 
 static func box(canvas: CanvasItem, rect: Rect2, color: Color, radius := 8, border := Color.TRANSPARENT) -> void:
 	var style := StyleBoxFlat.new()
@@ -48,6 +50,18 @@ static func wildcard_corner(canvas: CanvasItem, font: Font, rect: Rect2) -> void
 	var caption_size := leg * 0.50
 	var middle := corner + Vector2(-leg, leg) * 0.29
 	centered(canvas, font, Rect2(middle - Vector2.ONE * caption_size / 2, Vector2.ONE * caption_size), "癞", maxi(8, roundi(leg * 0.44)), Color.WHITE)
+
+static func lock_badge(canvas: CanvasItem, font: Font, rect: Rect2) -> void:
+	if lock_style == null:
+		lock_style = StyleBoxFlat.new()
+		lock_style.bg_color = Color("#314440")
+		lock_style.set_corner_radius_all(4)
+	var scale_factor := minf(rect.size.x / Layout.HAND_FACE.x, rect.size.y / Layout.HAND_FACE.y)
+	var side := 22.0 * scale_factor
+	var inset := 2.0 * scale_factor
+	var badge := Rect2(rect.position.x + inset, rect.end.y - side - inset, side, side)
+	canvas.draw_style_box(lock_style, badge)
+	centered(canvas, font, badge, "锁", maxi(1, roundi(15 * scale_factor)), GOLD)
 
 static func back(canvas: CanvasItem, rect: Rect2) -> void:
 	box(canvas, rect, Color("#9f9c77"), 3)

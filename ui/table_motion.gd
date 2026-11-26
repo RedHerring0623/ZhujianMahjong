@@ -86,7 +86,7 @@ func _draw() -> void:
 		Kind.AUGMENT: _draw_augment(event, t)
 
 func _draw_augment(event: Dictionary, t: float) -> void:
-	var ink: Color = Augments.COLORS[event.id]
+	var ink: Color = Augments.CARDS[event.id].color
 	var count: int = event.after.size()
 	var area := Layout.augment_tray(count)
 	Art.box(self, area, Color("#112e2d"), 16, ink)
