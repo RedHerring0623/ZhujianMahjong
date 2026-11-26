@@ -115,6 +115,7 @@ func _initialize() -> void:
 	for name in Guide.NOTES:
 		check(seen.has(name),"missing positive fixture: "+name)
 	_test_assignments()
+	_test_multi_joker_forms()
 	_test_win_options()
 	_test_physical_events()
 	print("Verified positive scoring coverage %d/81; failures %d." % [seen.size(),failures])
@@ -138,6 +139,24 @@ func _test_assignments() -> void:
 				expected = maxi(expected, scored.get("fan",0))
 		var scored := Scoring.evaluate(hand, [], 33, hand[-1], Scoring.SELF_DRAW)
 		check(scored.get("fan",0) == expected, "ordered wildcard search " + notation)
+
+# Each fixture must retain its concrete special form through multi-joker pruning,
+# including knitted straights with an exposed kong.
+func _test_multi_joker_forms() -> void:
+	for row in [
+		["七对", "1122m3344p5566s11z", []],
+		["十三幺", "19m19p19s12345677z", []],
+		["七星不靠", "147m258p3s1234567z", []],
+		["全不靠", "147m258p369s12345z", []],
+		["组合龙", "147m258p369s55z", [pack("1111z", "kong")]],
+	]:
+		var hand := tiles(row[1])
+		# Five of characters is absent from each concrete hand.
+		for i in [0, 5, hand.size()-1]:
+			hand[i] = 4
+		var score := Scoring.evaluate(hand, row[2], 4, 4, 0, 0, 0, 0, true)
+		var options: Array = score.get("options", [])
+		check(options.any(func(option): return option.details.has(row[0])), "three-joker " + row[0])
 
 func _test_win_options() -> void:
 	var hand := tiles("1122334455667m7z")

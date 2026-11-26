@@ -70,6 +70,9 @@ Dictionary score_result(int fan, const fan_table_t &counts, const fan_table_t &m
 struct Search {
     calculate_param_t param{};
     std::array<int, 34> used{};
+    std::array<int, 34> fixed{}; // Copies already committed to melds.
+    enum Form { SETS = 1, PAIRS = 2, ORPHANS = 4, UNCONNECTED = 8 };
+    std::array<int, 5> untouched_suffix{};
     JokerAssignments assigned{}, witness{};
     int joker_count = 0, natural_count = 0, best = 0;
     bool winning_joker = false;
@@ -131,8 +134,39 @@ struct Search {
         }
     }
 
-    void substitute(int depth, int first) {
+    // Jokers are assigned in face order. Once we leave a suit its counts are
+    // final. Drop families that cannot win, leaving all scoring to the MCR library.
+    int possible_forms(int suit) const {
+        int count = 0, rank_sum = 0, knitted_class = -1, honor_pairs = 0;
+        int forms = SETS | PAIRS | ORPHANS | UNCONNECTED;
+        const int first = 9 * suit, end = std::min(first + 9, 34);
+        for (int face = first; face < end; ++face) {
+            const int n = used[face] - fixed[face], rank = face - first;
+            count += n;
+            rank_sum += rank * n;
+            if (n % 2) forms &= ~PAIRS;
+            const bool required_orphan = suit == 3 || rank == 0 || rank == 8;
+            if (required_orphan ? (n == 0 || n > 2) : n != 0) forms &= ~ORPHANS;
+            if (n > 1) forms &= ~UNCONNECTED;
+            if (suit == 3) {
+                if (n % 3 == 1) forms &= ~SETS;
+                if (n % 3 == 2) ++honor_pairs;
+            } else if (n > 0) {
+                if (knitted_class >= 0 && rank % 3 != knitted_class) forms &= ~UNCONNECTED;
+                knitted_class = rank % 3;
+            }
+        }
+        // Chows, pungs and each suit of a knitted straight all contribute
+        // three tiles with rank sum divisible by three. Only a pair differs.
+        if (count % 3 == 1 || honor_pairs > 1 ||
+            (suit != 3 && count % 3 == 0 && rank_sum % 3 != 0)) forms &= ~SETS;
+        return forms;
+    }
+
+    void substitute(int depth, int first, int forms) {
         if (depth == joker_count) {
+            const int suit = first / 9;
+            if (joker_count >= 3 && !(forms & untouched_suffix[suit + 1] & possible_forms(suit))) return;
             if (!winning_joker) score(-1);
             else for (int i = 0; i < joker_count; ++i) {
                 // The winning face affects waits, concealed pungs and Nine Gates.
@@ -141,10 +175,14 @@ struct Search {
             return;
         }
         for (int face = first; face < 34; ++face) {
+            if (joker_count >= 3 && face != first && face % 9 == 0) {
+                forms &= possible_forms(face / 9 - 1);
+                if (!forms) break;
+            }
             if (used[face] == 4) continue;
             ++used[face];
             assigned[depth] = face;
-            substitute(depth + 1, face);
+            substitute(depth + 1, face, forms);
             --used[face];
         }
     }
@@ -192,6 +230,7 @@ public:
                 ++s.used[type == PACK_TYPE_CHOW ? face - 1 + j : face];
         }
         if (*std::max_element(s.used.begin(), s.used.end()) > 4) return {};
+        s.fixed = s.used;
         bool found_win = false;
         for (int i = 0; i < hand.size(); ++i) {
             const int face = hand[i];
@@ -212,7 +251,13 @@ public:
         s.param.win_tile = native_tile(win);
         s.winning_joker = win == wildcard;
         s.list_options = list_options;
-        s.substitute(0, 0);
+        const int forms = melds ? Search::SETS : Search::SETS | Search::PAIRS | Search::ORPHANS | Search::UNCONNECTED;
+        if (s.joker_count >= 3) {
+            s.untouched_suffix[4] = forms;
+            for (int suit = 3; suit >= 0; --suit)
+                s.untouched_suffix[suit] = s.untouched_suffix[suit + 1] & s.possible_forms(suit);
+        }
+        s.substitute(0, 0, forms);
         if (s.best - flowers < 1) return {};
         Dictionary result = score_result(s.best, s.breakdown, s.best_matches, s.witness, s.joker_count);
         if (list_options) {

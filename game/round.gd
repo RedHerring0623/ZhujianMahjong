@@ -236,9 +236,14 @@ func claims(seat: int) -> Array:
 	var hand: Array = hands[seat]
 	if not _score(seat, offered).is_empty():
 		options.append({"kind": "win"})
+	options.append_array(_meld_claims(seat, hand))
+	return options
+
+func _meld_claims(seat: int, hand: Array) -> Array:
+	var options := []
 	if rob_kong or wall.is_empty():
 		return options
-	if hand.count(offered) >= 3 and not wall.is_empty():
+	if hand.count(offered) >= 3:
 		options.append({"kind": "kong"})
 	if hand.count(offered) >= 2:
 		options.append({"kind": "pung"})
@@ -284,16 +289,28 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 		return
 	var best := {"kind": "pass"}
 	var claimant := -1
+	var score := {}
 	for distance in range(1, 4):
 		var seat := (turn + distance) % 4
 		var choice: Dictionary = choices.get(seat, {})
-		if claims(seat).has(choice) and PRIORITY[choice.kind] > PRIORITY[best.kind]:
+		var kind: String = choice.get("kind", "pass")
+		if PRIORITY.get(kind, 0) <= PRIORITY[best.kind]:
+			continue
+		if kind == "win":
+			if choice != {"kind":"win"}:
+				continue
+			score = _settlement_score(seat, offered, win_indices.get(seat, -1))
+			if score.is_empty():
+				if win_indices.get(seat, -1) != -1 and not _score(seat, offered).is_empty():
+					return # Keep a valid win pending if the selected division is stale.
+				continue
+			best = choice
+			claimant = seat
+			break
+		if _meld_claims(seat, hands[seat]).has(choice):
 			best = choice
 			claimant = seat
 	if best.kind == "win":
-		var score := _settlement_score(claimant, offered, win_indices.get(claimant, -1))
-		if score.is_empty():
-			return
 		if rob_kong:
 			_remove_tile(turn, offered)
 		else:
