@@ -8,7 +8,7 @@ signal augment_triggered(id: int, caption: String, old_tiles: Array, new_tiles: 
 const Tiles = preload("res://game/tiles.gd")
 const Scoring = preload("res://game/scoring.gd")
 const Augments = preload("res://game/augments.gd")
-enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE }
+enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY }
 const PRIORITY := {"pass": 0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
 
 var rng := RandomNumberGenerator.new()
@@ -46,13 +46,18 @@ var bench := [-1, -1]
 # Only generated opening copies are locked. Equal faces drawn later stay free.
 var locked_tiles: Array = []
 var meld_discard := false
+var carry_pool: Array = []
 
 func seat_name(seat: int) -> String:
 	return Tiles.WINDS[posmod(seat - dealer, 4)] + ("家（你）" if seat == 0 else "家")
 
 func start_hand() -> void:
+	_deal([])
+
+func _deal(carried: Array) -> void:
 	locked_tiles.clear()
 	meld_discard = false
+	carry_pool.clear()
 	active_draws = 0
 	dance_finished = false
 	dance_can_self_draw = false
@@ -88,7 +93,7 @@ func start_hand() -> void:
 		var tmp: int = wall[i]
 		wall[i] = wall[j]
 		wall[j] = tmp
-	var gifts := Augments.opening_tiles(augment, rng, wildcard)
+	var gifts := carried if augment == Augments.Id.PATH else Augments.opening_tiles(augment, rng, wildcard)
 	if Augments.SUITS.has(augment):
 		locked_tiles.assign(gifts)
 	for i in range(13):
@@ -382,6 +387,23 @@ func _on_meld(seat: int, meld: Dictionary) -> void:
 	meld_discard = seat == 0
 	meld_formed.emit(seat, meld)
 
+func begin_carry() -> bool:
+	if augment != Augments.Id.PATH or phase != Phase.FINISHED or number == 0:
+		return false
+	carry_pool = hands[0].duplicate()
+	for meld in melds[0]:
+		carry_pool.append_array(meld.tiles)
+	phase = Phase.CARRY
+	return true
+
+func confirm_carry(selected: Array) -> bool:
+	if phase != Phase.CARRY or (not selected.is_empty() and selected.size() != 5):
+		return false
+	if not _contains_tiles(carry_pool, selected):
+		return false
+	_deal(selected.duplicate())
+	return true
+
 func _finish_win(seat: int, payer: int, score: Dictionary) -> void:
 	winner = seat
 	winning_tile = drawn if payer == -1 else offered
@@ -405,18 +427,22 @@ func _different_tile(old: int) -> int:
 	var face := rng.randi_range(0, 32)
 	return face + 1 if face >= old else face
 
-func reforge(selected: Array) -> bool:
-	if phase != Phase.REFORGE or selected.size() > 7:
-		return false
-	var remaining: Array = hands[0].duplicate()
+func _contains_tiles(pool: Array, selected: Array) -> bool:
+	var remaining := pool.duplicate()
 	for face in selected:
 		if not remaining.has(face):
 			return false
 		remaining.erase(face)
+	return true
+
+func reforge(selected: Array) -> bool:
+	if phase != Phase.REFORGE or selected.size() > 7 or not _contains_tiles(hands[0], selected):
+		return false
 	var replacements := []
 	for face in selected:
+		hands[0].erase(face)
 		replacements.append(_different_tile(face))
-	hands[0] = remaining + replacements
+	hands[0].append_array(replacements)
 	hands[0].sort()
 	if not selected.is_empty():
 		augment_triggered.emit(augment, "变形重组 · %d 张" % selected.size(), selected.duplicate(), replacements)

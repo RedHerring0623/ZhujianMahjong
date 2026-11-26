@@ -9,13 +9,22 @@ const Layout = preload("res://ui/table_layout.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
 const Tiles = preload("res://game/tiles.gd")
 
-enum Area { HAND, POOL, REFORGE, BENCH }
+enum Area { HAND, POOL, SELECTION, BENCH }
 
 var game: Round
 var staged: Array[int] = []
 
 func inline_active() -> bool:
-	return game.phase in [Round.Phase.EXCHANGE, Round.Phase.REFORGE]
+	return game.phase == Round.Phase.EXCHANGE or selecting_tiles()
+
+func selecting_tiles() -> bool:
+	return game.phase in [Round.Phase.REFORGE, Round.Phase.CARRY]
+
+func selection_limit() -> int:
+	return 5 if game.phase == Round.Phase.CARRY else 7
+
+func hand_pool() -> Array:
+	return game.carry_pool if game.phase == Round.Phase.CARRY else game.hands[0]
 
 func hand_drop_zone(parent: Control) -> void:
 	# The gaps and empty ends of the hand also receive returned or newly drawn tiles.
@@ -26,16 +35,19 @@ func hand_drop_zone(parent: Control) -> void:
 	parent.add_child(strip)
 
 func populate(parent: Control, font: Font) -> void:
-	var reforge := game.phase == Round.Phase.REFORGE
-	var faces: Array = staged if reforge else game.exchange_pool
-	var count := 7 if reforge else faces.size()
-	var area := Area.REFORGE if reforge else Area.POOL
+	var selection := selecting_tiles()
+	var faces: Array = staged if selection else game.exchange_pool
+	var count := selection_limit() if selection else faces.size()
+	var area := Area.SELECTION if selection else Area.POOL
 	var ink: Color = Augments.CARDS[game.augment].color
 	var rect := Layout.augment_tray(count)
 	var tray := Control.new()
 	tray.position = rect.position
 	tray.size = rect.size
-	var caption := "变形区 · %d / 7" % staged.size() if reforge else "%s · 换牌区 %d 张" % [Augments.CARDS[game.augment].title, count]
+	var caption := "%s · 换牌区 %d 张" % [Augments.CARDS[game.augment].title, count]
+	if selection:
+		var title := "下盘起手" if game.phase == Round.Phase.CARRY else "变形区"
+		caption = "%s · %d / %d" % [title, staged.size(), count]
 	tray.draw.connect(func():
 		Art.box(tray,Rect2(Vector2.ZERO,rect.size),Color("#112e2d"),16,ink)
 		Art.centered(tray,font,Rect2(0,0,rect.size.x,48),caption,22,ink))
@@ -82,10 +94,10 @@ func _can_drop(_pos: Vector2, data: Variant, dest: Area, face: int, index: int) 
 			if data.area == Area.POOL and dest == Area.HAND:
 				return game.needs_exchange_draw() or face >= 0
 			return not game.needs_exchange_draw() and data.area == Area.HAND and dest == Area.POOL and index >= 0
-		Round.Phase.REFORGE:
-			if data.area == Area.HAND and dest == Area.REFORGE:
-				return staged.size() < 7 and game.hands[0].count(data.face) > staged.count(data.face)
-			return data.area == Area.REFORGE and dest == Area.HAND
+		Round.Phase.REFORGE, Round.Phase.CARRY:
+			if data.area == Area.HAND and dest == Area.SELECTION:
+				return staged.size() < selection_limit() and hand_pool().count(data.face) > staged.count(data.face)
+			return data.area == Area.SELECTION and dest == Area.HAND
 		Round.Phase.DISCARD, Round.Phase.CLAIM:
 			if game.augment == Augments.Id.PANDORA:
 				return (data.area == Area.HAND and dest == Area.BENCH) or (data.area == Area.BENCH and dest == Area.HAND)
@@ -101,8 +113,8 @@ func _drop(pos: Vector2, data: Variant, dest: Area, face: int, index: int) -> vo
 			var hand_index: int = game.hands[0].find(outgoing) if not game.needs_exchange_draw() else -1
 			if not game.exchange_pick(pool_index,hand_index):
 				return
-		Round.Phase.REFORGE:
-			if dest == Area.REFORGE:
+		Round.Phase.REFORGE, Round.Phase.CARRY:
+			if dest == Area.SELECTION:
 				staged.append(data.face)
 			else:
 				staged.remove_at(data.index)

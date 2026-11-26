@@ -13,6 +13,7 @@ const CARDS := {
 	Id.PANDORA: {"title":"潘朵拉的备战席", "rule":"手牌可拖入备战席，也可拖回。每次主动摸牌前，留在栏内的牌各变一次，照常参与吃碰杠胡。", "color":Color("#86e0cc")},
 	Id.ONES: {"title":"别再错过", "rule":"每盘起手自带一万、一筒、一条各一张。", "color":Color("#e5cf86")},
 	Id.QUICK_START: {"title":"快速启动", "rule":"每盘起手自带三张相同的随机基础牌，作为手牌。", "color":Color("#eda383")},
+	Id.PATH: {"title":"路径依赖", "rule":"每盘结算后，可从自己的手牌和副露中选五张，带入下一盘起手。", "color":Color("#9fdaba")},
 	Id.ASCENSION: {"title":"飞升", "rule":"牌墙余张少于二十时胡牌，本次总番数翻倍。", "color":Color("#f3cf7b")},
 	Id.GRAB_BAG: {"title":"大百宝袋", "rule":"发牌后，换牌区生成三张随机数牌和两张随机字牌，可与手牌等量交换。", "color":Color("#ccafea")},
 	Id.CHARACTERS: {"title":"这是“万”！", "rule":"", "color":Color("#ffbc85")},

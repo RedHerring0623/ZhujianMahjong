@@ -96,6 +96,19 @@ func _new_hand() -> void:
 	game.start_hand()
 	_refresh()
 
+func _continue_hand() -> void:
+	if game.begin_carry():
+		_clear_settlement()
+		tray.staged.clear()
+		_refresh()
+	else:
+		_new_hand()
+
+func _apply_carry(skip: bool) -> void:
+	if game.confirm_carry([] if skip else tray.staged):
+		tray.staged.clear()
+		_refresh()
+
 func _clear_settlement() -> void:
 	if settlement != null:
 		remove_child(settlement)
@@ -296,7 +309,7 @@ func _refresh() -> void:
 			move_child(settlement, controls.get_index())
 			settlement.completed.connect(_refresh)
 		if settlement.finished():
-			_button("开始下一局", Rect2(1158,812,200,50), _new_hand if normal_game == null else _show_tests, true)
+			_button("开始下一局", Rect2(1158,812,200,50), _continue_hand, true)
 		else:
 			_button("跳过动画", Rect2(1158,812,200,50), settlement.finish)
 		return
@@ -313,6 +326,9 @@ func _refresh() -> void:
 		if game.phase == Round.Phase.REFORGE:
 			_button("跳过",Rect2(1064,687,112,48),_apply_reforge.bind(true))
 			_button("变形",Rect2(1190,687,192,48),_apply_reforge.bind(false),true).disabled = tray.staged.is_empty()
+		elif game.phase == Round.Phase.CARRY:
+			_button("跳过",Rect2(1064,687,112,48),_apply_carry.bind(true))
+			_button("带入下一盘",Rect2(1190,687,192,48),_apply_carry.bind(false),true).disabled = tray.staged.size() != tray.selection_limit()
 		else:
 			_button("完成交换",Rect2(1190,687,192,48),_finish_exchange,true).disabled = game.needs_exchange_draw()
 		return
@@ -360,7 +376,7 @@ func _option_tiles(option: Dictionary) -> Array:
 	return [tile, tile, tile] if option.kind == "pung" else [tile, tile, tile, tile]
 
 func _ordered_hand(seat: int) -> Array:
-	var values: Array = game.hands[seat].duplicate()
+	var values: Array = tray.hand_pool().duplicate() if seat == 0 and game.phase == Round.Phase.CARRY else game.hands[seat].duplicate()
 	values.sort_custom(func(a: int, b: int): return (-1 if a == game.wildcard else a) < (-1 if b == game.wildcard else b))
 	return values
 
@@ -369,7 +385,7 @@ func _separate_draw() -> bool:
 
 func _hand_values() -> Array:
 	var values := _ordered_hand(0)
-	if game.phase == Round.Phase.REFORGE:
+	if tray.selecting_tiles():
 		for face in tray.staged:
 			values.erase(face)
 	for face in game.bench:
@@ -513,7 +529,8 @@ func _draw() -> void:
 		_draw_opponent(seat, Layout.SEAT_POS[seat])
 	for seat in range(4):
 		_draw_river(seat)
-	_draw_melds(0)
+	if game.phase != Round.Phase.CARRY:
+		_draw_melds(0)
 	Art.label(self, font, Vector2(85, 622), game.last_play, 17, Color("#b0c8b8"))
 	var human_turn := game.turn == 0 and game.phase == Round.Phase.DISCARD
 	var status := "等待出牌"
@@ -529,6 +546,8 @@ func _draw() -> void:
 		status = "本局结束"
 	elif game.phase == Round.Phase.EXCHANGE:
 		status = Augments.CARDS[game.augment].title + " · 换牌中"
+	elif game.phase == Round.Phase.CARRY:
+		status = "路径依赖 · 留牌"
 	elif game.phase == Round.Phase.REFORGE:
 		status = "起手变形"
 	elif not local_claims.is_empty():
@@ -551,6 +570,8 @@ func _draw() -> void:
 		Art.label(self,font,Vector2(420,722),hint,18,Art.DIM)
 	elif game.phase == Round.Phase.REFORGE:
 		Art.label(self,font,Vector2(420,722),"拖入最多七张，拖回手牌可撤选",18,Art.DIM)
+	elif game.phase == Round.Phase.CARRY:
+		Art.label(self,font,Vector2(420,722),"从手牌和副露中拖入五张，带到下一盘",18,Art.DIM)
 	draw_line(Vector2(56, 871), Vector2(1384, 871), Color("#294139"), 1)
 	if rules_open:
 		_draw_rules_overlay()

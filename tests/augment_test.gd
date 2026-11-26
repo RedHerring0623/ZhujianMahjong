@@ -24,6 +24,7 @@ func _run() -> void:
 	_pandora()
 	_opening_gifts()
 	_grab_bag()
+	_carry()
 	_suit_locks()
 	_bonuses()
 	await _table_flow()
@@ -198,6 +199,23 @@ func _grab_bag() -> void:
 	while pickup >= 34:
 		pickup = wall.pop_front()
 	check(g.drawn == pickup and g.wall == wall, "unused exchange pool never enters wall")
+
+func _carry() -> void:
+	var g := Round.new()
+	g.augment = Augments.Id.PATH
+	g.start_hand()
+	check(not g.begin_carry(), "cannot inherit during an active hand")
+	g.hands[0] = [1, 1]
+	g.melds[0] = [{"kind":"pung", "tiles":[3, 3, 3]}]
+	g.wall.clear()
+	g._draw(0)
+	check(g.begin_carry() and not g.confirm_carry([1,1,1,3,3]) and not g.confirm_carry([1]), "validate inheritance multiplicity and length")
+	var selected := [1, 1, 3, 3, 3]
+	check(g.confirm_carry(selected) and g.hands[0].count(1) >= 2 and g.hands[0].count(3) >= 3, "concealed and exposed copies carried into next opening")
+	check(g.number == 2 and g.hands[0].size() == 13 and g.melds[0].is_empty() and g.carry_pool.is_empty(), "new hand clears carry selection and rotates dealer")
+	g.wall.clear()
+	g._draw(0)
+	check(g.begin_carry() and g.confirm_carry([]) and g.number == 3, "inheritance can be skipped")
 
 func _suit_locks() -> void:
 	var g := Round.new()
@@ -408,6 +426,18 @@ func _new_card_controls() -> void:
 		while table.motion.kind() != Motion.Kind.IDLE:
 			table._process(3)
 		match id:
+			Augments.Id.PATH:
+				g.wall.clear()
+				g._draw(0)
+				table._refresh()
+				_click(_button(table.controls,"跳过动画"))
+				_click(_button(table.controls,"开始下一局"))
+				for i in range(5):
+					await _drag(_hand_point(0), Layout.augment_slot(i,5).get_center())
+				var selected: Array = table.tray.staged.duplicate()
+				var previous := g.number
+				_click(_button(table.controls,"带入下一盘"))
+				check(selected.size() == 5 and g.number == previous + 1 and g._contains_tiles(g.hands[0],selected), "five chosen tiles reach the next deal via settlement")
 			Augments.Id.GRAB_BAG:
 				var n: int = _hand_buttons().size()
 				var incoming: int = g.exchange_pool[0]
