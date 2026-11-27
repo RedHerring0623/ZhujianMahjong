@@ -33,7 +33,7 @@ static func face(canvas: CanvasItem, rect: Rect2, tile: int, raised := false) ->
 	box(canvas, Rect2(rect.position + Vector2(0, depth + 2), rect.size), Color("#102e28"), r)
 	box(canvas, Rect2(rect.position + Vector2(0, depth), rect.size), Color("#b8a987"), r)
 	box(canvas, rect, Color("#fff5de") if raised else IVORY, r, Color("#fff6e0"))
-	# The four atlas rows follow game IDs: characters, dots, bamboo, then honors.
+	# The atlas is indexed by game tile ID, including the eight flowers.
 	var region := Rect2(Vector2(tile % 9, tile / 9) * CELL_SIZE, CELL_SIZE)
 	var scale_factor := minf(rect.size.x / CELL_SIZE.x, rect.size.y / CELL_SIZE.y)
 	var size := CELL_SIZE * scale_factor

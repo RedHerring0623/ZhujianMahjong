@@ -6,6 +6,8 @@ const HONORS := ["东", "南", "西", "北", "中", "发", "白"]
 const NUMBERS := ["一", "二", "三", "四", "五", "六", "七", "八", "九"]
 
 static func title(tile: int) -> String:
+	if tile >= 34:
+		return ["春", "夏", "秋", "冬", "梅", "兰", "竹", "菊"][tile - 34]
 	if tile >= 27:
 		return HONORS[tile - 27]
 	return NUMBERS[tile % 9] + SUITS[tile / 9]
