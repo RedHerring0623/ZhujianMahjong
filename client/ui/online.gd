@@ -5,8 +5,7 @@ var api := HTTPRequest.new()
 var interval := Timer.new()
 var page := Control.new()
 var notice := Label.new()
-var config := ConfigFile.new()
-var endpoint := "http://127.0.0.1:8080"
+var endpoint: String = ProjectSettings.get_setting("online/server_url", "http://127.0.0.1:8080")
 var token := ""
 var pending := ""
 var account := ""
@@ -20,8 +19,6 @@ var board: Board
 
 func _ready() -> void:
 	super()
-	config.load("user://online.cfg")
-	endpoint = config.get_value("server","url",endpoint)
 	add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(notice)
@@ -45,10 +42,6 @@ func request(route: String, payload := {}) -> void:
 		api.cancel_request()
 		pending = ""
 	if not pending.is_empty():
-		return
-	endpoint = endpoint.strip_edges().trim_suffix("/")
-	if not endpoint.begins_with("http://") and not endpoint.begins_with("https://"):
-		notice.text = "服务器地址需以 http:// 或 https:// 开头"
 		return
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	if not token.is_empty():
@@ -82,8 +75,6 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 		return
 	if reply.has("token"):
 		token = reply.token
-		config.set_value("server","url",endpoint)
-		config.save("user://online.cfg")
 		secret = ""
 		invite = ""
 		request("state")
@@ -149,7 +140,6 @@ func render() -> void:
 	if data.is_empty():
 		var box := column(445,160,550,680)
 		label(box,"邀请码注册" if registering else "登录牌桌",36)
-		input_row(box,"服务器地址",endpoint,func(v): endpoint=v)
 		input_row(box,"用户名",account,func(v): account=v)
 		input_row(box,"密码",secret,func(v): secret=v,true)
 		if registering:

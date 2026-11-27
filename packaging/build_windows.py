@@ -1,9 +1,11 @@
 """Build the native scorer, export Godot, and publish one portable Windows x64 EXE."""
 import hashlib
+import ipaddress
 import json
 import msvcrt
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -147,13 +149,41 @@ def nsis():
                        "nsis", "nsis-3.11/makensis.exe")
 
 
-def export_game(stage, editor, template, extension):
+def prompt_server_url():
+    while True:
+        address = input("服务器 IP 或域名（HTTPS 请加 https://）[127.0.0.1]：").strip() or "127.0.0.1"
+        scheme, prefix, host = address.partition("://")
+        if not prefix:
+            scheme, host = "http", address
+        if scheme.lower() in ("http", "https") and "%" not in host:
+            scheme = scheme.lower()
+            try:
+                ip = (ipaddress.IPv6Address(host[1:-1]) if host.startswith("[") and host.endswith("]")
+                      else ipaddress.ip_address(host))
+                host = f"[{ip}]" if ip.version == 6 else str(ip)
+                break
+            except ValueError:
+                labels = host.removesuffix(".").split(".")
+                if (len(host) <= 253 and not labels[-1].isdigit()
+                        and all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", s) for s in labels)):
+                    break
+        print("请输入有效的 IP 或域名。端口请在下一步输入。")
+    while True:
+        port = input("服务器端口 [8080]：").strip() or "8080"
+        if re.fullmatch(r"[0-9]{1,5}", port) and 1 <= int(port) <= 65535:
+            return f"{scheme}://{host}:{int(port)}"
+        print("请输入 1 到 65535 之间的端口号。")
+
+
+def export_game(stage, editor, template, extension, server_url):
     project = stage / "project"
     payload = stage / "payload"
     project.mkdir()
     payload.mkdir()
     for name in ["project.godot", "table.tscn", "menu.tscn", "online.tscn"]:
         shutil.copy2(CLIENT / name, project / name)
+    with (project / "project.godot").open("a", encoding="utf-8") as settings:
+        settings.write(f'\n[online]\nserver_url={json.dumps(server_url)}\n')
     for name in ["assets", "game", "ui"]:
         shutil.copytree(CLIENT / name, project / name)
     (project / "tests").mkdir()
@@ -181,6 +211,8 @@ def export_game(stage, editor, template, extension):
 
 
 def build():
+    server_url = prompt_server_url()
+    print(f"客户端联机地址：{server_url}", flush=True)
     TOOLS.mkdir(parents=True, exist_ok=True)
     (ROOT / "build/.gdignore").touch()
     with (BUILD / "package.lock").open("a+b") as lock:
@@ -196,7 +228,7 @@ def build():
         with tempfile.TemporaryDirectory(prefix="package-", dir=BUILD) as tmp:
             stage = Path(tmp)
             print("[3/4] 导出游戏并封装单文件", flush=True)
-            payload = export_game(stage, editor, template, extension)
+            payload = export_game(stage, editor, template, extension, server_url)
             portable = stage / OUTPUT.name
             run(packer, "/V2", "/INPUTCHARSET", "UTF8", f"/DPAYLOAD={payload}",
                 f"/DPACKAGE={portable}", ROOT / "packaging/portable.nsi")
@@ -219,5 +251,7 @@ def build():
 if __name__ == "__main__":
     try:
         build()
+    except (EOFError, KeyboardInterrupt):
+        sys.exit("\n已取消打包。")
     except (OSError, RuntimeError, subprocess.SubprocessError, zlib.error, zipfile.BadZipFile) as error:
         sys.exit(f"\n打包失败：{error}")
