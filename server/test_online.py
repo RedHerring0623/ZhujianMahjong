@@ -1,0 +1,146 @@
+"""Run with GODOT set to the console/headless executable. Uses an isolated database."""
+import base64
+import json
+from contextlib import contextmanager
+from pathlib import Path
+import re
+import tempfile
+import threading
+import unittest
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+import app
+import service
+
+
+class QuietHandler(app.Handler):
+    def log_message(self, *args):
+        pass
+
+
+class OnlineMatch(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        original = service.DATA
+        self.addCleanup(setattr,service,"DATA",original)
+        service.DATA = Path(temp.name)
+        self.http = app.ThreadingHTTPServer(("127.0.0.1",0),QuietHandler)
+        self.http.password = service.initialize()
+        self.http.csrf = "test-csrf"
+        self.url = f"http://127.0.0.1:{self.http.server_port}"
+        self.tokens = {}
+        threading.Thread(target=self.http.serve_forever,daemon=True).start()
+        self.addCleanup(self.http.server_close)
+        self.addCleanup(self.http.shutdown)
+        self.addCleanup(service.engine.close)
+
+    def api(self, seat, path, **data):
+        headers = {"Content-Type":"application/json","Authorization":"Bearer "+self.tokens.get(seat,"")}
+        req = Request(self.url+"/api/"+path,data=json.dumps(data).encode(),headers=headers)
+        with urlopen(req,timeout=75) as result:
+            return json.load(result)
+
+    @contextmanager
+    def rejected(self):
+        with self.assertRaises(HTTPError) as caught:
+            yield
+        caught.exception.close()
+
+    def test_full_match(self):
+        with self.rejected():
+            urlopen(self.url+"/admin")
+        auth = base64.b64encode(("admin:"+self.http.password).encode()).decode()
+        for i in range(5):
+            req = Request(self.url+"/admin/invite",data=urlencode({"csrf":self.http.csrf}).encode(),
+                          headers={"Authorization":"Basic "+auth})
+            with urlopen(req) as resp:
+                code = re.search(r"<td>([0-9A-F]{16})</td>",resp.read().decode())[1]
+            self.tokens[i] = self.api(i,"register",name=f"玩家{i}",password="test-password",invite=code)["token"]
+            with self.rejected():
+                self.api(i,"register",name="重复注册",password="test-password",invite=code)
+        room = self.api(0,"create")["room"]
+        key = room["code"]
+        with self.rejected():
+            self.api(0,"start",code=key,rev=room["rev"])
+        self.api(0,"friend",name="玩家1")
+        self.api(1,"friend",name="玩家0")
+        self.api(0,"challenge",code=key,name="玩家1")
+        self.assertEqual(self.api(1,"state")["challenges"][0]["code"],key)
+        for i in (1,2,3):
+            room = self.api(i,"join",code=key)["room"]
+        with self.rejected():
+            self.api(4,"join",code=key)
+        with self.rejected():
+            self.api(3,"start",code=key,rev=room["rev"])
+        room = self.api(0,"start",code=key,rev=room["rev"])["room"]
+        initial_rev = room["rev"]
+        for step in range(1200):
+            views = [self.api(i,"state")["room"]["game"] for i in range(4)]
+            if room["status"]=="finished":
+                break
+            action = None
+            for i,g in enumerate(views):
+                self.assertNotIn("hands",g)
+                self.assertNotIn("state",g)
+                if g["stage"]=="draft" and g["offers"]:
+                    self.assertEqual(len(set(g["offers"])),3)
+                    action = {"op":"pick","value":g["offers"][0]}
+                elif g["stage"]=="between" and not g["confirmed"]:
+                    action = {"op":"next","tiles":g["carry"][:5]}
+                elif g["stage"]=="play":
+                    action = legal_move(g)
+                if action is not None:
+                    break
+            self.assertIsNotNone(action)
+            previous = initial_rev if step < 4 else room["rev"]
+            room = self.api(i,"move",rev=previous,code=key,action=action)["room"]
+            if step == 0 or room["status"]=="finished":
+                with self.rejected():
+                    self.api(i,"move",rev=previous,code=key,action=action)
+            if step == 8:
+                service.engine.close()
+                self.tokens[i] = self.api(i,"login",name=f"玩家{i}",password="test-password")["token"]
+                self.assertEqual(self.api(i,"state")["room"],room)
+        else:
+            self.fail("match did not finish")
+        self.assertEqual(len(views[0]["history"]),3)
+        for i in range(4):
+            state = self.api(i,"state")
+            points = sum(hand["delta"][i] for hand in views[i]["history"])
+            self.assertEqual(points,state["user"]["points"])
+            self.assertEqual(points,views[i]["scores"][i])
+            self.assertIsNone(self.api(i,"leave",code=key)["room"])
+        self.assertEqual(sum(views[0]["scores"]),0)
+        print(f"Four accounts, three hands, {step} actions, scores {views[0]['scores']}")
+
+
+def legal_move(g):
+    if g["claims"]:
+        return {"op":"claim","value":0}
+    if g["actor"]!=g["seat"]:
+        return None
+    if g["phase"]==0:
+        if g["win"]:
+            return {"op":"win"}
+        if g["kongs"]:
+            return {"op":"kong","value":0}
+        hand = g["hand"]
+        playable = [f for f in hand if g["meld_discard"] or hand.count(f)>g["locks"].count(f)]
+        def utility(f):
+            return 99*(f==g["wildcard"])+3*hand.count(f)+sum(
+                1 for other in hand if f<27 and f//9==other//9 and 0<abs(f-other)<=2)
+        return {"op":"discard","value":min(playable,key=utility)}
+    if g["phase"]==3:
+        return {"op":"reforge","tiles":g["hand"][:2]}
+    if g["phase"]==4:
+        return {"op":"swap","value":0} if g["needs_draw"] else {"op":"finish_exchange"}
+    if g["phase"]==6:
+        return {"op":"convert","value":g["hand"][0]}
+    return None
+
+
+if __name__ == "__main__":
+    unittest.main()

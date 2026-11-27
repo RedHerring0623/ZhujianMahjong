@@ -13,6 +13,7 @@ import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CLIENT = ROOT / "client"
 BUILD = ROOT / "build/windows"
 TOOLS = BUILD / "tools"
 OUTPUT = ROOT / "dist/windows-x64/竹间麻将.exe"
@@ -114,6 +115,8 @@ def native_extension():
     options = ["-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
                "-DGODOTCPP_USE_STATIC_CPP=ON", f"-DPython3_EXECUTABLE={sys.executable}",
                f"-DMAHJONG_EXTENSION_DIR={target}"]
+    if os.getenv("GODOT_CPP_SOURCE"):
+        options.append("-DFETCHCONTENT_SOURCE_DIR_GODOTCPP=" + os.environ["GODOT_CPP_SOURCE"])
     if compiler:
         os.environ["PATH"] = str(compiler.parent) + os.pathsep + os.environ["PATH"]
         ninja = shutil.which("ninja") or Path(cmake).parent.parent.parent / "Ninja/ninja.exe"
@@ -121,17 +124,17 @@ def native_extension():
         options += ["-G", generator, f"-DCMAKE_CXX_COMPILER={compiler}"]
         if generator == "Ninja":
             options.append(f"-DCMAKE_MAKE_PROGRAM={ninja}")
-        build_dir = BUILD / f"mcr-{generator.split()[0].lower()}-gcc{versions[compiler][0]}"
+        build_dir = BUILD / f"client-mcr-{generator.split()[0].lower()}-gcc{versions[compiler][0]}"
     else:
         options += ["-A", "x64"]
-        build_dir = BUILD / "mcr-msvc"
+        build_dir = BUILD / "client-mcr-msvc"
     # Reconfiguring godot-cpp unconditionally regenerates the bindings and
     # recompiles them. CMake tracks source and CMakeLists changes on --build.
     settings = build_dir / "package-config.json"
-    signature = json.dumps([str(cmake), *options, sha256(ROOT / "native/profile.json")])
+    signature = json.dumps([str(cmake), *options, sha256(CLIENT / "native/profile.json")])
     if (not (build_dir / "CMakeCache.txt").exists() or not settings.is_file()
             or settings.read_text(encoding="utf-8") != signature):
-        run(cmake, "-S", ROOT / "native", "-B", build_dir, *options)
+        run(cmake, "-S", CLIENT / "native", "-B", build_dir, *options)
         settings.write_text(signature, encoding="utf-8")
     run(cmake, "--build", build_dir, "--config", "Release", "--target", "mahjong_mcr",
         "--parallel", str(min(os.cpu_count() or 2, 8)))
@@ -149,18 +152,18 @@ def export_game(stage, editor, template, extension):
     payload = stage / "payload"
     project.mkdir()
     payload.mkdir()
-    for name in ["project.godot", "table.tscn"]:
-        shutil.copy2(ROOT / name, project / name)
+    for name in ["project.godot", "table.tscn", "menu.tscn", "online.tscn"]:
+        shutil.copy2(CLIENT / name, project / name)
     for name in ["assets", "game", "ui"]:
-        shutil.copytree(ROOT / name, project / name)
+        shutil.copytree(CLIENT / name, project / name)
     (project / "tests").mkdir()
-    shutil.copy2(ROOT / "tests/scoring_test.gd", project / "tests")
+    shutil.copy2(CLIENT / "tests/scoring_test.gd", project / "tests")
     addon = project / "addons/mcr"
     (addon / "bin").mkdir(parents=True)
-    for src in (ROOT / "addons/mcr").glob("mcr.gdextension*"):
+    for src in (CLIENT / "addons/mcr").glob("mcr.gdextension*"):
         shutil.copy2(src, addon)
     shutil.copy2(extension, addon / "bin")
-    preset = (ROOT / "export_presets.cfg").read_text(encoding="utf-8")
+    preset = (CLIENT / "export_presets.cfg").read_text(encoding="utf-8")
     (project / "export_presets.cfg").write_text(
         preset + f'\ncustom_template/release="{template.as_posix()}"\n', encoding="utf-8")
     run(editor, "--headless", "--path", project, "--import")
@@ -173,7 +176,7 @@ def export_game(stage, editor, template, extension):
     (notices / "Godot.txt").write_text("Godot Engine and third-party licenses: https://godotengine.org/license/\n",
                                       encoding="utf-8")
     for name in ["addons/mcr/MAHJONG-LICENSE.txt", "addons/mcr/GODOT-CPP-LICENSE.md", "assets/tiles/LICENSE.md"]:
-        shutil.copy2(ROOT / name, notices)
+        shutil.copy2(CLIENT / name, notices)
     return payload
 
 

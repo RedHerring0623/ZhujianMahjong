@@ -1,0 +1,171 @@
+extends RefCounted
+
+const Round = preload("res://game/round.gd")
+const Cards = preload("res://game/augments.gd")
+const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_scores","dealer","number",
+	"turn","phase","drawn","offered","rob_kong","kong_draw","opening_draw","winner","winning_tile",
+	"wildcard","winning_score","result","payment","last_play","last_river_seat","powers","opening_queue",
+	"effect_seat","meld_discard","multiplayer_names"]
+var game := Round.new()
+var stage := "draft"
+var offers := []
+var picked := [-1,-1,-1,-1]
+var replies := {}
+var divisions := {}
+var carried := [[],[],[],[]]
+var history := []
+
+func start(names: Array) -> void:
+	game.multiplayer_names = names
+	game.rng.randomize()
+	draft()
+
+func draft() -> void:
+	stage = "draft"
+	offers.clear()
+	picked.fill(-1)
+	replies.clear()
+	for seat in range(4):
+		var deck := Cards.CARDS.keys()
+		var three := []
+		for i in range(3):
+			three.append(deck.pop_at(game.rng.randi_range(0, deck.size()-1)))
+		offers.append(three)
+
+# Only the server writes and reads this checkpoint. Keep integers (including RNG state) lossless.
+func save() -> String:
+	var fields := {}
+	for key in FIELDS:
+		fields[key] = game.get(key)
+	return Marshalls.variant_to_base64([fields, game.rng.state, stage, offers, picked, replies, divisions, carried, history])
+
+func restore(data: String) -> void:
+	var saved: Array = Marshalls.base64_to_variant(data)
+	for key in FIELDS:
+		game.set(key, saved[0][key])
+	game.rng.state = saved[1]
+	stage = saved[2]
+	offers = saved[3]
+	picked = saved[4]
+	replies = saved[5]
+	divisions = saved[6]
+	carried = saved[7]
+	history = saved[8]
+
+func carry_options(seat: int) -> Array:
+	if game.powers[seat].augment != Cards.Id.PATH:
+		return []
+	var pool: Array = game.hands[seat].duplicate()
+	for meld in game.melds[seat]:
+		pool.append_array(meld.tiles)
+	return pool
+
+func move(seat: int, cmd: Dictionary) -> bool:
+	var op: String = cmd.op
+	var value := int(cmd.get("value", -1))
+	var extra := int(cmd.get("extra", -1))
+	var tiles := []
+	for item in cmd.get("tiles", []):
+		tiles.append(int(item))
+	if stage == "draft":
+		if op != "pick" or picked[seat] != -1 or not offers[seat].has(value):
+			return false
+		picked[seat] = value
+		if not picked.has(-1):
+			for i in range(4):
+				game.powers[i].augment = picked[i]
+			game._deal_four(carried)
+			carried = [[],[],[],[]]
+			stage = "play"
+		return true
+	if stage == "between":
+		var pool := carry_options(seat)
+		if op != "next" or replies.has(seat) or (not tiles.is_empty() and (tiles.size()!=5 or not game._contains_tiles(pool,tiles))):
+			return false
+		carried[seat] = tiles
+		replies[seat] = true
+		if replies.size() == 4:
+			draft()
+		return true
+	if stage != "play":
+		return false
+	if op == "bench":
+		return game.set_bench(value,extra,seat)
+	if game.phase == Round.Phase.CLAIM:
+		var choices := game.claims(seat)
+		if op != "claim" or choices.is_empty() or replies.has(seat) or value < -1 or value >= choices.size():
+			return false
+		if extra != -1 and (value < 0 or choices[value].kind != "win" or extra < 0 or extra >= game.wildcard_win_options(seat).size()):
+			return false
+		replies[seat] = {} if value == -1 else choices[value]
+		divisions[seat] = extra
+	elif game.phase in [Round.Phase.REFORGE, Round.Phase.EXCHANGE]:
+		if game.effect_seat != seat:
+			return false
+		match op:
+			"reforge": return game.reforge(tiles)
+			"swap": return game.exchange_pick(value,extra)
+			"finish_exchange": return game.finish_exchange()
+			_: return false
+	elif game.turn == seat:
+		match op:
+			"discard":
+				if not game.discard(value,-1,extra==1): return false
+			"convert":
+				return game.convert_to_wildcard(value)
+			"win":
+				if not game.self_win(value): return false
+			"kong":
+				var kongs := game.own_kongs()
+				if value < 0 or value >= kongs.size() or not game.declare_kong(kongs[value]): return false
+			_: return false
+	else:
+		return false
+	return true
+
+func advance() -> void:
+	if stage != "play":
+		return
+	if game.phase == Round.Phase.CLAIM:
+		for seat in range(4):
+			if not replies.has(seat) and not game.claims(seat).is_empty():
+				return
+		game.resolve(replies, divisions)
+		replies.clear()
+		divisions.clear()
+	if game.phase == Round.Phase.FINISHED:
+		var delta := []
+		for i in range(4):
+			delta.append(game.scores[i]-game.opening_scores[i])
+		history.append({"winner":game.winner,"result":game.result,"delta":delta,"payment":game.payment,
+			"details":game.winning_score.get("details",{}),"tile":game.winning_tile,
+			"hand":[] if game.winner < 0 else game.hands[game.winner].duplicate()})
+		stage = "finished" if game.number == 3 else "between"
+		replies.clear()
+
+func view(seat: int) -> Dictionary:
+	var g = game
+	var v := {"stage":stage,"seat":seat,"number":g.number,"scores":g.scores,"history":history}
+	if stage == "draft":
+		v.number += 1
+		v.offers = offers[seat] if picked[seat] == -1 else []
+		v.ready = 4-picked.count(-1)
+		return v
+	if stage != "play":
+		v.ready = replies.size()
+		v.confirmed = replies.has(seat)
+		v.carry = carry_options(seat) if stage == "between" else []
+		return v
+	var power: Dictionary = g.powers[seat]
+	var choices: Array = g.claims(seat) if not replies.has(seat) else []
+	var actor: int = g.effect_seat if g.phase in [Round.Phase.EXCHANGE, Round.Phase.REFORGE] else g.turn
+	var my_discard: bool = actor == seat and g.phase == Round.Phase.DISCARD
+	v.merge({"hand":g.hands[seat],"counts":g.hands.map(func(h): return h.size()),"rivers":g.rivers,
+		"melds":g.melds,"flowers":g.flowers,"dealer":g.dealer,"wildcard":g.wildcard,"wall":g.wall.size(),
+		"last":g.last_play,"turn":g.turn,"actor":actor,"phase":g.phase,"offered":g.offered,
+		"drawn":g.drawn if my_discard else -1,"card":power.augment,"locks":power.locked_tiles,
+		"meld_discard":g.meld_discard,"bench":power.bench,"pool":power.exchange_pool,
+		"needs_draw":actor==seat and g.phase==Round.Phase.EXCHANGE and g.needs_exchange_draw(),
+		"claims":choices,"kongs":g.own_kongs() if my_discard else [],"win":my_discard and g.can_self_win()})
+	v.options = g.wildcard_win_options(seat) if v.win or choices.has({"kind":"win"}) else []
+	return v

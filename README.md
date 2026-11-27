@@ -1,16 +1,41 @@
 # 竹间麻将
 
-Godot 4 本地四人麻将。玩家坐下方，对阵三家电脑。Windows x64 算番扩展已随项目提供。
+Godot 4 四人麻将。开始菜单提供「人机对战」「测试海克斯」和「联机对战」。客户端工程在 `client/`，账号、房间、管理页面与联机裁判在 `server/`。服务端复用麻将规则与原生国标算番扩展。
 
 ## 开始游戏
 
-本机 Windows 双击 `启动游戏.cmd`。也可以在 Godot 中导入 `project.godot`，按 F5 开局。首次进入时玩家坐庄，之后每局顺次轮庄，整场游戏中累计积分。
+本机 Windows 双击 `启动游戏.cmd`。也可以在 Godot 中导入 `client/project.godot`，按 F5 打开开始菜单。人机对战首次进入时玩家坐庄，之后每局顺次轮庄，整场游戏中累计积分。
 
 摸牌自动进行。轮到你时点击手牌即可打出。有人出牌时，牌桌会列出你可以执行的动作；有多种吃法时，按钮上的数字对应组成的顺子。点击「过」放弃本次应牌。右上角「玩法说明」可随时暂停并查看规则。
 
+## Linux 联机服务
+
+Linux x86_64 发布包位于 `dist/linux-x86_64/mahjong-server.tar.gz`。在装有 Python 3.9 或更高版本及 SQLite 模块的服务器上解压并运行。发布包自带 Godot 和算番库，已在 Ubuntu 24.04 x86_64 验证。
+
+```bash
+tar -xzf mahjong-server.tar.gz
+cd mahjong-server
+bash start.sh
+```
+
+从项目源码启动时，在项目根目录运行 `bash server/start.sh`。首次启动需要网络、Python 3.9+、CMake 3.20+、Make、C++17 编译器和 curl。脚本获取固定版本的 Godot 和 C++ 绑定，编译 Linux 算番库并启动服务。Debian/Ubuntu 可用 `sudo apt install python3 cmake build-essential curl ca-certificates` 安装构建工具。要重新生成 Linux 发布包，在 x86_64 Linux 上运行 `python3 packaging/build_linux.py`。
+
+### 开服与注册
+
+1. 默认监听 TCP 8080。浏览器打开 `http://服务器地址:8080/admin`，用户名为 `admin`。首次启动生成的管理密码在数据目录的 `admin-password` 文件中，也可以在启动前设置 `MAHJONG_ADMIN_PASSWORD`。
+2. 管理页点击「生成一次性邀请码」。每位新玩家需要一个邀请码，注册成功后消耗。管理页可查看使用者、玩家积分和房间，也可解散中断的牌桌。解散未完成的大局不会记入账号积分。
+3. 玩家打开「联机对战」，填入同一服务器地址，使用邀请码注册，已有账号可直接登录。
+4. 一人创建房间，将六位房间码交给其他三人。也可以按用户名添加好友，对方接受后，房内玩家可发出入房邀请。四人坐满后由首位玩家点击「开始三局对战」。
+5. 每小局四人各自从三张不同的随机海克斯中选一张，全部选完后发牌。效果持续本小局，「路径依赖」可以将选定的牌带入下一局。三局依次轮庄，前两局结算后由四人确认继续。
+6. 小局得失沿用人机的底分、番数与流局规则。第三局结束时，服务端将三局净得分一次性计入四个账号，积分可以为负。断线后以原账号登录可继续同一牌桌。
+
+数据默认在启动脚本旁边的 `data/`，源码运行时即 `server/data/`。SQLite 保存账号、邀请码、好友、房间和牌局进度。服务重启后继续使用同一数据目录即可恢复。切换部署目录时，可通过 `MAHJONG_DATA` 指向原数据目录。服务在前台运行，按 Ctrl+C 停止。
+
+用 `HOST`、`PORT` 调整监听地址和端口。公网部署使用 HTTPS，可接入已有的 HTTPS 反向代理，或将 `MAHJONG_TLS_CERT` 与 `MAHJONG_TLS_KEY` 指向证书链和私钥，并在客户端填写对应的 `https://` 地址。
+
 ## 一键打包 Windows 版
 
-在 Windows 上双击根目录的 `一键打包.cmd`，完成后即可把 `dist/windows-x64/竹间麻将.exe` 单独复制给玩家。双击成品即可进入牌桌。Godot 运行时、游戏资源与原生算番 DLL 均随 exe 分发，启动时自动展开到当前用户的临时目录，正常退出后清理。
+在 Windows 上双击根目录的 `一键打包.cmd`，完成后即可把 `dist/windows-x64/竹间麻将.exe` 单独复制给玩家。双击成品即可进入开始菜单。Godot 运行时、游戏资源与原生算番 DLL 均随 exe 分发，启动时自动展开到当前用户的临时目录，正常退出后清理。
 
 编译机需要 Python 3、CMake 和 x64 C++ 工具链（本项目使用 MinGW-w64 GCC 11，也支持 Visual Studio 的 C++ 桌面开发工具）。脚本会查找 PATH、Visual Studio 和 Qt 默认安装目录中的工具，优先使用本机 Godot 4.7.2 和对应的 Windows 发布模板。首次缺少的 Godot 编辑器、模板、godot-cpp 和 NSIS 会自动下载，后续复用 `build/windows/` 缓存。玩家只需一台支持本游戏图形要求的 Windows x64 电脑。
 
@@ -20,7 +45,7 @@ Godot 4 本地四人麻将。玩家坐下方，对阵三家电脑。Windows x64 
 
 **生成牌的默认规则**：除非海克斯效果另有说明，所有由海克斯生成的麻将牌都不计入牌库。生成时不从牌墙扣牌，也不占用该牌面在牌库中的张数。
 
-点击牌桌上方的「测试模式」，选择任意一张海克斯卡开始一盘测试。点击「开始下一局」可沿用这张卡轮庄续打，并累计积分。点「重选海克斯」可以换卡另开一盘，或返回之前的普通牌局。能力由玩家持有。
+在开始菜单点击「测试海克斯」，或点击牌桌上方的「测试模式」，选择任意一张海克斯卡开始一盘测试。点击「开始下一局」可沿用这张卡轮庄续打，并累计积分。点「重选海克斯」可以换卡另开一盘，或返回之前的普通牌局。能力由玩家持有。
 
 - **大三元！** 发牌时从牌墙外获得中、白、发和本局癞子各一张，占用四个起手位。
 - **最后一舞** 第八次主动摸牌时，牌桌中央展开最多二十张牌。先拖一张到下方手牌作为本回合摸牌，再把任意一张牌拖到另一区的目标牌上交换。每次交换后两区自动理牌，癞子排在最左。点「完成交换」后，余牌随机插回牌墙，可自摸或出牌。此后跳过主动摸牌，仍可吃、碰、明杠和点胡。杠后补牌不计入八次。
@@ -38,7 +63,7 @@ Godot 4 本地四人麻将。玩家坐下方，对阵三家电脑。Windows x64 
 
 ## 本桌规则
 
-牌面采用 samoheen 绘制的港式麻将素材，作者以 CC0 1.0 发布。项目使用其中 34 张基础牌的透明 PNG，缩放后按万、筒、条、东南西北中发白排列在一张图集中。[原始素材与预览](https://github.com/samoheen/mahjong-tiles/tree/8b5a3cd35ef22bcdb1f7f09dc9926f733885f7b4/hongkong) · [作者的授权声明](assets/tiles/LICENSE.md)
+牌面采用 samoheen 绘制的港式麻将素材，作者以 CC0 1.0 发布。项目使用其中 34 张基础牌的透明 PNG，缩放后按万、筒、条、东南西北中发白排列在一张图集中。[原始素材与预览](https://github.com/samoheen/mahjong-tiles/tree/8b5a3cd35ef22bcdb1f7f09dc9926f733885f7b4/hongkong) · [作者的授权声明](client/assets/tiles/LICENSE.md)
 
 - 34 种基础牌各四张，另加春夏秋冬、梅兰竹菊各一张，共 144 张。每局从基础牌中等概率选一种作癞子，四张同面牌均在局内。花牌自动收起并从牌尾补摸。
 - 支持基本和型、七对、十三幺、全不靠、七星不靠和组合龙等国标和型。每四盘换一次圈风，门风按本盘庄家确定。
@@ -60,18 +85,18 @@ Godot 4 本地四人麻将。玩家坐下方，对阵三家电脑。Windows x64 
 
 ## 算番实现
 
-普通和型的拆分、特殊和型和番种排除复用 MIT 许可的 [mahjong-algorithm](https://github.com/summerinsects/mahjong-algorithm/tree/44a178af08bf11f82a8993fddbe2fe8876ddd8f3)。项目固定上游版本，关闭额外的明暗杠番名，由对局传入真实和牌事件。GDExtension 在本地枚举癞子的合法替代，支持海克斯产生的额外癞子，可返回最高分或各和法的明细。上游和 Godot C++ 绑定的许可在 `addons/mcr/`。
+普通和型的拆分、特殊和型和番种排除复用 MIT 许可的 [mahjong-algorithm](https://github.com/summerinsects/mahjong-algorithm/tree/44a178af08bf11f82a8993fddbe2fe8876ddd8f3)。项目固定上游版本，关闭额外的明暗杠番名，由对局传入真实和牌事件。GDExtension 在本地枚举癞子的合法替代，支持海克斯产生的额外癞子，可返回最高分或各和法的明细。上游和 Godot C++ 绑定的许可在 `client/addons/mcr/`。
 
-如需重编 Windows x64 扩展，在具备 CMake、Python 3 和 C++17 编译器的终端执行以下命令。首次配置会获取固定版本的 godot-cpp。单配置生成器（如 Ninja）将动态库输出至 `addons/mcr/bin/`。
+如需重编 Windows x64 扩展，在具备 CMake、Python 3 和 C++17 编译器的终端执行以下命令。首次配置会获取固定版本的 godot-cpp。单配置生成器（如 Ninja）将动态库输出至 `client/addons/mcr/bin/`。
 
 ```sh
-cmake -S native -B build/mcr -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S client/native -B build/mcr -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/mcr --target mahjong_mcr
 ```
 
 ## 验证
 
-使用 Godot 4.7.2 运行。规则代码位于 `game/`，牌桌和输入位于 `ui/`。在工程目录运行以下命令，可复核固定牌例、应牌优先级、三种杠、抢杠胡和 150 局固定种子的完整对局。
+使用 Godot 4.7.2 运行。规则代码位于 `client/game/`，牌桌和输入位于 `client/ui/`。在 `client/` 目录运行以下命令，可复核固定牌例、应牌优先级、三种杠、抢杠胡和 150 局固定种子的完整对局。
 
 ```sh
 godot --headless --path . --import
@@ -80,3 +105,5 @@ godot --headless --path . --script tests/scoring_test.gd
 godot --headless --path . --script tests/table_test.gd
 godot --headless --path . --script tests/augment_test.gd
 ```
+
+在项目根目录运行 `python3 server/test_online.py` 可验证四账号联机流程。设置 `GODOT` 指向可用的 Godot 可执行文件，在 Linux 上可将 `MAHJONG_PROJECT` 指向启动脚本生成的 `build/server/runtime`。测试使用临时数据库，覆盖邀请码、好友邀请、满员开局、断线续局、同时选卡和三局积分入账。

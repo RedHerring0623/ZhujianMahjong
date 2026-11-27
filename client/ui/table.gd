@@ -55,6 +55,9 @@ func _ready() -> void:
 	_connect_round(game)
 	game.rng.randomize()
 	_new_hand()
+	if get_tree().get_meta("open_hex_test", false):
+		get_tree().remove_meta("open_hex_test")
+		_show_tests()
 
 func _connect_round(round_state: Round) -> void:
 	round_state.opening_dealt.connect(_on_deal)
@@ -301,6 +304,7 @@ func _refresh() -> void:
 			_button("完整番表", Rect2(515, 643, 190, 48), _toggle_fans)
 			_button("返回牌桌", Rect2(735, 643, 190, 48), _toggle_rules, true)
 		return
+	_button("主菜单",Rect2(1268,863,115,34),func(): get_tree().change_scene_to_file("res://menu.tscn"))
 	_button("玩法说明", Rect2(1266, 24, 122, 41), _toggle_rules)
 	_button("测试模式" if normal_game == null else "重选海克斯", Rect2(754,24,145,41), _show_tests)
 	if game.phase == Round.Phase.FINISHED and not busy:

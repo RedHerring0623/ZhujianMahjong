@@ -6,10 +6,10 @@ for %%G in (godot.exe godot4.exe) do if not "%%~$PATH:G"=="" (
     set "mahjong_engine=%%~$PATH:G"
     goto play
 )
-echo Open project.godot in Godot 4 and press F6 or F5 to play.
+echo Open client/project.godot in Godot 4 and press F6 or F5 to play.
 pause
 exit /b 1
 :play
-start "" /wait "%mahjong_engine%" --headless --path "%~dp0." --import
+start "" /wait "%mahjong_engine%" --headless --path "%~dp0client" --import
 if errorlevel 1 exit /b 1
-start "" "%mahjong_engine%" --path "%~dp0."
+start "" "%mahjong_engine%" --path "%~dp0client"
