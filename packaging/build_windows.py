@@ -149,30 +149,50 @@ def nsis():
                        "nsis", "nsis-3.11/makensis.exe")
 
 
+def parse_port(value):
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 65535:
+        raise ValueError("请输入 1 到 65535 之间的端口号。")
+    return int(value)
+
+
+def parse_server_address(address):
+    scheme, prefix, host = address.partition("://")
+    if not prefix:
+        scheme, host = "http", address
+    host = host.removesuffix("/")
+    if scheme.lower() not in ("http", "https") or "%" in host:
+        raise ValueError("请输入有效的 HTTP 或 HTTPS 服务器地址。")
+    port = None
+    # In an IPv6 address only a colon after the closing bracket introduces a port.
+    if host.count(":") == 1 or "]:" in host:
+        host, value = host.rsplit(":", 1)
+        port = parse_port(value)
+    try:
+        ip = (ipaddress.IPv6Address(host[1:-1]) if host.startswith("[") and host.endswith("]")
+              else ipaddress.ip_address(host))
+        host = f"[{ip}]" if ip.version == 6 else str(ip)
+    except ValueError:
+        labels = host.removesuffix(".").split(".")
+        if (len(host) > 253 or labels[-1].isdigit()
+                or not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", s) for s in labels)):
+            raise ValueError("请输入有效的服务器 IP 或域名，可带端口。") from None
+    return f"{scheme.lower()}://{host}", port
+
+
 def prompt_server_url():
     while True:
-        address = input("服务器 IP 或域名（HTTPS 请加 https://）[127.0.0.1]：").strip() or "127.0.0.1"
-        scheme, prefix, host = address.partition("://")
-        if not prefix:
-            scheme, host = "http", address
-        if scheme.lower() in ("http", "https") and "%" not in host:
-            scheme = scheme.lower()
-            try:
-                ip = (ipaddress.IPv6Address(host[1:-1]) if host.startswith("[") and host.endswith("]")
-                      else ipaddress.ip_address(host))
-                host = f"[{ip}]" if ip.version == 6 else str(ip)
-                break
-            except ValueError:
-                labels = host.removesuffix(".").split(".")
-                if (len(host) <= 253 and not labels[-1].isdigit()
-                        and all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", s) for s in labels)):
-                    break
-        print("请输入有效的 IP 或域名。端口请在下一步输入。")
-    while True:
-        port = input("服务器端口 [8080]：").strip() or "8080"
-        if re.fullmatch(r"[0-9]{1,5}", port) and 1 <= int(port) <= 65535:
-            return f"{scheme}://{host}:{int(port)}"
-        print("请输入 1 到 65535 之间的端口号。")
+        address = input("服务器地址（可含端口，例如 http://example.com:7999）[127.0.0.1]：").strip()
+        try:
+            base, port = parse_server_address(address or "127.0.0.1")
+            break
+        except ValueError as error:
+            print(error)
+    while port is None:
+        try:
+            port = parse_port(input("服务器端口 [8080]：").strip() or "8080")
+        except ValueError as error:
+            print(error)
+    return f"{base}:{port}"
 
 
 def export_game(stage, editor, template, extension, server_url):
