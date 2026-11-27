@@ -135,7 +135,7 @@ func _run() -> void:
 	table._process(1)
 	_check(table.motion.kind() == Motion.Kind.MELD and table.motion.queue[0].tiles == [4,4,4,4], "completed upgrade displays four tiles")
 	table._process(1)
-	_check(table.motion.kind() == Motion.Kind.DRAW and table.motion.queue[0].values[table.motion.queue[0].index] == 33 and not table.motion.queue[0].separate, "supplement flip targets wildcard block")
+	_check(table.motion.kind() == Motion.Kind.DRAW and table.motion.queue[0].values[table.motion.queue[0].indices[0]] == 33 and table.motion.queue[0].right_count == 0, "supplement flip targets wildcard block")
 	table._process(1)
 
 	g.start_hand()

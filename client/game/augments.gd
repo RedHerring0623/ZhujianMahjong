@@ -3,6 +3,7 @@ extends RefCounted
 enum Id {
 	NONE, DRAGONS, LAST_DANCE, REFORGE, PANDORA, ONES, QUICK_START, PATH,
 	ASCENSION, GRAB_BAG, CHARACTERS, DOTS, BAMBOO, WORTH_WAITING,
+	TRICK_BAG, STARGAZE, SOLO, OPEN_HAND, HEROIC, GLUTTON,
 }
 
 # Card order is also the order in the test selector.
@@ -20,6 +21,12 @@ const CARDS := {
 	Id.DOTS: {"title":"这是“筒”！", "rule":"", "color":Color("#adbeff")},
 	Id.BAMBOO: {"title":"这是“条”！", "rule":"", "color":Color("#86e0cc")},
 	Id.WORTH_WAITING: {"title":"值得等待", "rule":"每盘第一次碰牌后，点击一张手牌，将它变为本局癞子，然后出牌。", "color":Color("#f3cf7b")},
+	Id.TRICK_BAG: {"title":"老千百宝袋", "rule":"起手自带一张癞子。你的弃牌被人吃、碰或明杠后，随机一张手牌变为本局癞子。", "color":Color("#f3cf7b")},
+	Id.STARGAZE: {"title":"观星", "rule":"每次主动摸牌前，可以将牌墙顶最多五张按接下来的摸牌顺序重新排列。", "color":Color("#adbeff")},
+	Id.SOLO: {"title":"独自升级", "rule":"只能自摸，可暗杠。每打出一张牌累计 10 番，胡牌时一并结算。", "color":Color("#ffbc85")},
+	Id.OPEN_HAND: {"title":"明牌", "rule":"你能看到其余三家的手牌，他们也能看到你的手牌。", "color":Color("#9fdaba")},
+	Id.HEROIC: {"title":"英姿", "rule":"主动摸牌时连摸两张，可分别试胡。否则选两张手牌一起打出，两张均可被应牌。", "color":Color("#86e0cc")},
+	Id.GLUTTON: {"title":"暴食", "rule":"每次成功吃牌，累计所吃弃牌点数的番数，胡牌时一并结算。", "color":Color("#eda383")},
 }
 const SUITS := {Id.CHARACTERS: 0, Id.DOTS: 1, Id.BAMBOO: 2}
 const Tiles = preload("res://game/tiles.gd")
@@ -32,6 +39,8 @@ static func rule(id: int) -> String:
 
 static func opening_tiles(id: int, rng: RandomNumberGenerator, wildcard: int) -> Array:
 	match id:
+		Id.TRICK_BAG:
+			return [wildcard]
 		Id.DRAGONS:
 			return [31, 33, 32, wildcard]
 		Id.ONES:
@@ -46,24 +55,24 @@ static func opening_tiles(id: int, rng: RandomNumberGenerator, wildcard: int) ->
 			tiles.append(rng.randi_range(first, first + 8))
 	return tiles
 
-static func apply_win_bonus(id: int, score: Dictionary, wall_left: int, hand: Array, melds: Array) -> void:
+static func apply_win_bonus(id: int, score: Dictionary, wall_left: int, hand: Array, melds: Array, earned_bonus := 0) -> void:
 	var doubled := id == Id.ASCENSION and wall_left < 20
-	var suit_tiles := 0
+	var bonus := earned_bonus
 	if SUITS.has(id):
 		var suit: int = SUITS[id]
 		for tile: int in hand:
-			suit_tiles += int(tile / 9 == suit)
+			bonus += int(tile / 9 == suit)
 		for meld in melds:
 			for tile: int in meld.tiles:
-				suit_tiles += int(tile / 9 == suit)
-	if not doubled and suit_tiles == 0:
+				bonus += int(tile / 9 == suit)
+	if not doubled and bonus == 0:
 		return
 	var source: String = CARDS[id].title
 	if doubled:
 		source += " ×2"
-	_add_bonus(score, source, score.fan if doubled else suit_tiles)
+	_add_bonus(score, source, score.fan if doubled else bonus)
 	for option in score.get("options", []):
-		_add_bonus(option, source, option.fan if doubled else suit_tiles)
+		_add_bonus(option, source, option.fan if doubled else bonus)
 
 static func _add_bonus(score: Dictionary, source: String, bonus: int) -> void:
 	score.fan += bonus

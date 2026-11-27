@@ -5,6 +5,7 @@ const Augments = preload("res://game/augments.gd")
 const Motion = preload("res://ui/table_motion.gd")
 const PanelScript = preload("res://ui/augment_panel.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
+const Stargaze = preload("res://ui/stargaze.gd")
 const Layout = preload("res://ui/table_layout.gd")
 var failures := 0
 var table
@@ -28,6 +29,9 @@ func _run() -> void:
 	_suit_locks()
 	_bonuses()
 	_first_pung()
+	_claim_effects()
+	_stargaze()
+	_double_draw()
 	await _table_flow()
 	await _new_card_controls()
 	print("Augment rules, animation and input checks: %d failures." % failures)
@@ -289,6 +293,122 @@ func _first_pung() -> void:
 	g.start_hand()
 	check(not g.converted_after_pung, "first pung resets next hand")
 
+func _claim_effects() -> void:
+	var g := Round.new()
+	g.augment = Augments.Id.TRICK_BAG
+	g.rng.seed = 92
+	g.start_hand()
+	check(g.hands[0].has(g.wildcard), "trick bag includes a starting wildcard")
+	for kind in ["chow", "pung", "kong"]:
+		g.wall = [5,6]
+		g.turn = 0
+		g.phase = Round.Phase.DISCARD
+		g.wildcard = 33
+		g.hands = [[4,8], [2,3,4,4,4], [], []]
+		g.melds = [[],[],[],[]]
+		g.powers[1].augment = Augments.Id.GLUTTON
+		g.discard(4)
+		var claim := {"kind":"chow","first":2} if kind == "chow" else {"kind":kind}
+		g.resolve({1:claim})
+		check(g.hands[0] == [33] and g.powers[1].bonus == 5, "bag triggers for each meld and glutton only for chow")
+		if kind == "chow":
+			g.hands[1] = [9,10,11,18,19,20,27,27,27,31,31]
+			g.drawn = 31
+			check(g.self_win() and g.winning_score.details.get("暴食") == 5, "claimed five adds five fan in settlement")
+	g.start_hand()
+	check(g.powers[1].bonus == 0, "earned chow bonus resets each hand")
+	g.augment = Augments.Id.SOLO
+	g.turn = 0
+	g.phase = Round.Phase.DISCARD
+	g.hands = [[4,16],[4,4],[],[]]
+	check(not g.discard(0) and g.powers[0].bonus == 0, "failed discard cannot earn fan")
+	g.discard(4)
+	g.resolve({1:{"kind":"pung"}})
+	check(g.powers[0].bonus == 10 and g.rivers[0].is_empty(), "claimed discard still counts exactly once")
+	g.hands[0] = [1,2,9,10,11,18,19,20,27,27,27,31,31]
+	g.hands[1] = [0]
+	g.discard(0)
+	check(g.claims(0).is_empty(), "solo declines all outside wins and melds")
+	g.resolve({0:{"kind":"win"}})
+	check(g.winner < 0, "solo cannot claim a forged discard win")
+	g.turn = 0
+	g.phase = Round.Phase.DISCARD
+	g.hands[0].append(3)
+	g.drawn = 3
+	check(g.self_win() and g.winning_score.details.get("独自升级") == 10, "solo self draw adds named bonus")
+	g.phase = Round.Phase.DISCARD
+	g.hands[0] = [4,4,4,4]
+	g.wall = [3,2]
+	check(g.declare_kong({"kind":"concealed","tile":4}), "solo may declare concealed kong")
+
+func _stargaze() -> void:
+	var g := Round.new()
+	g.augment = Augments.Id.STARGAZE
+	g.start_hand()
+	check(g.phase == Round.Phase.STARGAZE and g.hands[0].size() == 13 and g.opening_draw, "dealer previews before opening draw")
+	g.wall = [22,23,1,2,1,34,4]
+	var original := g.wall.duplicate()
+	check(g.wall_preview() == [4,34,1,2,1] and not g.confirm_stargaze([0,1,2,3,3]) and g.wall == original, "preview is top first and invalid reorder is atomic")
+	check(g.confirm_stargaze([1,0,4,2,3]) and g.drawn == 22 and g.flowers[0].has(34), "moving a flower first draws replacement from tail")
+	check(g.wall == [23,2,1,1,4] and g.active_draws == 1 and g.opening_draw and not g.confirm_stargaze([]), "remaining order and opening turn survive confirmation")
+	g._draw(0,true)
+	check(g.drawn == 23 and g.active_draws == 1 and g.phase == Round.Phase.DISCARD, "supplement bypasses stargaze")
+	g.wall = [1,2]
+	g._draw(0)
+	check(g.wall_preview() == [2,1] and g.confirm_stargaze([1,0]) and g.drawn == 1, "short-wall preview")
+	g._draw(0)
+	check(g.drawn == 2 and g.phase == Round.Phase.DISCARD, "single remaining tile draws directly")
+
+func _double_draw() -> void:
+	var waiting := [1,2,9,10,11,18,19,20,27,27,27,31,31]
+	for chosen in [0,3]:
+		var g := Round.new()
+		g.augment = Augments.Id.HEROIC
+		g.wildcard = 33
+		g.hands[0] = waiting.duplicate()
+		g.wall = [22,3,0]
+		g._draw(0)
+		check(g.double_draws == [0,3] and g.hands[0].size() == 15 and g.active_draws == 1 and g.can_self_win(), "one turn includes both independent winning draws")
+		var options := g.wildcard_win_options(0)
+		var selected := options.map(func(o): return o.winning_face).find(chosen)
+		check(selected >= 0 and g.self_win(selected) and g.winning_tile == chosen and g.hands[0].size() == 14 and g.winning_score.fan == options[selected].fan, "selected actual tile and fan reach settlement")
+	var g := Round.new()
+	g.augment = Augments.Id.HEROIC
+	g.wildcard = 33
+	g.hands = [waiting.duplicate(),[0,0],waiting.duplicate(),[]]
+	g.wall = [22,3,0]
+	g._draw(0)
+	var before: Array = g.hands[0].duplicate()
+	check(not g.discard(0) and not g.discard_pair([0,0]) and g.hands[0] == before and g.rivers[0].is_empty(), "two distinct physical tiles submitted atomically")
+	check(g.discard_pair([0,3]) and g.rivers[0] == [0,3], "both discards enter the same claim window")
+	check(g.claims(2).has({"kind":"win","tile":3}) and g.claims(2).has({"kind":"win","tile":0}), "both discards can be won")
+	g.resolve({1:{"kind":"pung","tile":0}, 2:{"kind":"win","tile":3}})
+	check(g.winner == 2 and g.winning_tile == 3 and g.rivers[0] == [0], "second discard win beats first discard pung")
+	g = Round.new()
+	g.augment = Augments.Id.HEROIC
+	g.wildcard = 33
+	g.hands = [waiting.duplicate(), waiting.duplicate(), waiting.duplicate(), []]
+	g.wall = [22,3,3]
+	g._draw(0)
+	check(g.double_draws == [3,3] and g.wildcard_win_options(0).all(func(o): return o.winning_face == 3 and o.spare == 3), "identical draws remain distinct physical copies")
+	g.discard_pair([3,3])
+	check(g.claims(1).count({"kind":"win","tile":3}) == 1, "identical discards produce one claim choice")
+	g.resolve({1:{"kind":"win","tile":3}, 2:{"kind":"win","tile":3}})
+	check(g.winner == 1 and g.rivers[0] == [3], "equal wins use seat order and keep other copy in river")
+	g = Round.new()
+	g.augment = Augments.Id.HEROIC
+	g.wildcard = 33
+	g.hands[0] = [4,4,4,9,10,11,18,19,20,27,27,27,31]
+	g.wall = [31,21,4,28]
+	g._draw(0)
+	check(g.declare_kong({"kind":"concealed","tile":4}) and g.drawn == 31 and g.hands[0].size() == 12, "double draw kong takes one supplement")
+	check(g.can_self_win() and g.self_win() and g.winning_tile == 31 and g.winning_score.spare == 28 and g.hands[0].size() == 11, "supplement wins with the remaining bonus draw set aside")
+	g = Round.new()
+	g.augment = Augments.Id.HEROIC
+	g.wall = [34,5]
+	g._draw(0)
+	check(g.drawn == 5 and g.double_draws.is_empty() and g.flowers[0] == [34] and g.discard(5), "last playable tile uses a single discard")
+
 func _button(parent: Node, caption: String) -> Button:
 	for b in parent.get_children():
 		if b is Button and b.text==caption:
@@ -480,6 +600,41 @@ func _new_card_controls() -> void:
 				check(locks.size() == 5 and locks.all(func(b): return b.disabled), "five opening copies marked and disabled")
 				if id == Augments.Id.CHARACTERS:
 					_check_draw_locks(g)
+			Augments.Id.STARGAZE:
+				g.wall = [16, 13, 14, 13, 34]
+				g._draw(0)
+				table._refresh()
+				var stars = table.controls.get_children().filter(func(n): return n is Stargaze)[0]
+				check(stars.slots.map(func(s): return s.tile) == [34,13,14,13,16], "stargaze shows tile faces including flowers")
+				_click(stars.slots[0])
+				_click(stars.slots[2])
+				check(stars.order == [0,1,2,3,4], "clicking tiles leaves wall order alone")
+				await _drag(stars.slots[0].get_global_rect().get_center(), Vector2(80,200))
+				check(stars.order == [0,1,2,3,4] and stars.slots[0].modulate.a == 1, "cancelling outside tray restores the source")
+				await _drag(stars.slots[1].get_global_rect().get_center(), stars.slots[3].get_global_rect().get_center())
+				await _drag(stars.slots[0].get_global_rect().get_center(), stars.slots[2].get_global_rect().get_center())
+				check(stars.order == [2,3,0,1,4] and stars.slots[2].tile == 34, "drag swaps exactly two physical slots")
+				_click(_button(stars,"确认顺序并摸牌"))
+				check(g.drawn == 14 and g.wall.back() == 13, "table stargaze swaps physical positions before draw")
+			Augments.Id.HEROIC:
+				g.hands[0] = [1,2,9,10,11,18,19,20,27,27,27,31,31]
+				g.wall = [22,3,0]
+				g.wildcard = 33
+				g._draw(0)
+				check(table.motion.queue.size() == 1 and table.motion.queue[0].indices == [13,14] and table.motion.queue[0].right_count == 2, "both draws animate together directly into the last two slots")
+				while table.motion.kind() != Motion.Kind.IDLE:
+					table._process(3)
+				table._refresh()
+				check(table._hand_values().slice(-2) == [0,3], "both draws stay at the right in draw order")
+				var buttons := _hand_buttons()
+				check(buttons[-2].position.x - buttons[-3].position.x > buttons[-1].position.x - buttons[-2].position.x, "gap precedes the pair")
+				_click(_button(table.controls, "自摸胡牌"))
+				check(table.win_options.any(func(o): return o.winning_face == 3) and table.win_options.any(func(o): return o.winning_face == 0), "picker lists each natural winning draw")
+				_click(_button(table.controls, "返回牌桌"))
+				_click(_hand_buttons()[0])
+				_click(_hand_buttons()[1])
+				_click(_button(table.controls, "打出两张（2/2）"))
+				check(g.phase == Round.Phase.CLAIM and g.offered_pair.size() == 2, "two clicks and confirmation submit pair")
 			Augments.Id.WORTH_WAITING:
 				g.phase = Round.Phase.DISCARD
 				g.hands = [[0,0,1,9],[],[],[0]]
@@ -500,7 +655,7 @@ func _check_draw_locks(g: Round) -> void:
 	g._draw(0)
 	table._refresh()
 	var draw: Dictionary = table.motion.queue[0]
-	check(draw.values == [1,1,1,2] and draw.index == 2, "drawn wildcard slides beside identical copies")
+	check(draw.values == [1,1,1,2] and draw.indices == [2], "drawn wildcard slides beside identical copies")
 	check(draw.locks == PackedByteArray([1,0,0,1]), "moving hand keeps badges on the original copies")
 	table._process(1)
 	var buttons := _hand_buttons()

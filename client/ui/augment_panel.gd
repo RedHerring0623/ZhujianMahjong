@@ -19,6 +19,12 @@ const ICONS := {
 	Augments.Id.DOTS: preload("res://assets/augments/suit.png"),
 	Augments.Id.BAMBOO: preload("res://assets/augments/suit.png"),
 	Augments.Id.WORTH_WAITING: preload("res://assets/augments/worth_waiting.png"),
+	Augments.Id.TRICK_BAG: preload("res://assets/augments/trick_bag.png"),
+	Augments.Id.STARGAZE: preload("res://assets/augments/stargaze.png"),
+	Augments.Id.SOLO: preload("res://assets/augments/solo.png"),
+	Augments.Id.OPEN_HAND: preload("res://assets/augments/open_hand.png"),
+	Augments.Id.HEROIC: preload("res://assets/augments/heroic.png"),
+	Augments.Id.GLUTTON: preload("res://assets/augments/glutton.png"),
 }
 const PAGE_SIZE := 4
 var page := 0

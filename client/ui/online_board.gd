@@ -8,6 +8,7 @@ const Tiles = preload("res://game/tiles.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
 const Picker = preload("res://ui/win_picker.gd")
+const Stargaze = preload("res://ui/stargaze.gd")
 const CardPanel = preload("res://ui/augment_panel.gd")
 const ACTIONS := {"pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
 var room := {}
@@ -61,6 +62,8 @@ func _draw() -> void:
 	Art.label(self,font,Vector2(265,64),"房间 %s    /    第 %d 局，共三局" % [room.code,g.number],22,Art.DIM)
 	if g.stage != "play": return
 	Art.label(self,font,Vector2(775,64),Cards.CARDS[int(g.card)].title,21,Art.GOLD)
+	if g.card in [Cards.Id.SOLO, Cards.Id.GLUTTON]:
+		Art.label(self,font,Vector2(925,64),"累计 +%d 番" % g.get("bonus",0),19,Art.GOLD)
 	Art.face(self,Rect2(1132,24,32,43),g.wildcard)
 	Art.label(self,font,Vector2(1179,58),"癞子 · "+Tiles.title(g.wildcard),20,Art.IVORY)
 	Art.box(self,Rect2(42,94,1356,552),Color("#19483c"),22,Art.LINE)
@@ -75,8 +78,12 @@ func _draw() -> void:
 		if rel != 0:
 			var pos: Vector2 = Layout.SEAT_POS[rel]
 			Art.centered(self,font,Rect2(pos-Vector2(140,17),Vector2(280,34)),title,18,Art.GOLD if g.actor==abs_seat else Art.IVORY)
+			var revealed: Array = g.revealed[abs_seat] if g.has("revealed") else []
 			for i in range(g.counts[abs_seat]):
-				Art.back(self,Layout.back_slot(rel,i,g.counts[abs_seat]))
+				if revealed.is_empty():
+					Art.back(self,Layout.back_slot(rel,i,g.counts[abs_seat]))
+				else:
+					Art.face(self,Layout.revealed_slot(rel,i,revealed.size()),revealed[i])
 		else:
 			Art.label(self,font,Vector2(55,686),title,20,Art.IVORY)
 		var groups: Array = g.melds[abs_seat]
@@ -98,6 +105,9 @@ func hint() -> String:
 		Round.Phase.REFORGE: return "点选最多七张手牌，再确认变形"
 		Round.Phase.CONVERT: return "选择一张手牌变为癞子"
 		Round.Phase.EXCHANGE: return "选择一张摸牌" if g.needs_draw else ("点击要换出的手牌" if pool_slot>=0 else "选择换牌区的一张牌")
+		Round.Phase.STARGAZE: return "观星 · 排列牌墙顶"
+	if not g.get("pair", []).is_empty():
+		return "点选两张手牌，一起打出" if g.get("supplement_for_pair", false) else "摸入%s、%s · 选两张打出" % [Tiles.title(g.pair[0]), Tiles.title(g.pair[1])]
 	return "轮到你出牌"
 
 func draft_controls() -> void:
@@ -140,28 +150,27 @@ func toggle(index: int, limit: int) -> void:
 	elif selected.size()<limit: selected.append(index)
 	refresh()
 
-func arrange_hand() -> Array:
-	var order := range(g.hand.size())
-	order.sort_custom(func(a,b):
-		var face_a: int = -1 if g.hand[a]==g.wildcard else g.hand[a]
-		var face_b: int = -1 if g.hand[b]==g.wildcard else g.hand[b]
-		return a<b if face_a==face_b else face_a<face_b)
-	if g.drawn>=0 and g.drawn!=g.wildcard:
-		var drawn_index: int = g.hand.rfind(g.drawn)
-		order.erase(drawn_index)
-		order.append(drawn_index)
-	return order
-
 func table_controls() -> void:
 	if picking_win:
 		win_picker()
 		return
-	var actions := HBoxContainer.new()
-	actions.alignment = BoxContainer.ALIGNMENT_END
+	var actions := HFlowContainer.new()
+	actions.alignment = FlowContainer.ALIGNMENT_END
 	controls.add_child(actions)
-	place(actions,440,653,924,52)
+	place(actions,440,545 if g.claims.size() > 5 else 653,924,105)
 	var own: bool = g.actor == g.seat
-	var order := arrange_hand()
+	if own and not g.get("preview", []).is_empty():
+		var stars := Stargaze.new()
+		stars.tiles = g.preview
+		stars.wildcard = g.wildcard
+		stars.confirmed.connect(func(indices): send("stargaze",-1,-1,indices))
+		controls.add_child(stars)
+	if own and not g.get("pair", []).is_empty():
+		var submit := button(actions,"打出两张（%d/2）" % selected.size(),send.bind("discard_pair",-1,-1,selected.map(func(i): return int(g.hand[i]))))
+		submit.disabled = selected.size() != 2
+	var separate_single: bool = g.drawn != g.wildcard or g.card == Cards.Id.HEROIC
+	var right := Layout.right_draws(g.hand, g.drawn, g.get("pair", []), g.get("supplement_for_pair", false), separate_single)
+	var order := Layout.hand_order(g.hand, g.wildcard, right)
 	var locks: Array = g.locks.duplicate()
 	for i in range(order.size()):
 		var idx: int = order[i]
@@ -169,7 +178,7 @@ func table_controls() -> void:
 		var locked := locks.has(face)
 		locks.erase(face)
 		var enabled: bool = bench_slot>=0 or (own and (g.phase in [Round.Phase.REFORGE,Round.Phase.CONVERT] or pool_slot>=0 or (g.phase==Round.Phase.DISCARD and (not locked or g.meld_discard))))
-		tile_button(idx,face,Layout.hand_slot(i,order.size(),g.drawn>=0 and g.drawn!=g.wildcard),hand_click.bind(idx,locked),enabled,locked)
+		tile_button(idx,face,Layout.hand_slot(i,order.size(),right.size()),hand_click.bind(idx,locked),enabled,locked)
 	if g.card == Cards.Id.PANDORA and g.phase in [Round.Phase.DISCARD,Round.Phase.CLAIM]:
 		for i in range(2):
 			var caption := "空" if g.bench[i]<0 else Tiles.title(g.bench[i])
@@ -183,6 +192,7 @@ func table_controls() -> void:
 		var claim: Dictionary = g.claims[i]
 		var caption: String = ACTIONS[claim.kind]
 		if claim.kind == "chow": caption += " "+Tiles.title(claim.first)+"起"
+		if claim.has("tile"): caption += " "+Tiles.title(claim.tile)
 		button(actions,caption,choose_win.bind(i) if claim.kind=="win" else send.bind("claim",i))
 	if not g.claims.is_empty(): button(actions,"过",send.bind("claim",-1))
 	if own and g.phase == Round.Phase.REFORGE:
@@ -217,11 +227,17 @@ func hand_click(idx: int, locked: bool) -> void:
 	elif g.phase==Round.Phase.REFORGE: toggle(idx,7)
 	elif g.phase==Round.Phase.EXCHANGE: send("swap",pool_slot,idx)
 	elif g.phase==Round.Phase.CONVERT: send("convert",face)
+	elif not g.get("pair", []).is_empty(): toggle(idx,2)
 	else: send("discard",face,int(locked))
+
+func win_options() -> Array:
+	if claim_index >= 0 and g.has("claim_options"):
+		return g.claim_options.get(str(claim_index), [])
+	return g.options
 
 func choose_win(index: int) -> void:
 	claim_index = index
-	if g.options.is_empty():
+	if win_options().is_empty():
 		confirm_win(-1)
 	else:
 		picking_win = true
@@ -235,9 +251,9 @@ func win_picker() -> void:
 	var picker := Picker.new()
 	picker.font = font
 	picker.heading = heading
-	picker.options = g.options
+	picker.options = win_options()
 	picker.wildcard = g.wildcard
-	picker.winning_tile = g.drawn if claim_index<0 else g.offered
+	picker.winning_tile = g.drawn if claim_index<0 else g.claims[claim_index].get("tile",g.offered)
 	picker.method = "自摸" if claim_index<0 else "点胡"
 	controls.add_child(picker)
 	place(button(controls,"返回牌桌",func(): picking_win=false; refresh()),845,698,170,52)

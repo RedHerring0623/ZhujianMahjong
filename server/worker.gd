@@ -22,6 +22,7 @@ func _serve() -> void:
 			break
 		var cmd: Dictionary = JSON.parse_string(message)
 		var state := MatchState.new()
+		var pending := {}
 		if cmd.has("names"):
 			state.start(cmd.names)
 		else:
@@ -29,9 +30,9 @@ func _serve() -> void:
 			if not state.move(cmd.seat, cmd.action):
 				peer.put_utf8_string(JSON.stringify({"error":"该操作不符合当前牌局规则"}))
 				continue
-			state.advance()
+			pending = state.advance()
 		var views := []
 		for seat in range(4):
-			views.append(state.view(seat))
+			views.append(state.view(seat, pending))
 		peer.put_utf8_string(JSON.stringify({"state":state.save(),"views":views,"stage":state.stage,"scores":state.game.scores}))
 	quit()

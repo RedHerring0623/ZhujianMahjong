@@ -27,7 +27,7 @@ func reset() -> void:
 	marker = Rect2()
 	queue_redraw()
 
-func deal(tiles: Array, dealer: int, locks: PackedByteArray) -> void:
+func deal(tiles: Array, dealer: int, locks: PackedByteArray, revealed := {}) -> void:
 	# Assign each physical copy a destination, preserving the order of equal faces.
 	var indices := range(tiles.size())
 	indices.sort_custom(func(a: int, b: int):
@@ -38,15 +38,15 @@ func deal(tiles: Array, dealer: int, locks: PackedByteArray) -> void:
 	for i in range(indices.size()):
 		slots[indices[i]] = i
 	queue.append({"kind": Kind.DEAL, "duration": SORT_START + SORT_TIME, "dealer": dealer,
-		"tiles": tiles, "slots": slots, "locks": locks})
+		"tiles": tiles, "slots": slots, "locks": locks, "revealed": revealed})
 
-func draw_tile(seat: int, values: Array, count: int, index: int, separate: bool, locks: PackedByteArray) -> void:
+func draw_tiles(seat: int, values: Array, count: int, indices: Array, right_count: int, locks: PackedByteArray) -> void:
 	queue.append({"kind": Kind.DRAW, "duration": 0.57 if seat == 0 else 0.32, "seat": seat,
-		"values": values, "count": count, "index": index, "separate": separate, "locks": locks})
+		"values": values, "count": count, "indices": indices, "right_count": right_count, "locks": locks})
 
-func discard(tile: int, source: Rect2, target: Rect2, from_player: bool, locked: bool) -> void:
+func discard(tile: int, source: Rect2, target: Rect2, from_player: bool, locked: bool, companion := {}) -> void:
 	queue.append({"kind": Kind.DISCARD, "duration": 0.49, "tile": tile, "source": source,
-		"target": target, "from_player": from_player, "locked": locked})
+		"target": target, "from_player": from_player, "locked": locked, "companion": companion})
 
 func show_meld(seat: int, index: int, caption: String, meld: Dictionary, slot: Rect2) -> void:
 	queue.append({"kind": Kind.MELD, "duration": 0.85, "caption": caption,
@@ -81,7 +81,10 @@ func _draw() -> void:
 	match kind():
 		Kind.DEAL: _draw_deal(event)
 		Kind.DRAW: _draw_pickup(event, t)
-		Kind.DISCARD: _draw_throw(event, t)
+		Kind.DISCARD:
+			_draw_throw(event, t)
+			if not event.companion.is_empty():
+				_draw_throw(event.companion, t)
 		Kind.MELD: _draw_group(event, t)
 		Kind.AUGMENT: _draw_augment(event, t)
 
@@ -136,6 +139,8 @@ func _draw_deal(event: Dictionary) -> void:
 				break
 			var count: int = event.tiles.size()
 			var slot := Layout.hand_slot(i, count) if seat == 0 else Layout.back_slot(seat, i, count)
+			if event.revealed.has(seat):
+				slot = Layout.revealed_slot(seat, i, count)
 			var slide := clampf((elapsed - start) / DEAL_FLIGHT, 0, 1)
 			var center := Layout.WALL.lerp(slot.get_center(), ease(slide, 0.42))
 			var size := Vector2(18, 25).lerp(slot.size, slide)
@@ -144,28 +149,43 @@ func _draw_deal(event: Dictionary) -> void:
 				center = center.lerp(Layout.hand_slot(event.slots[i], count).get_center(), order)
 				center.y -= sin(order * PI) * (12 + 4 * (i % 3))
 				_paint(center, size, event.tiles[i], smoothstep(0.12, 0.86, slide), event.locks[i] != 0)
+			elif event.revealed.has(seat):
+				_paint(center, size, event.revealed[seat][i], slide, false)
 			else:
 				Art.back(self, Rect2(center - size / 2, size))
 
 func _draw_pickup(event: Dictionary, t: float) -> void:
 	var count: int = event.count
-	if event.seat != 0:
-		var slot := Layout.back_slot(event.seat, count - 1, count)
-		var size := Vector2(24, 34).lerp(slot.size, t)
-		var center := Layout.WALL.lerp(slot.get_center(), smoothstep(0, 1, t))
-		Art.back(self, Rect2(center - size / 2, size))
-		return
-	var target := Layout.hand_slot(event.index, count, event.separate)
-	for i in range(count):
-		if i != event.index:
-			var old := Layout.hand_slot(i if i < event.index else i - 1, count - 1)
-			var slot := Layout.hand_slot(i, count, event.separate)
+	var indices: Array = event.indices
+	if event.seat == 0:
+		var old_index := 0
+		for i in range(count):
+			if indices.has(i):
+				continue
+			var old := Layout.hand_slot(old_index, count - indices.size())
+			var slot := Layout.hand_slot(i, count, event.right_count)
 			_paint(old.get_center().lerp(slot.get_center(), smoothstep(0.18, 0.84, t)),
 				slot.size, event.values[i], 1, event.locks[i] != 0)
+			old_index += 1
 	var slide := smoothstep(0, 1, t)
-	var center := Layout.WALL.lerp(target.get_center(), slide) - Vector2(0, 58 * sin(slide * PI))
-	var size := Vector2(35, 49).lerp(target.size, ease(t, 0.5))
-	_paint(center, size, event.values[event.index], smoothstep(0.14, 0.68, t), event.locks[event.index] != 0)
+	for i in range(indices.size()):
+		var index: int = indices[i]
+		var target: Rect2
+		if event.seat == 0:
+			target = Layout.hand_slot(index, count, event.right_count)
+		elif event.values.is_empty():
+			target = Layout.back_slot(event.seat, index, count)
+		else:
+			target = Layout.revealed_slot(event.seat, index, count)
+		var start := Layout.WALL + Vector2((i - (indices.size() - 1) * 0.5) * 36, 0)
+		var center := start.lerp(target.get_center(), slide)
+		if event.seat == 0:
+			center.y -= 58 * sin(slide * PI)
+		var size := Vector2(35, 49).lerp(target.size, ease(t, 0.5))
+		if event.values.is_empty():
+			Art.back(self, Rect2(center - size / 2, size))
+		else:
+			_paint(center, size, event.values[index], smoothstep(0.14, 0.68, t), event.seat == 0 and event.locks[index] != 0)
 
 func _draw_throw(event: Dictionary, t: float) -> void:
 	var rise := smoothstep(0, 0.40, t)

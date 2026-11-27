@@ -1,0 +1,110 @@
+extends SceneTree
+
+const MatchState = preload("match.gd")
+const Round = preload("res://game/round.gd")
+const Cards = preload("res://game/augments.gd")
+const Board = preload("res://ui/online_board.gd")
+const WAITING := [1,2,9,10,11,18,19,20,27,27,27,31,31]
+var failures := 0
+
+func check(ok: bool, label: String) -> void:
+	if not ok:
+		failures += 1
+		printerr("FAIL: ", label)
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	var g := state.game
+	g.hands = [[0],[1],[2],[3]]
+	g.powers[1].augment = Cards.Id.OPEN_HAND
+	g.powers[2].augment = Cards.Id.STARGAZE
+	g.wall = [9,34,2,8,2,4]
+	g.wildcard = 33
+	g._draw(2)
+	for viewer in range(4):
+		var v := state.view(viewer)
+		check(v.preview == ([4,2,8,2,34] if viewer == 2 else []), "only active stargazer receives wall preview")
+		for owner in range(4):
+			var visible := (viewer == 1 or owner == 1) and viewer != owner
+			check(v.revealed[owner] == (g.hands[owner] if visible else []), "open-hand visibility is bilateral")
+	check(not state.move(1,{"op":"stargaze","tiles":[0,1,2,3,4]}), "cannot reorder someone else's wall")
+	var saved := state.save()
+	state = MatchState.new()
+	state.restore(saved)
+	g = state.game
+	check(state.move(2,{"op":"stargaze","tiles":[4,1,2,3,0]}) and g.drawn == 9 and g.flowers[2] == [34], "reconnect and reorder including flower")
+
+	g.augment = Cards.Id.HEROIC
+	g.powers[1].augment = Cards.Id.NONE
+	g.hands = [WAITING.duplicate(), [0,0], WAITING.duplicate(), []]
+	g.wall = [22,3,0]
+	g._draw(0)
+	var mine := state.view(0)
+	check(mine.win and mine.pair == [0,3] and state.view(1).pair.is_empty(), "only holder sees independent draw candidates")
+	var board := Board.new()
+	var json_view: Dictionary = JSON.parse_string(JSON.stringify(mine))
+	board.room = {"rev":1,"code":"TEST","members":[{"name":"A"},{"name":"B"},{"name":"C"},{"name":"D"}],"game":json_view}
+	root.add_child(board)
+	var shown := board.controls.get_children().filter(func(n): return n is Board.HandTile)
+	check(shown.size() == 15 and shown[-2].tile == 0 and shown[-1].tile == 3, "online board puts both draws on the right")
+	var original := json_view.duplicate(true)
+	for pair in [[33,3], [0,33], [33,33], [3,3]]:
+		board.g.hand = WAITING + pair
+		board.g.hand.sort()
+		board.g.pair = pair
+		board.g.drawn = pair[1]
+		board.refresh()
+		shown = board.controls.get_children().filter(func(n): return n is Board.HandTile)
+		check([shown[-2].tile, shown[-1].tile] == pair, "wild and duplicate drawn faces keep their physical slots")
+	board.g = original
+	board.refresh()
+	board.choose_win(-1)
+	await process_frame
+	check(board.picking_win and not board.win_options().is_empty(), "online picker accepts wire-format score options")
+	board.queue_free()
+	var back := MatchState.new()
+	back.restore(state.save())
+	var chosen: int = mine.options.map(func(o): return o.winning_face).find(0)
+	check(chosen >= 0 and back.move(0,{"op":"win","value":chosen}) and back.game.winning_tile == 0, "restored double draw settles selected win")
+	check(not state.move(0,{"op":"discard","value":0}) and state.move(0,{"op":"discard_pair","tiles":[0,3]}), "server requires whole pair")
+	var a := state.view(1)
+	var b := state.view(2)
+	var pung: int = a.claims.find({"kind":"pung","tile":0})
+	var win: int = b.claims.find({"kind":"win","tile":3})
+	check(pung >= 0 and win >= 0 and b.claim_options.has(str(win)), "claim indices identify the right offered tile")
+	check(state.move(1,{"op":"claim","value":pung}), "first reply is recorded")
+	state.advance()
+	check(g.phase == Round.Phase.CLAIM and state.view(1).claims.is_empty(), "earlier pung waits for other responses")
+	back.restore(state.save())
+	check(back.move(2,{"op":"claim","value":win}), "reconnected second player can select second discard")
+	back.advance()
+	check(back.game.winner == 2 and back.game.winning_tile == 3 and back.game.rivers[0] == [0], "pending pair and replies survive checkpoint")
+
+	# Claim the second face using a particular wildcard division sent over the wire.
+	g.hands[2] = WAITING.duplicate()
+	g.hands[2][2] = g.wildcard
+	b = state.view(2)
+	win = b.claims.find({"kind":"win","tile":3})
+	var options: Array = b.claim_options[str(win)]
+	check(not options.is_empty(), "only the chosen discard supplies this list of divisions")
+	if not options.is_empty():
+		check(not state.move(2,{"op":"claim","value":win,"extra":options.size()}), "invalid division leaves the response pending")
+		var last := options.size() - 1
+		check(state.move(2,{"op":"claim","value":win,"extra":last}), "player may choose a particular wildcard division")
+		state.advance()
+		check(g.winner == 2 and g.winning_tile == 3 and g.winning_score == options[last], "server settles exact division for second tile")
+
+	var old: Array = Marshalls.base64_to_variant(saved)
+	for key in ["double_draws","supplement_for_pair","offered_pair"]:
+		old[0].erase(key)
+	for power in old[0].powers:
+		power.erase("bonus")
+	var migrated := MatchState.new()
+	migrated.restore(Marshalls.variant_to_base64(old))
+	check(migrated.view(0).bonus == 0 and migrated.game.double_draws.is_empty(), "old checkpoints initialize new fields")
+	print("Online augment visibility, actions, picker and checkpoints: %d failures." % failures)
+	quit(1 if failures else 0)

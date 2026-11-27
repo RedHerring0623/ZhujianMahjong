@@ -1,14 +1,14 @@
 extends RefCounted
 
 signal opening_dealt(player_tiles: Array)
-signal tile_drawn(seat: int, tile: int)
+signal tiles_drawn(seat: int, tiles: Array)
 signal meld_formed(seat: int, meld: Dictionary)
 signal augment_triggered(id: int, caption: String, old_tiles: Array, new_tiles: Array)
 
 const Tiles = preload("res://game/tiles.gd")
 const Scoring = preload("res://game/scoring.gd")
 const Augments = preload("res://game/augments.gd")
-enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT }
+enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGAZE }
 const PRIORITY := {"pass": 0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
 
 var rng := RandomNumberGenerator.new()
@@ -27,6 +27,9 @@ var turn := 0
 var phase := Phase.FINISHED
 var drawn := -1
 var offered := -1
+var double_draws: Array = []
+var supplement_for_pair := false
+var offered_pair: Array = []
 var rob_kong := false
 var winner := -1
 var winning_tile := -1
@@ -50,7 +53,7 @@ func _init() -> void:
 
 func _power(card: int) -> Dictionary:
 	return {"augment":card, "active_draws":0, "dance_finished":false, "dance_can_self_draw":false,
-		"exchange_pool":[], "bench":[-1,-1], "locked_tiles":[], "converted_after_pung":false}
+		"exchange_pool":[], "bench":[-1,-1], "locked_tiles":[], "converted_after_pung":false, "bonus":0}
 
 var augment: int:
 	get: return powers[0].augment
@@ -90,6 +93,9 @@ func _deal(carried: Array) -> void:
 
 func _deal_four(carried: Array) -> void:
 	opening_queue.clear()
+	double_draws.clear()
+	offered_pair.clear()
+	supplement_for_pair = false
 	meld_discard = false
 	carry_pool.clear()
 	for seat in range(4):
@@ -194,6 +200,10 @@ func _draw(seat: int, supplement := false) -> void:
 			result = "四家舞毕 · 流局"
 			return
 	turn = seat
+	offered_pair.clear()
+	if not supplement:
+		double_draws.clear()
+	supplement_for_pair = supplement and not double_draws.is_empty()
 	offered = -1
 	rob_kong = false
 	opening_draw = false
@@ -214,22 +224,91 @@ func _draw(seat: int, supplement := false) -> void:
 				phase = Phase.EXCHANGE
 				augment_triggered.emit(powers[seat].augment, "最后一舞 · 展开 %d 张" % powers[seat].exchange_pool.size(), [], powers[seat].exchange_pool.duplicate())
 				return
+		if powers[seat].augment == Augments.Id.STARGAZE and wall.size() > 1:
+			drawn = -1
+			phase = Phase.STARGAZE
+			return
+	_perform_draw(seat, supplement)
+
+func wall_preview() -> Array:
+	if phase != Phase.STARGAZE:
+		return []
+	var top := wall.slice(maxi(0, wall.size() - 5))
+	top.reverse()
+	return top
+
+# Positions, rather than faces, distinguish equal tiles and keep the rest of the wall private.
+func confirm_stargaze(order: Array) -> bool:
+	var top := wall_preview()
+	if top.is_empty() or order.size() != top.size() or not _contains_tiles(range(top.size()), order):
+		return false
+	for i in range(order.size()):
+		wall[wall.size() - 1 - i] = top[order[i]]
+	_perform_draw(turn, false)
+	return true
+
+func _perform_draw(seat: int, supplement: bool) -> void:
 	drawn = _take_tile(seat, supplement)
 	if drawn < 0:
 		phase = Phase.FINISHED
 		result = "牌墙摸尽 · 流局"
 		return
-	hands[seat].append(drawn)
+	var pickup := [drawn]
+	if not supplement and powers[seat].augment == Augments.Id.HEROIC:
+		var second := _take_tile(seat, false)
+		if second >= 0:
+			pickup.append(second)
+			double_draws = pickup.duplicate()
+			drawn = second
+	hands[seat].append_array(pickup)
 	hands[seat].sort()
 	phase = Phase.DISCARD
-	tile_drawn.emit(seat, drawn)
+	tiles_drawn.emit(seat, pickup)
 
 func can_self_win() -> bool:
 	return phase == Phase.DISCARD and drawn >= 0 and not (powers[turn].dance_finished and not powers[turn].dance_can_self_draw) and not _score(turn).is_empty()
 
 func _score(seat: int, extra := -1, list_options := false) -> Dictionary:
-	var hand: Array = hands[seat] if extra < 0 else hands[seat] + [extra]
-	var win := drawn if extra < 0 else extra
+	if extra >= 0 and powers[seat].augment == Augments.Id.SOLO:
+		return {}
+	if extra >= 0 or double_draws.is_empty():
+		var hand: Array = hands[seat] if extra < 0 else hands[seat] + [extra]
+		return _score_hand(seat, hand, drawn if extra < 0 else extra, extra, list_options)
+	var remaining: Array = hands[seat].duplicate()
+	if supplement_for_pair:
+		remaining.erase(drawn)
+	var spares: Array = []
+	for face in double_draws:
+		if remaining.has(face) and not spares.has(face):
+			spares.append(face)
+	# If a kong used both original draws, any one surplus tile can be set aside.
+	if spares.is_empty() and supplement_for_pair:
+		for face in remaining:
+			if not spares.has(face):
+				spares.append(face)
+	var best := {}
+	var options := []
+	for spare in spares:
+		var win: int = drawn if supplement_for_pair else double_draws[1 - double_draws.find(spare)]
+		var hand: Array = hands[seat].duplicate()
+		hand.erase(spare)
+		var score := _score_hand(seat, hand, win, -1, list_options)
+		if score.is_empty():
+			continue
+		score.winning_face = win
+		score.spare = spare
+		if best.is_empty() or score.fan > best.fan:
+			best = score
+		for division in score.get("options", []):
+			division.winning_face = win
+			division.spare = spare
+			options.append(division)
+	if list_options and not best.is_empty():
+		options.sort_custom(func(a,b): return a.fan > b.fan)
+		best.options = options
+	return best
+
+func _score_hand(seat: int, hand: Array, win: int, extra: int, list_options: bool) -> Dictionary:
 	var flags := Scoring.SELF_DRAW if extra < 0 else 0
 	if wall.is_empty():
 		flags |= Scoring.LAST_WALL
@@ -250,23 +329,23 @@ func _score(seat: int, extra := -1, list_options := false) -> Dictionary:
 			flags |= Scoring.LAST_COPY
 	var score := Scoring.evaluate(hand, melds[seat], wildcard, win, flags, posmod(seat-dealer,4), round_wind(), flowers[seat].size(), list_options)
 	if not score.is_empty():
-		Augments.apply_win_bonus(powers[seat].augment, score, wall.size(), hand, melds[seat])
+		Augments.apply_win_bonus(powers[seat].augment, score, wall.size(), hand, melds[seat], powers[seat].get("bonus", 0))
 	return score
 
-func wildcard_win_options(seat: int) -> Array:
+func wildcard_win_options(seat: int, claim_face := -1) -> Array:
 	var extra := -1
 	if phase == Phase.CLAIM and seat != turn:
-		extra = offered
+		extra = offered if claim_face < 0 else claim_face
 	elif phase != Phase.DISCARD or seat != turn or drawn < 0:
 		return []
-	if wildcard < 0 or (not hands[seat].has(wildcard) and extra != wildcard):
+	if (extra >= 0 or double_draws.is_empty()) and (wildcard < 0 or (not hands[seat].has(wildcard) and extra != wildcard)):
 		return []
 	return _score(seat, extra, true).get("options", [])
 
 func _settlement_score(seat: int, extra: int, option: int) -> Dictionary:
 	if option == -1:
 		return _score(seat, extra)
-	var options := wildcard_win_options(seat)
+	var options := wildcard_win_options(seat, extra)
 	return options[option] if option >= 0 and option < options.size() else {}
 
 func round_wind() -> int:
@@ -278,11 +357,14 @@ func self_win(option := -1) -> bool:
 	var score := _settlement_score(turn, -1, option)
 	if score.is_empty():
 		return false
+	if score.has("spare"):
+		hands[turn].erase(score.spare)
+		drawn = score.winning_face
 	_finish_win(turn, -1, score)
 	return true
 
 func discard(tile: int, bench_slot := -1, locked_copy := false) -> bool:
-	if phase != Phase.DISCARD or not hands[turn].has(tile):
+	if phase != Phase.DISCARD or not double_draws.is_empty() or not hands[turn].has(tile):
 		return false
 	if powers[turn].locked_tiles.has(tile):
 		if hands[turn].count(tile) == powers[turn].locked_tiles.count(tile):
@@ -296,39 +378,64 @@ func discard(tile: int, bench_slot := -1, locked_copy := false) -> bool:
 			return false
 		powers[turn].bench[bench_slot] = -1
 	_remove_tile(turn, tile, locked_copy)
+	if powers[turn].augment == Augments.Id.SOLO:
+		powers[turn].bonus += 10
+	_offer_discards([tile])
+	return true
+
+func discard_pair(tiles: Array) -> bool:
+	if phase != Phase.DISCARD or double_draws.is_empty() or tiles.size() != 2 or not _contains_tiles(hands[turn], tiles):
+		return false
+	for tile in tiles:
+		_remove_tile(turn, tile)
+	double_draws.clear()
+	offered_pair = tiles.duplicate()
+	_offer_discards(tiles)
+	return true
+
+func _offer_discards(tiles: Array) -> void:
 	meld_discard = false
 	powers[turn].dance_can_self_draw = false
-	rivers[turn].append(tile)
+	rivers[turn].append_array(tiles)
 	last_river_seat = turn
 	opening_draw = false
 	kong_draw = false
-	last_play = seat_name(turn) + "打出" + Tiles.title(tile)
-	offered = tile
+	last_play = seat_name(turn) + "打出" + "、".join(tiles.map(Tiles.title))
+	offered = tiles[0]
 	drawn = -1
 	rob_kong = false
 	phase = Phase.CLAIM
-	return true
+
+func can_see_hand(viewer: int, owner: int) -> bool:
+	return viewer == owner or powers[viewer].augment == Augments.Id.OPEN_HAND or powers[owner].augment == Augments.Id.OPEN_HAND
 
 func claims(seat: int) -> Array:
 	var options := []
-	if phase != Phase.CLAIM or seat == turn:
+	if phase != Phase.CLAIM or seat == turn or powers[seat].augment == Augments.Id.SOLO:
 		return options
-	var hand: Array = hands[seat]
-	if not _score(seat, offered).is_empty():
-		options.append({"kind": "win"})
-	options.append_array(_meld_claims(seat, hand))
+	var faces := [offered]
+	if not offered_pair.is_empty() and offered_pair[1] != offered:
+		faces.append(offered_pair[1])
+	for face: int in faces:
+		var choices := _meld_claims(seat, hands[seat], face)
+		if not _score(seat, face).is_empty():
+			choices.push_front({"kind":"win"})
+		for choice in choices:
+			if not offered_pair.is_empty():
+				choice.tile = face
+			options.append(choice)
 	return options
 
-func _meld_claims(seat: int, hand: Array) -> Array:
+func _meld_claims(seat: int, hand: Array, face: int) -> Array:
 	var options := []
 	if rob_kong or wall.is_empty():
 		return options
-	if hand.count(offered) >= 3:
+	if hand.count(face) >= 3:
 		options.append({"kind": "kong"})
-	if hand.count(offered) >= 2:
+	if hand.count(face) >= 2:
 		options.append({"kind": "pung"})
 	if seat == (turn + 1) % 4:
-		for first in Tiles.chow_starts(hand, offered):
+		for first in Tiles.chow_starts(hand, face):
 			options.append({"kind": "chow", "first": first})
 	return options
 
@@ -340,7 +447,7 @@ func own_kongs() -> Array:
 		if hands[turn].count(tile) >= 4:
 			options.append({"kind": "concealed", "tile": tile})
 	for meld in melds[turn]:
-		if meld.kind == "pung" and hands[turn].has(meld.tiles[0]):
+		if powers[turn].augment != Augments.Id.SOLO and meld.kind == "pung" and hands[turn].has(meld.tiles[0]):
 			options.append({"kind": "added", "tile": meld.tiles[0]})
 	return options
 
@@ -376,25 +483,35 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 		var kind: String = choice.get("kind", "pass")
 		if PRIORITY.get(kind, 0) <= PRIORITY[best.kind]:
 			continue
-		if kind == "win":
-			if choice != {"kind":"win"}:
+		if powers[seat].augment == Augments.Id.SOLO:
+			continue
+		var face: int = choice.get("tile", offered)
+		var target := choice.duplicate()
+		if not offered_pair.is_empty():
+			if not target.has("tile") or not offered_pair.has(face):
 				continue
-			score = _settlement_score(seat, offered, win_indices.get(seat, -1))
+			target.erase("tile")
+		if kind == "win":
+			if target != {"kind":"win"}:
+				continue
+			score = _settlement_score(seat, face, win_indices.get(seat, -1))
 			if score.is_empty():
-				if win_indices.get(seat, -1) != -1 and not _score(seat, offered).is_empty():
+				if win_indices.get(seat, -1) != -1 and not _score(seat, face).is_empty():
 					return # Keep a valid win pending if the selected division is stale.
 				continue
 			best = choice
 			claimant = seat
 			break
-		if _meld_claims(seat, hands[seat]).has(choice):
+		if _meld_claims(seat, hands[seat], face).has(target):
 			best = choice
 			claimant = seat
+	offered = best.get("tile", offered)
+	offered_pair.clear()
 	if best.kind == "win":
 		if rob_kong:
 			_remove_tile(turn, offered)
 		else:
-			rivers[turn].pop_back()
+			rivers[turn].remove_at(rivers[turn].rfind(offered))
 		hands[claimant].append(offered)
 		hands[claimant].sort()
 		_finish_win(claimant, turn, score)
@@ -411,7 +528,7 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 	elif claimant == -1:
 		_draw((turn + 1) % 4)
 	else:
-		rivers[turn].pop_back()
+		rivers[turn].remove_at(rivers[turn].rfind(offered))
 		last_river_seat = -1
 		var tiles := [offered, offered, offered]
 		if best.kind == "chow":
@@ -422,6 +539,15 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 		from_hand.erase(offered)
 		for tile in from_hand:
 			_remove_tile(claimant, tile)
+		if best.kind == "chow" and powers[claimant].augment == Augments.Id.GLUTTON:
+			powers[claimant].bonus += offered % 9 + 1
+		if powers[turn].augment == Augments.Id.TRICK_BAG and not hands[turn].is_empty():
+			var index := rng.randi_range(0, hands[turn].size() - 1)
+			var before: int = hands[turn][index]
+			hands[turn][index] = wildcard
+			hands[turn].sort()
+			if turn == 0:
+				augment_triggered.emit(Augments.Id.TRICK_BAG, "老千百宝袋 · 化为癞子", [before], [wildcard])
 		melds[claimant].append({"kind": best.kind, "tiles": tiles})
 		_on_meld(claimant, melds[claimant].back())
 		turn = claimant
@@ -587,10 +713,17 @@ func _remove_tile(seat: int, face: int, use_lock := true) -> void:
 
 func bot_claim(seat: int) -> Dictionary:
 	var options := claims(seat)
-	return {} if options.is_empty() else options[0]
+	var best := {}
+	for option in options:
+		if PRIORITY[option.kind] > PRIORITY.get(best.get("kind", "pass"), 0):
+			best = option
+	return best
 
-func bot_discard() -> int:
+func bot_discard(exclude_one := -1) -> int:
 	var hand: Array = hands[turn]
+	if exclude_one >= 0:
+		hand = hand.duplicate()
+		hand.erase(exclude_one)
 	var count := Tiles.counts(hand)
 	var playable := hand
 	if not meld_discard and not powers[turn].locked_tiles.is_empty():

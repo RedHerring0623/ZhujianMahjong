@@ -42,7 +42,11 @@ func _ready() -> void:
 		list.add_theme_stylebox_override(state, _skin(Color("#396452")))
 	add_child(list)
 	for score in options:
-		var title := "%d 番　%s　·　作%s" % [score.fan, score.details.keys()[0], _names(score.substitutions)]
+		var title := "%d 番　%s" % [score.fan, score.details.keys()[0]]
+		if score.has("winning_face"):
+			title = Tiles.title(score.winning_face) + "　" + title
+		if not score.substitutions.is_empty():
+			title += "　作" + _names(score.substitutions)
 		if score.groups.size() == 5 and score.groups[-1].size() == 2:
 			title += "　将" + Tiles.title(score.groups[-1][0])
 		titles.append(title)
@@ -113,7 +117,8 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.06, 0.05, 0.85))
 	Art.box(self, Rect2(124,116,1192,668), Color("#14342c"), 18, Art.GOLD)
 	Art.label(self, heading, Vector2(160,184), "选择胡牌牌型", 38, PAPER)
-	Art.label(self, font, Vector2(160,221), "%s%s　·　共 %d 种和法" % [method, Tiles.title(winning_tile), options.size()], 18, Art.DIM)
+	var winning_face: int = options[selected].get("winning_face", winning_tile) if selected >= 0 else winning_tile
+	Art.label(self, font, Vector2(160,221), "%s%s　·　共 %d 种和法" % [method, Tiles.title(winning_face), options.size()], 18, Art.DIM)
 	draw_line(Vector2(546,240), Vector2(546,665), Art.LINE, 1)
 	if selected < 0:
 		Art.label(self, font, Vector2(570,283), "没有匹配的和法", 22, Art.DIM)
@@ -133,7 +138,10 @@ func _draw() -> void:
 			x += w + 1
 		x += 9
 	var assignment := "癞子%s作　%s" % [Tiles.title(wildcard), _names(score.substitutions)]
-	Art.label(self, font, Vector2(570,421), assignment, 20, PAPER)
-	if winning_tile == wildcard:
+	if score.has("spare"):
+		Art.label(self, font, Vector2(940,453), "另置" + Tiles.title(score.spare), 17, Art.DIM)
+	if not score.substitutions.is_empty():
+		Art.label(self, font, Vector2(570,421), assignment, 20, PAPER)
+	if winning_face == wildcard:
 		Art.label(self, font, Vector2(570,453), "和牌张作" + Tiles.title(score.win_as), 17, Art.DIM)
 	Art.label(self, font, Vector2(570,488), "番种明细", 18, Art.GOLD)

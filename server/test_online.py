@@ -132,7 +132,11 @@ def legal_move(g):
         def utility(f):
             return 99*(f==g["wildcard"])+3*hand.count(f)+sum(
                 1 for other in hand if f<27 and f//9==other//9 and 0<abs(f-other)<=2)
+        if g["pair"]:
+            return {"op":"discard_pair","tiles":sorted(playable,key=utility)[:2]}
         return {"op":"discard","value":min(playable,key=utility)}
+    if g["preview"]:
+        return {"op":"stargaze","tiles":list(reversed(range(len(g["preview"]))))}
     if g["phase"]==3:
         return {"op":"reforge","tiles":g["hand"][:2]}
     if g["phase"]==4:

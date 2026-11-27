@@ -12,15 +12,55 @@ static func augment_tray(slots: int) -> Rect2:
 static func augment_slot(index: int, slots: int) -> Rect2:
 	return Rect2(700 + (index - (slots - 1) * 0.5) * 48, 353.5, 40, 55)
 
-static func hand_slot(index: int, count: int, separate := false) -> Rect2:
-	var gap := 17 if separate else 0
+# Keep the actual drawn copies together, even if they match existing tiles or the joker.
+static func right_draws(hand: Array, drawn: int, pair: Array, supplement: bool, separate_single: bool) -> Array:
+	if drawn < 0:
+		return []
+	if pair.is_empty():
+		return [drawn] if separate_single else []
+	if not supplement:
+		return pair
+	var remaining := hand.duplicate()
+	remaining.erase(drawn)
+	var group := []
+	for face in pair:
+		if remaining.has(face):
+			group.append(face)
+			remaining.erase(face)
+	group.append(drawn)
+	return group
+
+static func hand_order(hand: Array, wildcard: int, right: Array) -> Array:
+	var order := range(hand.size())
+	var drawn_indices := []
+	for face in right:
+		for i in range(order.size() - 1, -1, -1):
+			if hand[order[i]] == face:
+				drawn_indices.append(order.pop_at(i))
+				break
+	order.sort_custom(func(a,b):
+		var left: int = -1 if hand[a] == wildcard else hand[a]
+		var right_face: int = -1 if hand[b] == wildcard else hand[b]
+		return a < b if left == right_face else left < right_face)
+	order.append_array(drawn_indices)
+	return order
+
+static func hand_slot(index: int, count: int, right_count := 0) -> Rect2:
+	var gap := 17 if right_count > 0 else 0
 	var start := (1440.0 - (count * 74 - 6 + gap)) / 2
-	var x := start + index * 74 + (gap if index == count - 1 else 0)
+	var x := start + index * 74 + (gap if index >= count - right_count else 0)
 	return Rect2(Vector2(x, 758), HAND_FACE)
 
 static func back_slot(seat: int, index: int, count: int) -> Rect2:
 	var pos: Vector2 = SEAT_POS[seat] + Vector2(-count * 6.5 + index * 13, 20)
 	return Rect2(pos, Vector2(12, 20))
+
+static func revealed_slot(seat: int, index: int, count: int) -> Rect2:
+	var width := 21.0
+	var start: Vector2 = SEAT_POS[seat] - Vector2(count * width / 2, 55)
+	if seat == 2:
+		start = Vector2(819 - count * width, 153)
+	return Rect2(start + Vector2(index * width, 0), Vector2(width - 1, 29))
 
 static func river_slot(seat: int, index: int, count: int) -> Rect2:
 	var columns := 12 if seat in [0,2] else 8
