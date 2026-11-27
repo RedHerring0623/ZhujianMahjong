@@ -23,7 +23,7 @@ def build():
         with tarfile.open(archive,"w:gz",compresslevel=5) as bundle:
             def add(path, name):
                 bundle.add(path,arcname="mahjong-server/"+name)
-            for name in ("start.sh","app.py","service.py","engine.py","worker.gd","match.gd"):
+            for name in ("start.sh","background.py","app.py","service.py","engine.py","worker.gd","match.gd"):
                 add(ROOT/"server"/name,name)
             add(godot,"runtime/godot")
             for name in ("project.godot","game","addons",".godot/extension_list.cfg"):

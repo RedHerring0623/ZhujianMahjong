@@ -132,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(503,{"error":"服务暂时不可用，请重试"})
 
 
-def main():
+def main(on_ready=None):
     password = s.initialize()
     server = ThreadingHTTPServer((os.getenv("HOST","0.0.0.0"), int(os.getenv("PORT","8080"))),Handler)
     cert, key = os.getenv("MAHJONG_TLS_CERT"), os.getenv("MAHJONG_TLS_KEY")
@@ -146,6 +146,8 @@ def main():
     server.csrf = secrets.token_urlsafe(32)
     print(f"麻将服务已启动，端口 {server.server_port}。管理页 /admin，用户名 admin。",flush=True)
     try:
+        if on_ready:
+            on_ready()
         server.serve_forever()
     finally:
         server.server_close()

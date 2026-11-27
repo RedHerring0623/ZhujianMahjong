@@ -10,7 +10,7 @@ Godot 4 四人麻将。开始菜单提供「人机对战」「测试海克斯」
 
 ## Linux 联机服务
 
-Linux x86_64 发布包位于 `dist/linux-x86_64/mahjong-server.tar.gz`。在装有 Python 3.9 或更高版本及 SQLite 模块的服务器上解压并运行。发布包自带 Godot 和算番库，已在 Ubuntu 24.04 x86_64 验证。
+Linux x86_64 发布包位于 `dist/linux-x86_64/mahjong-server.tar.gz`。发布包自带 Godot 和算番库。解压后运行启动脚本，它会检查运行依赖，在 Ubuntu/Debian 上通过 apt 自动补装缺少的软件包。
 
 ```bash
 tar -xzf mahjong-server.tar.gz
@@ -18,7 +18,19 @@ cd mahjong-server
 bash start.sh
 ```
 
-从项目源码启动时，在项目根目录运行 `bash server/start.sh`。首次启动需要网络、Python 3.9+、CMake 3.20+、Make、C++17 编译器和 curl。脚本获取固定版本的 Godot 和 C++ 绑定，编译 Linux 算番库并启动服务。Debian/Ubuntu 可用 `sudo apt install python3 cmake build-essential curl ca-certificates` 安装构建工具。要重新生成 Linux 发布包，在 x86_64 Linux 上运行 `python3 packaging/build_linux.py`。
+从项目源码启动时，在 `server/` 目录执行 `./start.sh`。首次构建需要联网。脚本检查 Python 3.9+、SQLite、CMake 3.20+、Make、C++ 编译器及下载工具，用 apt 补齐依赖后继续构建和开服。root 可直接运行，普通用户仅在安装系统软件包时需要 sudo。要重新生成 Linux 发布包，在 x86_64 Linux 上运行 `python3 packaging/build_linux.py`。
+
+在默认端口 8080 以外开服，可执行 `./start.sh -p 7999`。管理页地址随之变为 `http://服务器地址:7999/admin`。端口参数优先于环境变量 `PORT`。服务运行期间要换端口，先执行 `./start.sh stop`，再指定新端口启动。
+
+看到“后端已就绪”即可关闭 SSH 会话。重复启动会显示现有进程的状态。查看状态、跟踪日志或停服可分别执行以下命令。
+
+```bash
+./start.sh status
+tail -f data/server.log
+./start.sh stop
+```
+
+使用自定义 `MAHJONG_DATA` 时，启动、查看状态及停止服务均使用同一数据目录，日志文件也位于其中。需要交给其他进程管理器或前台调试时，使用 `./start.sh --foreground`。
 
 ### 开服与注册
 
@@ -29,7 +41,7 @@ bash start.sh
 5. 每小局四人各自从三张不同的随机海克斯中选一张，全部选完后发牌。效果持续本小局，「路径依赖」可以将选定的牌带入下一局。三局依次轮庄，前两局结算后由四人确认继续。
 6. 小局得失沿用人机的底分、番数与流局规则。第三局结束时，服务端将三局净得分一次性计入四个账号，积分可以为负。断线后以原账号登录可继续同一牌桌。
 
-数据默认在启动脚本旁边的 `data/`，源码运行时即 `server/data/`。SQLite 保存账号、邀请码、好友、房间和牌局进度。服务重启后继续使用同一数据目录即可恢复。切换部署目录时，可通过 `MAHJONG_DATA` 指向原数据目录。服务在前台运行，按 Ctrl+C 停止。
+数据默认在启动脚本旁边的 `data/`，源码运行时即 `server/data/`。SQLite 保存账号、邀请码、好友、房间和牌局进度。服务器重启后再次执行启动脚本，使用同一数据目录即可恢复。切换部署目录时，可通过 `MAHJONG_DATA` 指向原数据目录。
 
 用 `HOST`、`PORT` 调整监听地址和端口。公网部署使用 HTTPS，可接入已有的 HTTPS 反向代理，或将 `MAHJONG_TLS_CERT` 与 `MAHJONG_TLS_KEY` 指向证书链和私钥。打包时输入带 `https://` 的服务器地址，再输入对玩家开放的端口。
 
