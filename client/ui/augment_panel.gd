@@ -29,10 +29,10 @@ const ICONS := {
 	Augments.Id.FORGE: preload("res://assets/augments/hammer.svg"),
 	Augments.Id.CHEF: preload("res://assets/augments/spatula.svg"),
 	Augments.Id.COPY: preload("res://assets/augments/duplicator.svg"),
-	Augments.Id.SWAP_CHARACTERS: preload("res://assets/augments/suit.png"),
-	Augments.Id.SWAP_DOTS: preload("res://assets/augments/suit.png"),
-	Augments.Id.SWAP_BAMBOO: preload("res://assets/augments/suit.png"),
-	Augments.Id.GUIDED_DRAW: preload("res://assets/augments/suit.png"),
+	Augments.Id.SWAP_CHARACTERS: preload("res://assets/augments/swap_suit.png"),
+	Augments.Id.SWAP_DOTS: preload("res://assets/augments/swap_suit.png"),
+	Augments.Id.SWAP_BAMBOO: preload("res://assets/augments/swap_suit.png"),
+	Augments.Id.GUIDED_DRAW: preload("res://assets/augments/lucky_gloves.png"),
 	Augments.Id.ORACLE: preload("res://assets/augments/stargaze.png"),
 }
 const PAGE_SIZE := 4
