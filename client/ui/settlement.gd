@@ -15,6 +15,7 @@ const FAN_FLY := 0.76
 const FAN_LAND := 1.02
 const POP_CENTER := Vector2(1183,506)
 
+var seat_titles := SEATS.duplicate()
 var game: Round
 var font: Font
 var heading: Font
@@ -230,7 +231,7 @@ func _draw_payment(layer: Node2D) -> void:
 		var value := "+%d" % change if change > 0 else str(change)
 		if seat > 0:
 			layer.draw_line(Vector2(x - 15,63), Vector2(x - 15,130), Art.LINE, 1)
-		Art.label(layer, font, Vector2(x,88), "%s · %s风" % [SEATS[seat], Tiles.WINDS[posmod(seat-game.dealer,4)]], 20, PAPER)
+		Art.label(layer, font, Vector2(x,88), "%s · %s风" % [seat_titles[seat], Tiles.WINDS[posmod(seat-game.dealer,4)]], 20, PAPER)
 		Art.label(layer, font, Vector2(x,121), "累计 %d 分" % game.scores[seat], 16, Art.DIM)
 		Art.label(layer, heading, Vector2(x+103,104), value, 34, Art.GOLD if change > 0 else PAPER, 163, HORIZONTAL_ALIGNMENT_RIGHT)
 
@@ -239,10 +240,10 @@ func _draw() -> void:
 	Art.label(self, font, Vector2(82,56), "%s风圈　/　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number], 20, Art.GOLD)
 	var title := "牌墙摸尽 · 流局"
 	if game.winner >= 0:
-		title = SEATS[game.winner] + "胡牌了"
+		title = seat_titles[game.winner] + "胡牌了"
 		var method := "自摸"
 		if game.winner != game.turn:
-			method = ("抢杠胡 · " + SEATS[game.turn] + "补杠") if game.rob_kong else ("点胡 · " + SEATS[game.turn] + "打出")
+			method = ("抢杠胡 · " + seat_titles[game.turn] + "补杠") if game.rob_kong else ("点胡 · " + seat_titles[game.turn] + "打出")
 		Art.label(self, font, Vector2(700,112), method, 20, Art.GOLD, 658, HORIZONTAL_ALIGNMENT_RIGHT)
 		Art.box(self, Rect2(80,151,1280,223), PANEL, 16, Art.LINE)
 		draw_line(Vector2(1155,180), Vector2(1155,320), Art.LINE, 1)

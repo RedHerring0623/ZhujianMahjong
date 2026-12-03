@@ -116,6 +116,53 @@ class OnlineMatch(unittest.TestCase):
         self.assertEqual(sum(views[0]["scores"]),0)
         print(f"Four accounts, three hands, {step} actions, scores {views[0]['scores']}")
 
+    def test_host_ends_match(self):
+        for i in range(3):
+            with service.database(True) as db:
+                invite = service.issue_invite(db)
+            self.tokens[i] = self.api(i,"register",name=f"房主测试{i}",password="test-password",invite=invite)["token"]
+        key = self.api(0,"create")["room"]["code"]
+        self.api(1,"join",code=key)
+        self.api(0,"leave",code=key)
+        room = self.api(2,"join",code=key)["room"]
+        self.assertEqual(room["host_seat"],1)
+        for _ in range(2):
+            room = self.api(1,"add_bot",code=key,rev=room["rev"])["room"]
+        room = self.api(1,"start",code=key,rev=room["rev"])["room"]
+        self.assertTrue(room["can_end_match"])
+        self.assertFalse(self.api(2,"state")["room"]["can_end_match"])
+        with self.rejected():
+            self.api(2,"end_match",code=key,rev=room["rev"])
+        other_seat = self.api(2,"state")["room"]["seat"]
+        for _ in range(500):
+            if room["game"]["stage"] == "between":
+                break
+            for account in [1,2]:
+                g = self.api(account,"state")["room"]["game"]
+                if g["stage"] == "draft":
+                    action = {"op":"pick","value":g["offers"][0]} if g["offers"] else None
+                else:
+                    action = legal_move(g)
+                if action:
+                    room = self.api(account,"move",code=key,rev=room["rev"],action=action)["room"]
+                    break
+            else:
+                self.fail("neither player has an action")
+        self.assertEqual(room["game"]["stage"],"between")
+        delta = room["game"]["history"][0]["delta"]
+        rev = room["rev"]
+        ended = self.api(1,"end_match",code=key,rev=rev)
+        self.assertEqual(ended["user"]["points"],delta[1])
+        self.assertEqual(ended["room"]["status"],"waiting")
+        self.assertNotIn("game",ended["room"])
+        self.assertEqual(self.api(2,"state")["user"]["points"],delta[other_seat])
+        with self.rejected():
+            self.api(1,"end_match",code=key,rev=rev)
+        again = self.api(1,"start",code=key,rev=ended["room"]["rev"])["room"]
+        self.assertEqual(again["game"]["stage"],"draft")
+        ended = self.api(1,"end_match",code=key,rev=again["rev"])
+        self.assertEqual(ended["user"]["points"],delta[1])
+
     def test_bot_room(self):
         for i in range(2):
             with service.database(True) as db:

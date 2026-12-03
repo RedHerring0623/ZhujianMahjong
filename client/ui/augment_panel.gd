@@ -36,6 +36,9 @@ const ICONS := {
 	Augments.Id.ORACLE: preload("res://assets/augments/stargaze.png"),
 }
 const PAGE_SIZE := 4
+var online := false
+var offers := []
+var ready_count := 0
 var page := 0
 var font: Font
 
@@ -45,7 +48,7 @@ func _ready() -> void:
 	_build_choices()
 
 func _draw() -> void:
-	draw_rect(Rect2(0, 0, 1440, 900), Color("#081c19ec"))
+	draw_rect(Rect2(0, 0, 1440, 900), Color("#081c19"))
 	Art.box(self, Rect2(118,112,1204,672), Color("#153a33"), 18, Art.LINE)
 
 func _label(value: String, pos: Vector2, extent: Vector2, font_size: int, ink: Color) -> void:
@@ -81,31 +84,51 @@ func _button(caption: String, rect: Rect2, action: Callable, ink := Art.GOLD) ->
 	return b
 
 func _build_choices() -> void:
-	_label("海克斯测试", Vector2(175,142), Vector2(700,52), 36, Art.IVORY)
-	_label("任选一项开始新的测试牌局，本盘由你持有。", Vector2(177,202), Vector2(940,40), 20, Art.DIM)
-	var ids := Augments.CARDS.keys()
+	var title := "选择本局海克斯" if online else "海克斯测试"
+	_label(title, Vector2(175,142), Vector2(900,52), 36, Art.IVORY)
+	var subtitle := "已选择  %d / 4" % ready_count if online else "任选一项开始新的测试牌局，本盘由你持有。"
+	_label(subtitle, Vector2(177,202), Vector2(940,40), 20, Art.DIM)
+	var ids := offers if online else Augments.CARDS.keys()
 	var page_count := ceili(float(ids.size()) / PAGE_SIZE)
-	for slot in range(PAGE_SIZE):
-		var index := page * PAGE_SIZE + slot
-		if index >= ids.size():
-			break
-		var id: int = ids[index]
+	for slot in range(mini(PAGE_SIZE, ids.size() - page * PAGE_SIZE)):
+		var id := int(ids[page * PAGE_SIZE + slot])
 		var card: Dictionary = Augments.CARDS[id]
-		var pos := Vector2(175 + (slot % 2) * 559, 281 + (slot / 2) * 178)
-		var b := _button(card.title, Rect2(pos,Vector2(531,155)), _choose.bind(id), card.color)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		for state in ["normal","hover","pressed","focus"]:
-			var skin := b.get_theme_stylebox(state)
-			skin.content_margin_left = 90
-			skin.content_margin_bottom = 70
+		var pos := Vector2(175 + (slot % 2) * 559, 260 + (slot / 2) * 207)
+		var b := _button("", Rect2(pos,Vector2(531,192)), _choose.bind(id), card.color)
+		b.tooltip_text = card.title
+		var content := VBoxContainer.new()
+		content.mouse_filter = MOUSE_FILTER_IGNORE
+		b.add_child(content)
+		content.position = Vector2(22,14)
+		content.size = Vector2(487,164)
+		content.add_theme_constant_override("separation",8)
+		var header := HBoxContainer.new()
+		header.mouse_filter = MOUSE_FILTER_IGNORE
+		header.add_theme_constant_override("separation",16)
+		content.add_child(header)
 		var icon := TextureRect.new()
 		icon.texture = ICONS[id]
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.size = Vector2(51,51)
-		icon.position = Vector2(24,18)
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(48,48)
 		icon.mouse_filter = MOUSE_FILTER_IGNORE
-		b.add_child(icon)
-		_label(Augments.rule(id),pos+Vector2(25,66),Vector2(485,79),18,Art.IVORY)
+		header.add_child(icon)
+		var name_label := Label.new()
+		name_label.text = card.title
+		name_label.add_theme_font_override("font",font)
+		name_label.add_theme_font_size_override("font_size",23)
+		name_label.add_theme_color_override("font_color",card.color)
+		header.add_child(name_label)
+		var rule := Label.new()
+		rule.text = Augments.rule(id)
+		rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rule.add_theme_font_override("font",font)
+		rule.add_theme_font_size_override("font_size",18)
+		content.add_child(rule)
+	if online:
+		if offers.is_empty():
+			_label("已选好，等待其他玩家…",Vector2(515,410),Vector2(600,70),28,Art.IVORY)
+		return
 	_button("上一页",Rect2(175,691,118,50),_change_page.bind(-1)).disabled = page == 0
 	_label("%d / %d" % [page + 1, page_count],Vector2(318,691),Vector2(72,50),20,Art.IVORY)
 	_button("下一页",Rect2(386,691,118,50),_change_page.bind(1)).disabled = page + 1 == page_count

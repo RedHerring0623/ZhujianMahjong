@@ -129,6 +129,11 @@ def members(db, code):
         LEFT JOIN users ON users.id=seats.uid WHERE code=? ORDER BY seat""",(code,))]
 
 
+def room_host(db, code):
+    return db.execute("SELECT seat,uid FROM seats WHERE code=? AND uid IS NOT NULL ORDER BY rowid LIMIT 1",
+                      (code,)).fetchone()
+
+
 def dashboard(db, uid):
     user = dict(db.execute("SELECT name,points FROM users WHERE id=?", (uid,)).fetchone())
     friends = [dict(row) for row in db.execute("""SELECT name,points,accepted,sender=? AS outgoing
@@ -141,7 +146,8 @@ def dashboard(db, uid):
     if room:
         info = {k:room[k] for k in ("code","seat","status","rev")}
         info["members"] = members(db,room["code"])
-        info["host_seat"] = next(p["seat"] for p in info["members"] if not p["is_bot"])
+        info["host_seat"] = room_host(db,room["code"])["seat"]
+        info["can_end_match"] = room["status"] == "playing" and room["seat"] == info["host_seat"]
         if room["views"]:
             info["game"] = json.loads(room["views"])[room["seat"]]
     return {"user":user,"friends":friends,"challenges":challenges,"room":info}
@@ -194,7 +200,17 @@ def room_action(db, uid, route, body):
     if type(revision) is not int or not oldest <= revision <= room["rev"]:
         raise Rejected("牌桌已更新，请重新选择",409)
     players = members(db,code)
-    host = next(p for p in players if not p["is_bot"])
+    host = room_host(db,code)
+    if route == "end_match":
+        if status != "playing" or uid != host["uid"]:
+            raise Rejected("只有房主可以提前结束进行中的对局", 403)
+        # The engine records a delta only after a hand has fully settled.
+        history = previous_views[0]["history"]
+        db.executemany("UPDATE users SET points=points+? WHERE id=?",
+                       [(sum(hand["delta"][p["seat"]] for hand in history), p["uid"])
+                        for p in players if not p["is_bot"]])
+        db.execute("UPDATE rooms SET status='waiting', state=NULL, views=NULL, rev=rev+1 WHERE code=?", (code,))
+        return
     if route == "add_bot":
         if status != "waiting" or uid != host["uid"]:
             raise Rejected("只有房主可以在开局前添加人机")
@@ -227,14 +243,21 @@ def room_action(db, uid, route, body):
     # Keep independent selections valid until the player's private decision changes.
     for seat, view in enumerate(result["views"]):
         oldest = room["rev"] + 1
+        recent = view.pop("events", [])
+        for event in recent:
+            event["rev"] = oldest
+        backlog = []
         if previous_views:
             prior = previous_views[seat].copy()
+            backlog = prior.pop("events", [])
             prior_rev = prior.pop("input_rev", room["rev"])
             current = view.copy()
             prior.pop("ready", None)
             current.pop("ready", None)
             if prior == current:
                 oldest = prior_rev
+        # Retain brief gaps between polls without invalidating an independent decision.
+        view["events"] = (backlog + recent)[-32:] if view["stage"] != "draft" else []
         view["input_rev"] = oldest
     finished = result["stage"]=="finished"
     db.execute("UPDATE rooms SET state=?, views=?, rev=rev+1,status=? WHERE code=?",

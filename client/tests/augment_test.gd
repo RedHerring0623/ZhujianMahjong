@@ -210,7 +210,7 @@ func _reforge() -> void:
 	g.start_hand()
 	var before: Array = g.hands[0].duplicate()
 	var records := []
-	g.augment_triggered.connect(func(_id, _caption, old, result): records.append([old,result]))
+	g.augment_triggered.connect(func(_seat, _id, _caption, old, result): records.append([old,result]))
 	check(g.phase==Round.Phase.REFORGE and before.size()==13,"before first dealer draw")
 	check(not g.reforge(before.slice(0,8)) and not g.reforge([83]) and g.hands[0]==before,"reject bad selection atomically")
 	check(g.reforge(before.slice(0,7)) and g.hands[0].size()==14 and not g.reforge([]),"one use, exact hand size")
@@ -306,7 +306,7 @@ func _opening_gifts() -> void:
 		g.augment = id
 		g.rng.seed = 106
 		var gifts := []
-		g.augment_triggered.connect(func(_id, _caption, _old, tiles): gifts.assign(tiles))
+		g.augment_triggered.connect(func(_seat, _id, _caption, _old, tiles): gifts.assign(tiles))
 		for dealer in range(2):
 			g.start_hand()
 			if id == Augments.Id.ONES:
@@ -557,7 +557,7 @@ func _double_draw() -> void:
 
 func _button(parent: Node, caption: String) -> Button:
 	for b in parent.get_children():
-		if b is Button and b.text==caption:
+		if b is Button and (b.text == caption or b.tooltip_text == caption):
 			return b
 	return null
 

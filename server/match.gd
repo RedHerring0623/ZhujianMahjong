@@ -15,6 +15,62 @@ var divisions := {}
 var carried := [[],[],[],[]]
 var history := []
 
+# Record intermediate positions while the worker resolves claims and bot turns.
+# Each seat's event stream uses the same visibility rules as its settled board.
+var events := [[], [], [], []]
+
+func _init() -> void:
+	game.opening_dealt.connect(_deal_event)
+	game.tiles_drawn.connect(_draw_event)
+	game.tiles_discarded.connect(_discard_event)
+	game.meld_formed.connect(_meld_event)
+	game.augment_triggered.connect(_augment_event)
+
+func _deal_event(_tiles: Array) -> void:
+	_record("deal", game.dealer)
+
+func _draw_event(seat: int, tiles: Array) -> void:
+	_record("draw", seat, {"tiles":tiles})
+
+func _discard_event(seat: int, tiles: Array) -> void:
+	_record("discard", seat, {"tiles":tiles})
+
+func _meld_event(seat: int, meld: Dictionary) -> void:
+	_record("meld", seat, {"index":game.melds[seat].rfind(meld)})
+
+func _augment_event(seat: int, id: int, caption: String, before: Array, after: Array) -> void:
+	_record("augment", seat, {"id":id,"caption":caption,"before":before,"after":after})
+
+func _record(kind: String, owner: int, detail := {}) -> void:
+	for viewer in range(4):
+		var event := {"kind":kind, "owner":owner, "board":_board(viewer).duplicate(true)}
+		event.merge(detail.duplicate(true))
+		if kind == "draw":
+			event.count = detail.tiles.size()
+			if not game.can_see_hand(viewer, owner):
+				event.erase("tiles")
+		if kind == "augment" and viewer != owner:
+			event.before = []
+			event.after = []
+		events[viewer].append(event)
+
+func _board(seat: int) -> Dictionary:
+	var power: Dictionary = game.powers[seat]
+	var actor := game.effect_seat if game.phase in [Round.Phase.EXCHANGE, Round.Phase.REFORGE] else game.turn
+	var own_draw := game.phase == Round.Phase.DISCARD and game.turn == seat
+	var revealed := [[], [], [], []]
+	for owner in range(4):
+		if owner != seat and game.can_see_hand(seat, owner):
+			revealed[owner] = game.hands[owner]
+	return {"stage":"play","seat":seat,"number":game.number,"scores":game.scores,
+		"hand":game.hands[seat],"counts":game.hands.map(func(h): return h.size()),
+		"rivers":game.rivers,"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
+		"wildcard":game.wildcard,"wall":game.wall.size(),"last":game.last_play,
+		"last_river_seat":game.last_river_seat,"turn":game.turn,"actor":actor,"phase":game.phase,
+		"drawn":game.drawn if own_draw else -1,"pair":game.double_draws if own_draw else [],
+		"supplement_for_pair":own_draw and game.supplement_for_pair,"card":power.augment,
+		"locks":power.locked_tiles,"bench":power.bench,"active_draws":power.active_draws,"dance_finished":power.dance_finished,"bonus":power.bonus,"revealed":revealed}
+
 func start(names: Array) -> void:
 	game.multiplayer_names = names
 	game.rng.randomize()
@@ -207,7 +263,7 @@ func bot_command(seat: int) -> Dictionary:
 
 func view(seat: int, pending: Variant = null) -> Dictionary:
 	var g = game
-	var v := {"stage":stage,"seat":seat,"number":g.number,"scores":g.scores,"history":history}
+	var v := {"stage":stage,"seat":seat,"number":g.number,"scores":g.scores,"history":history,"events":events[seat]}
 	if stage == "draft":
 		v.number += 1
 		v.offers = offers[seat] if picked[seat] == -1 else []
@@ -216,6 +272,10 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 	if stage != "play":
 		v.ready = replies.size()
 		v.confirmed = replies.has(seat)
+		v.settlement = {"turn":g.turn,"dealer":g.dealer,"rob_kong":g.rob_kong,"wildcard":g.wildcard,
+			"opening_scores":g.opening_scores,"melds":[] if g.winner < 0 else g.melds[g.winner],
+			"score":g.winning_score.duplicate()}
+		v.settlement.score.erase("options")
 		v.carry = carry_options(seat) if stage == "between" else []
 		return v
 	var power: Dictionary = g.powers[seat]
@@ -224,23 +284,13 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 		choices = g.claims(seat) if pending == null else pending.get(seat, [])
 	var actor: int = g.effect_seat if g.phase in [Round.Phase.EXCHANGE, Round.Phase.REFORGE] else g.turn
 	var my_discard: bool = actor == seat and g.phase == Round.Phase.DISCARD
-	v.merge({"hand":g.hands[seat],"counts":g.hands.map(func(h): return h.size()),"rivers":g.rivers,
-		"melds":g.melds,"flowers":g.flowers,"dealer":g.dealer,"wildcard":g.wildcard,"wall":g.wall.size(),
-		"last":g.last_play,"turn":g.turn,"actor":actor,"phase":g.phase,"offered":g.offered,
-		"drawn":g.drawn if my_discard else -1,"card":power.augment,"locks":power.locked_tiles,
-		"meld_discard":g.meld_discard,"bench":power.bench,"pool":power.exchange_pool,
+	v.merge(_board(seat))
+	v.merge({"offered":g.offered,"meld_discard":g.meld_discard,"bench":power.bench,"pool":power.exchange_pool,
 		"needs_draw":actor==seat and g.phase==Round.Phase.EXCHANGE and g.needs_exchange_draw(),
 		"claims":choices,"kongs":g.own_kongs() if my_discard else [],"win":my_discard and g.can_self_win()})
 	v.item_wait = power.get("item_wait", 0)
 	v.recommended = g.recommended_discards(seat) if my_discard else []
-	v.bonus = power.bonus
-	v.pair = g.double_draws if my_discard else []
-	v.supplement_for_pair = my_discard and not v.pair.is_empty() and g.supplement_for_pair
 	v.preview = g.wall_preview() if seat == actor else []
-	v.revealed = [[], [], [], []]
-	for owner in range(4):
-		if owner != seat and g.can_see_hand(seat, owner):
-			v.revealed[owner] = g.hands[owner]
 	v.options = g.wildcard_win_options(seat) if v.win else []
 	v.claim_options = {}
 	for i in range(choices.size()):

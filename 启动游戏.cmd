@@ -10,6 +10,10 @@ echo Open client/project.godot in Godot 4 and press F6 or F5 to play.
 pause
 exit /b 1
 :play
+if not exist "%~dp0client\override.cfg" (
+    >"%~dp0client\override.cfg" echo [online]
+    >>"%~dp0client\override.cfg" echo server_url="http://127.0.0.1:8080"
+)
 start "" /wait "%mahjong_engine%" --headless --path "%~dp0client" --import
 if errorlevel 1 exit /b 1
-start "" "%mahjong_engine%" --path "%~dp0client"
+start "" "%mahjong_engine%" --debug --path "%~dp0client"

@@ -81,3 +81,22 @@ static func meld_faces(canvas: CanvasItem, pos: Vector2, size: Vector2, tiles: A
 			back(canvas, rect)
 		else:
 			public_face(canvas, rect, tiles[index], hovered)
+
+static func claim_tiles(option: Dictionary, offered: int) -> Array:
+	if option.kind == "win":
+		return []
+	if option.kind == "chow":
+		return [option.first, option.first + 1, option.first + 2]
+	var tile: int = option.get("tile", offered)
+	return [tile, tile, tile] if option.kind == "pung" else [tile, tile, tile, tile]
+
+static func add_claim_preview(button: Button, faces: Array) -> void:
+	if faces.is_empty():
+		return
+	var face_width := faces.size() * 26
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var preview := Node2D.new()
+	button.add_child(preview)
+	preview.position = Vector2(button.size.x - face_width - 8, 5)
+	button.resized.connect(func(): preview.position.x = button.size.x - face_width - 8)
+	preview.draw.connect(func(): meld_faces(preview, Vector2.ZERO, Vector2(25,35), faces))

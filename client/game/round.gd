@@ -4,7 +4,8 @@ signal opening_dealt(player_tiles: Array)
 signal tiles_drawn(seat: int, tiles: Array)
 signal guided_draw_selected(seat: int, pool: int, available: int, held_pace: bool)
 signal meld_formed(seat: int, meld: Dictionary)
-signal augment_triggered(id: int, caption: String, old_tiles: Array, new_tiles: Array)
+signal tiles_discarded(seat: int, tiles: Array)
+signal augment_triggered(seat: int, id: int, caption: String, old_tiles: Array, new_tiles: Array)
 
 const Tiles = preload("res://game/tiles.gd")
 const Scoring = preload("res://game/scoring.gd")
@@ -137,6 +138,8 @@ func _deal_four(carried: Array) -> void:
 		var tmp: int = wall[i]
 		wall[i] = wall[j]
 		wall[j] = tmp
+	var replacements := [[],[],[],[]]
+	var replaced := [[],[],[],[]]
 	var gifts := []
 	for seat in range(4):
 		var card: int = powers[seat].augment
@@ -161,14 +164,23 @@ func _deal_four(carried: Array) -> void:
 				hands[seat].append(_take_tile(seat, true))
 		if Augments.REPLACED_SUITS.has(powers[seat].augment):
 			for i in range(hands[seat].size()):
-				hands[seat][i] = _replace_suit(seat, hands[seat][i])
+				var before: int = hands[seat][i]
+				var after := _replace_suit(seat, before)
+				if after != before:
+					replaced[seat].append(before)
+					replacements[seat].append(after)
+					hands[seat][i] = after
+	turn = dealer
+	last_play = seat_name(dealer) + "坐庄"
 	opening_dealt.emit(hands[0].duplicate())
 	for hand in hands:
 		hand.sort()
-	if not gifts[0].is_empty() and augment != Augments.Id.NONE:
-		augment_triggered.emit(augment, Augments.CARDS[augment].title + " · 起手", [], gifts[0])
-	turn = dealer
-	last_play = seat_name(dealer) + "坐庄"
+	for seat in range(4):
+		var card: int = powers[seat].augment
+		if not gifts[seat].is_empty() and card != Augments.Id.NONE:
+			augment_triggered.emit(seat, card, Augments.CARDS[card].title + " · 起手", [], gifts[seat])
+		if not replaced[seat].is_empty():
+			augment_triggered.emit(seat, card, Augments.CARDS[card].title + " · 起手", replaced[seat], replacements[seat])
 	_next_opening_effect()
 
 func _next_opening_effect() -> void:
@@ -181,7 +193,7 @@ func _next_opening_effect() -> void:
 		for i in range(5):
 			power.exchange_pool.append(rng.randi_range(0, 26) if i < 3 else rng.randi_range(27, 33))
 		phase = Phase.EXCHANGE
-		augment_triggered.emit(power.augment, "大百宝袋 · 换牌区", [], power.exchange_pool.duplicate())
+		augment_triggered.emit(effect_seat, power.augment, "大百宝袋 · 换牌区", [], power.exchange_pool.duplicate())
 	else:
 		phase = Phase.REFORGE
 
@@ -336,7 +348,7 @@ func _draw(seat: int, supplement := false) -> void:
 				drawn = -1
 				effect_seat = seat
 				phase = Phase.EXCHANGE
-				augment_triggered.emit(powers[seat].augment, "最后一舞 · 展开 %d 张" % powers[seat].exchange_pool.size(), [], powers[seat].exchange_pool.duplicate())
+				augment_triggered.emit(seat, powers[seat].augment, "最后一舞 · 展开 %d 张" % powers[seat].exchange_pool.size(), [], powers[seat].exchange_pool.duplicate())
 				return
 		if powers[seat].augment == Augments.Id.STARGAZE and wall.size() > 1:
 			drawn = -1
@@ -369,6 +381,7 @@ func _perform_draw(seat: int, supplement: bool) -> void:
 		phase = Phase.FINISHED
 		result = "牌墙摸尽 · 流局"
 		return
+	var original := drawn
 	drawn = _replace_suit(seat, drawn)
 	var pickup := [drawn]
 	if not supplement and powers[seat].augment == Augments.Id.HEROIC:
@@ -381,6 +394,10 @@ func _perform_draw(seat: int, supplement: bool) -> void:
 	hands[seat].sort()
 	phase = Phase.DISCARD
 	tiles_drawn.emit(seat, pickup)
+	if original != drawn and Augments.REPLACED_SUITS.has(card):
+		augment_triggered.emit(seat, card, Augments.CARDS[card].title, [original], [drawn])
+	elif growth or (not supplement and card == Augments.Id.GUIDED_DRAW and last_guided_pool < 6):
+		augment_triggered.emit(seat, card, Augments.CARDS[card].title + " · 摸牌", [], pickup)
 
 func can_self_win() -> bool:
 	return phase == Phase.DISCARD and drawn >= 0 and not (powers[turn].dance_finished and not powers[turn].dance_can_self_draw) and not _score(turn).is_empty()
@@ -514,7 +531,7 @@ func use_item(source: int, target := -1) -> bool:
 		drawn = after
 	hand[source] = after
 	hand.sort()
-	augment_triggered.emit(power.augment, Augments.ITEMS[power.augment], [before], [after])
+	augment_triggered.emit(turn, power.augment, Augments.ITEMS[power.augment], [before], [after])
 	return true
 
 func discard(tile: int, bench_slot := -1, locked_copy := false) -> bool:
@@ -561,6 +578,7 @@ func _offer_discards(tiles: Array) -> void:
 	drawn = -1
 	rob_kong = false
 	phase = Phase.CLAIM
+	tiles_discarded.emit(turn, tiles)
 
 func can_see_hand(viewer: int, owner: int) -> bool:
 	return viewer == owner or powers[viewer].augment == Augments.Id.OPEN_HAND or powers[owner].augment == Augments.Id.OPEN_HAND
@@ -721,8 +739,7 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 			var before: int = hands[turn][index]
 			hands[turn][index] = wildcard
 			hands[turn].sort()
-			if turn == 0:
-				augment_triggered.emit(Augments.Id.TRICK_BAG, "老千百宝袋 · 化为癞子", [before], [wildcard])
+			augment_triggered.emit(turn, Augments.Id.TRICK_BAG, "老千百宝袋 · 化为癞子", [before], [wildcard])
 		melds[claimant].append({"kind": best.kind, "tiles": tiles})
 		_on_meld(claimant, melds[claimant].back())
 		turn = claimant
@@ -747,7 +764,7 @@ func convert_to_wildcard(face: int) -> bool:
 	hands[turn].sort()
 	powers[turn].converted_after_pung = true
 	phase = Phase.DISCARD
-	augment_triggered.emit(powers[turn].augment, "值得等待 · 化为癞子", [face], [wildcard])
+	augment_triggered.emit(turn, powers[turn].augment, "值得等待 · 化为癞子", [face], [wildcard])
 	return true
 
 func begin_carry() -> bool:
@@ -808,7 +825,7 @@ func reforge(selected: Array) -> bool:
 	hands[effect_seat].append_array(replacements)
 	hands[effect_seat].sort()
 	if not selected.is_empty():
-		augment_triggered.emit(powers[effect_seat].augment, "变形重组 · %d 张" % selected.size(), selected.duplicate(), replacements)
+		augment_triggered.emit(effect_seat, powers[effect_seat].augment, "变形重组 · %d 张" % selected.size(), selected.duplicate(), replacements)
 	_next_opening_effect()
 	return true
 
@@ -852,7 +869,7 @@ func finish_exchange() -> bool:
 	phase = Phase.DISCARD
 	powers[effect_seat].dance_finished = true
 	powers[effect_seat].dance_can_self_draw = true
-	augment_triggered.emit(powers[effect_seat].augment, "舞毕 · 可自摸或出牌", [], [drawn])
+	augment_triggered.emit(effect_seat, powers[effect_seat].augment, "舞毕 · 可自摸或出牌", [], [drawn])
 	return true
 
 func set_bench(slot: int, face: int, seat := 0) -> bool:
@@ -877,7 +894,7 @@ func _roll_bench(seat := 0) -> void:
 	hands[seat].append_array(after)
 	hands[seat].sort()
 	if not after.is_empty():
-		augment_triggered.emit(powers[seat].augment, "备战席 · 轮转", before, after)
+		augment_triggered.emit(seat, powers[seat].augment, "备战席 · 轮转", before, after)
 
 func _remove_tile(seat: int, face: int, use_lock := true) -> void:
 	hands[seat].erase(face)

@@ -8,3 +8,4 @@
 /server/data/
 __pycache__/
 /client/build/
+/client/override.cfg

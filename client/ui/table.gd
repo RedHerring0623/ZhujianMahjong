@@ -18,14 +18,13 @@ const AugmentTray = preload("res://ui/augment_tray.gd")
 const SEATS := ["我", "右家", "对家", "左家"]
 const ACTIONS := {"win":"胡牌", "pung":"碰", "kong":"明杠", "chow":"吃", "concealed":"暗杠", "added":"补杠"}
 const CREAM := Color("#f0ebd9")
-const FELT := Color("#17483e")
 
 var game := Round.new()
 var font := SystemFont.new()
 var heading := SystemFont.new()
 var controls := Control.new()
 var motion := Motion.new()
-var table_light := GradientTexture2D.new()
+var felt := preload("res://ui/table_felt.gd").new()
 var rules_open := false
 var fans_open := false
 var delay := 0.0
@@ -46,12 +45,6 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC"])
 	heading.font_names = PackedStringArray(["STZhongsong", "SimSun", "Noto Serif CJK SC"])
-	var gradient := Gradient.new()
-	gradient.colors = PackedColorArray([Color(0.35,0.56,0.43,0.25), Color(0.35,0.56,0.43,0)])
-	table_light.gradient = gradient
-	table_light.fill = GradientTexture2D.FILL_RADIAL
-	table_light.fill_from = Vector2(0.5,0.46)
-	table_light.fill_to = Vector2(1.0,0.46)
 	add_child(controls)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	controls.mouse_filter = MOUSE_FILTER_IGNORE
@@ -69,7 +62,9 @@ func _connect_round(round_state: Round) -> void:
 	round_state.opening_dealt.connect(_on_deal)
 	round_state.tiles_drawn.connect(_on_draw)
 	round_state.meld_formed.connect(_on_meld)
-	round_state.augment_triggered.connect(motion.show_augment)
+	round_state.augment_triggered.connect(func(seat, id, caption, before, after):
+		if seat == 0:
+			motion.show_augment(id, caption, before, after))
 
 func _show_tests() -> void:
 	choosing_augment = true
@@ -468,22 +463,13 @@ func _refresh() -> void:
 		right -= width
 		var button := _button(item[0], Rect2(right, y, width, 48), item[1], item[2])
 		if not faces.is_empty():
-			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			for state in ["normal", "hover", "pressed"]:
 				button.get_theme_stylebox(state).content_margin_left = 10
-			var preview := Node2D.new()
-			button.add_child(preview)
-			preview.position = Vector2(width - face_width - 8, 5)
-			preview.draw.connect(func(): Art.meld_faces(preview, Vector2.ZERO, Vector2(25,35), faces))
+			Art.add_claim_preview(button, faces)
 		right -= 9
 
 func _option_tiles(option: Dictionary) -> Array:
-	if option.kind == "win":
-		return []
-	if option.kind == "chow":
-		return [option.first, option.first + 1, option.first + 2]
-	var tile: int = option.get("tile", game.offered)
-	return [tile, tile, tile] if option.kind == "pung" else [tile, tile, tile, tile]
+	return Art.claim_tiles(option,game.offered)
 
 func _ordered_hand(seat: int, right: Array = []) -> Array:
 	var hand: Array = tray.hand_pool() if seat == 0 and game.phase == Round.Phase.CARRY else game.hands[seat]
@@ -646,15 +632,7 @@ func _draw() -> void:
 		Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
 		Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)
 	Art.label(self, font, Vector2(920, 51), "%s风圈 · 第 %02d 局     /     %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 318, HORIZONTAL_ALIGNMENT_RIGHT)
-	Art.box(self, Rect2(36, 88, 1368, 576), Color("#233c33"), 26, Color("#64745a"))
-	Art.box(self, Rect2(43, 95, 1354, 562), FELT, 22, Color("#77917a"))
-	Art.box(self, Rect2(53, 105, 1334, 542), FELT, 18, Color("#386357"))
-	draw_texture_rect(table_light, Rect2(60,110,1320,530), false)
-	_draw_bamboo(Vector2(88,238), 1)
-	_draw_bamboo(Vector2(1352,513), -1)
-	for point in [Vector2(77,128), Vector2(1363,128), Vector2(77,625), Vector2(1363,625)]:
-		draw_circle(point, 2.5, Art.GOLD, true, -1, true)
-	_draw_compass()
+	felt.paint(self,font,game.wall.size(),game.dealer,-1 if game.phase == Round.Phase.FINISHED else game.turn)
 	for seat in range(1,4):
 		_draw_opponent(seat, Layout.SEAT_POS[seat])
 	for seat in range(4):
@@ -724,34 +702,6 @@ func _draw_rules_overlay() -> void:
 		Art.label(self, heading, Vector2(345,166), "国标 81 番", 38, CREAM)
 	else:
 		_draw_rules()
-
-func _draw_bamboo(origin: Vector2, direction: int) -> void:
-	var ink := Color("#376455")
-	for i in range(3):
-		var base := origin + Vector2(i * 11, i * 2) * direction
-		var step := Vector2(6 + i * 4, -16 + i * 2) * direction
-		for joint in range(5-i):
-			var node := base + step * joint
-			draw_line(node + step * 0.08, node + step * 0.94, ink, 1.5, true)
-			var branch := Vector2(15 if joint % 2 == 0 else -8, -9) * direction
-			Art.leaf(self, node + step * 0.76, branch, ink)
-
-func _draw_compass() -> void:
-	var center := Vector2(720, 374)
-	draw_circle(center, 75, Color("#19463b"), true, -1, true)
-	draw_arc(center, 75, 0, TAU, 120, Color("#78917a"), 1.4, true)
-	draw_arc(center, 68, 0, TAU, 120, Color("#476e5d"), 1, true)
-	for i in range(48):
-		var v := Vector2.RIGHT.rotated(i * TAU / 48)
-		draw_line(center + v * 69, center + v * (74 if i % 4 == 0 else 71), Color("#80957b"), 1, true)
-	Art.centered(self, font, Rect2(675, 326, 90, 65), str(game.wall.size()), 47, CREAM)
-	Art.centered(self, font, Rect2(665, 386, 110, 31), "牌墙余张", 15, Art.GOLD)
-	var offsets := [Vector2(0, 88), Vector2(89, 0), Vector2(0, -88), Vector2(-89, 0)]
-	for seat in range(4):
-		var p: Vector2 = center + offsets[seat]
-		if seat == game.turn and game.phase != Round.Phase.FINISHED:
-			draw_circle(p, 13, Art.GOLD, true, -1, true)
-		Art.centered(self, font, Rect2(p - Vector2(14,14), Vector2(28,28)), Tiles.WINDS[posmod(seat-game.dealer,4)], 16, FELT if seat == game.turn and game.phase != Round.Phase.FINISHED else Art.DIM)
 
 func _draw_opponent(seat: int, pos: Vector2) -> void:
 	var active := seat == game.turn and game.phase != Round.Phase.FINISHED

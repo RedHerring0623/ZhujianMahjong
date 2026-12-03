@@ -31,7 +31,76 @@ func _check_item_move() -> void:
 	restored.restore(state.save())
 	check(restored.view(2).item_wait == 6 and not restored.move(2, command), "item cooldown survives reconnect")
 
+func _check_motion() -> void:
+	var state := MatchState.new()
+	state.start(["甲","乙","丙","丁"])
+	var seat := 2
+	var board := Board.new()
+	board.room = {"rev":1,"code":"TEST","members":[{"name":"甲"},{"name":"乙"},{"name":"丙"},{"name":"丁"}],
+		"game":state.view(seat)}
+	root.add_child(board)
+	state.offers = [[Cards.Id.SOLO],[Cards.Id.HEROIC],[Cards.Id.DRAGONS],[Cards.Id.FORGE]]
+	for i in range(4):
+		state.move(i,{"op":"pick","value":state.offers[i][0]})
+	var tile: int = state.game.hands[0][0]
+	state.move(0,{"op":"discard","value":tile})
+	for e in state.events[seat]:
+		e.rev = 2
+		check(e.board.revealed == [[],[],[],[]],"animation snapshot hides opponents' hands")
+		if e.kind == "draw":
+			check(not e.has("tiles"), "opponent draw is face down")
+	for e in state.events[0]:
+		if e.kind == "augment":
+			check(e.before.is_empty() and e.after.is_empty(),"opponent gift faces are private")
+	var room: Dictionary = board.room.duplicate(true)
+	room.game = JSON.parse_string(JSON.stringify(state.view(seat)))
+	room.rev = 2
+	board.update_room(room)
+	check(board.motion.kind() == Board.Motion.Kind.DEAL and board.motion.queue[0].dealer == 2,"deal uses viewer-relative seats")
+	board.update_room(room)
+	board._process(3)
+	check(board.motion.kind() == Board.Motion.Kind.AUGMENT and board.motion.queue[0].after.size() == 4,"nonzero seat sees own opening gifts")
+	board._process(3)
+	check(board.motion.kind() == Board.Motion.Kind.DRAW and board.motion.queue[0].values.is_empty(),"hidden draw animates")
+	board._process(3)
+	check(board.motion.kind() == Board.Motion.Kind.DISCARD,"batched discard follows pickup")
+	board._process(3)
+	check(board.motion.kind() == Board.Motion.Kind.IDLE and board.g == room.game,"one playback per revision ends at authoritative view")
+	board.free()
+
+func _check_bench_controls() -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	var g := state.game
+	g.powers[2].augment = Cards.Id.PANDORA
+	g.turn = 2
+	g.phase = Round.Phase.DISCARD
+	g.hands[2] = [3,3,9]
+	g.wildcard = 33
+	var board := Board.new()
+	board.room = {"rev":1,"code":"TEST","members":[{"name":"甲"},{"name":"乙"},{"name":"丙"},{"name":"丁"}],
+		"game":JSON.parse_string(JSON.stringify(state.view(2)))}
+	root.add_child(board)
+	check(board._bench_enabled(),"JSON discard phase accepts bench input")
+	var commands := []
+	board.play.connect(func(action): commands.append(action))
+	board.bench_click(0)
+	board.hand_click(0,false)
+	check(commands.size()==1 and state.move(2,commands[0]),"bench selection sends a legal seat-specific move")
+	var updated := board.room.duplicate(true)
+	updated.rev = 2
+	updated.game = JSON.parse_string(JSON.stringify(state.view(2)))
+	board.update_room(updated)
+	check(board._hand_order(board.g).size()==2 and board.g.bench[0]==3,"staged copy is shown only in the bench")
+	g._roll_bench(2)
+	var event: Dictionary = state.events[2].back()
+	check(event.kind=="augment" and event.before==[3] and event.after==[g.powers[2].bench[0]] and event.after!=event.before,"owner sees actual bench rotation")
+	check(event.board.bench == g.powers[2].bench and state.events[0].back().after.is_empty(),"bench playback is private")
+	board.free()
+
 func _run() -> void:
+	_check_motion()
+	_check_bench_controls()
 	_check_item_move()
 	_check_oracle()
 	var state := MatchState.new()

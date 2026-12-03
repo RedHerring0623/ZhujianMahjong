@@ -13,6 +13,13 @@ const Picker = preload("res://ui/win_picker.gd")
 const Stargaze = preload("res://ui/stargaze.gd")
 const CardPanel = preload("res://ui/augment_panel.gd")
 const ACTIONS := {"pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
+const Motion = preload("res://ui/table_motion.gd")
+var motion := Motion.new()
+var felt := preload("res://ui/table_felt.gd").new()
+var pending_events := []
+const Settlement = preload("res://ui/settlement.gd")
+var settlement: Settlement
+var settled_round := -1
 var room := {}
 var g: Dictionary
 var selected := []
@@ -26,24 +33,140 @@ func _ready() -> void:
 	super()
 	add_child(controls)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(motion)
+	motion.font = font
 	update_room(room)
 
 func update_room(value: Dictionary) -> void:
 	if not g.is_empty() and room.rev == value.rev:
 		room = value
 		return
-	var same_decision: bool = not g.is_empty() and g.has("input_rev") and g.input_rev == value.game.get("input_rev")
+	var first := g.is_empty()
+	var same_decision: bool = not first and room.game.has("input_rev") and room.game.input_rev == value.game.get("input_rev")
+	var previous_rev := int(room.rev)
 	room = value
-	g = room.game
-	if same_decision:
-		if g.stage != "play":
-			refresh()
+	if is_instance_valid(settlement) and room.game.stage == "draft":
+		_close_settlement()
+	if room.game.stage == "draft" or (not first and g.number != room.game.number):
+		motion.reset()
+		pending_events.clear()
+	if not first:
+		for event in room.game.get("events", []):
+			if int(event.rev) > previous_rev and event.board.number == room.game.number:
+				pending_events.append(event)
+	if motion.kind() != Motion.Kind.IDLE:
 		return
+	if not pending_events.is_empty():
+		_play_next()
+		return
+	g = room.game
+	if same_decision and g.stage == "play":
+		return
+	_reset_controls()
+
+func _reset_controls() -> void:
 	selected.clear()
 	pool_slot = -1
 	bench_slot = -1
 	picking_win = false
 	refresh()
+
+func _process(delta: float) -> void:
+	if is_instance_valid(settlement):
+		settlement.advance(delta)
+	if motion.kind() == Motion.Kind.DEAL and motion.elapsed < Motion.SORT_START:
+		queue_redraw()
+	if motion.advance(delta):
+		_play_next()
+
+func _relative(seat: int) -> int:
+	return posmod(seat-int(g.seat),4)
+
+func _right(board: Dictionary) -> Array:
+	if board.hand.count(board.drawn) <= board.get("bench",[]).count(board.drawn):
+		return []
+	return Layout.right_draws(board.hand, board.drawn, board.get("pair", []), board.get("supplement_for_pair", false),
+		board.drawn != board.wildcard or board.card == Cards.Id.HEROIC)
+
+func _hand_order(board: Dictionary) -> Array:
+	var order := Layout.hand_order(board.hand, board.wildcard, _right(board))
+	for tile in board.get("bench",[]):
+		for i in range(order.size()):
+			if board.hand[order[i]] == tile:
+				order.remove_at(i)
+				break
+	return order
+
+func _flags(values: Array) -> PackedByteArray:
+	var locks: Array = g.locks.duplicate()
+	var flags := PackedByteArray()
+	for face in values:
+		flags.append(int(locks.has(face)))
+		locks.erase(face)
+	return flags
+
+func _play_next() -> void:
+	if pending_events.is_empty():
+		g = room.game
+		_reset_controls()
+		return
+	var previous := g
+	var event: Dictionary = pending_events.pop_front()
+	g = event.board
+	var owner := int(event.owner)
+	var seat := _relative(owner)
+	motion.wildcard = g.wildcard
+	match event.kind:
+		"deal":
+			var revealed := {}
+			for i in range(4):
+				if not g.revealed[i].is_empty():
+					revealed[_relative(i)] = g.revealed[i]
+			motion.deal(g.hand, _relative(g.dealer), _flags(g.hand), revealed)
+		"draw":
+			var right := _right(g)
+			var values: Array = g.revealed[owner].duplicate()
+			if seat == 0:
+				values = _hand_order(g).map(func(i): return g.hand[i])
+			var count := values.size() if seat == 0 else int(g.counts[owner])
+			var indices := range(count-int(event.count), count)
+			if not values.is_empty():
+				indices.clear()
+				for tile in event.tiles:
+					for i in range(count-1,-1,-1):
+						if values[i] == tile and not indices.has(i):
+							indices.append(i)
+							break
+			motion.draw_tiles(seat,values,count,indices,right.size(),_flags(values))
+		"discard":
+			var count: int = g.rivers[owner].size()
+			var throws := []
+			var used := []
+			for tile in event.tiles:
+				var old_count: int = int(g.counts[owner]) + event.tiles.size()
+				var source := Layout.back_slot(seat,old_count-1,old_count)
+				var visible: bool = seat == 0 or not g.revealed[owner].is_empty()
+				if visible and previous.stage == "play":
+					var values: Array = previous.hand if seat == 0 else previous.revealed[owner]
+					var right := _right(previous) if seat == 0 else []
+					var order := _hand_order(previous) if seat == 0 else range(values.size())
+					for i in range(order.size()-1,-1,-1):
+						if values[order[i]] == tile and not used.has(i):
+							used.append(i)
+							source = Layout.hand_slot(i,order.size(),right.size()) if seat == 0 else Layout.revealed_slot(seat,i,old_count)
+							break
+				var index: int = count - event.tiles.size() + throws.size()
+				throws.append({"tile":tile,"source":source,"target":Layout.river_slot(seat,index,count),"from_player":visible,"locked":false})
+			var first: Dictionary = throws[0]
+			motion.discard(first.tile, first.source, first.target, first.from_player, false, throws[1] if throws.size()==2 else {})
+		"meld":
+			var groups: Array = g.melds[owner]
+			var meld: Dictionary = groups[int(event.index)]
+			motion.show_meld(seat,event.index,room.members[owner].name+" · "+ACTIONS[meld.kind],meld,Layout.meld_slot(seat,groups,event.index))
+		"augment":
+			var caption := str(event.caption) if seat == 0 else str(room.members[owner].name)+" · "+str(event.caption)
+			motion.show_augment(int(event.id),caption,event.before,event.after)
+	_reset_controls()
 
 func send(op: String, value := -1, extra := -1, tiles := []) -> void:
 	play.emit({"op":op,"value":value,"extra":extra,"tiles":tiles})
@@ -53,6 +176,13 @@ func refresh() -> void:
 	for n in controls.get_children():
 		controls.remove_child(n)
 		n.queue_free()
+	motion.marker = Rect2()
+	var latest := int(g.get("last_river_seat",-1))
+	if g.stage == "play" and latest >= 0 and motion.kind() == Motion.Kind.IDLE:
+		var count: int = g.rivers[latest].size()
+		if count > 0:
+			motion.marker = Layout.river_slot(_relative(latest),count-1,count)
+	motion.queue_redraw()
 	queue_redraw()
 	match g.stage:
 		"draft": draft_controls()
@@ -65,14 +195,14 @@ func _draw() -> void:
 	Art.label(self,font,Vector2(265,64),"房间 %s    /    第 %d 局，共三局" % [room.code,g.number],22,Art.DIM)
 	if g.stage != "play": return
 	Art.label(self,font,Vector2(775,64),Cards.CARDS[int(g.card)].title,21,Art.GOLD)
-	if g.card in [Cards.Id.SOLO, Cards.Id.GLUTTON]:
+	if g.card == Cards.Id.LAST_DANCE:
+		var progress := "已停摸" if g.get("dance_finished",false) else "%d / 8 摸" % g.get("active_draws",0)
+		Art.label(self,font,Vector2(935,64),progress,19,Art.GOLD)
+	if int(g.card) in [Cards.Id.SOLO, Cards.Id.GLUTTON]:
 		Art.label(self,font,Vector2(925,64),"累计 +%d 番" % g.get("bonus",0),19,Art.GOLD)
 	Art.face(self,Rect2(1132,24,32,43),g.wildcard)
 	Art.label(self,font,Vector2(1179,58),"癞子 · "+Tiles.title(g.wildcard),20,Art.IVORY)
-	Art.box(self,Rect2(42,94,1356,552),Color("#19483c"),22,Art.LINE)
-	draw_circle(Vector2(720,375),70,Color("#153d34"),true,-1,true)
-	Art.centered(self,font,Rect2(665,324,110,70),str(int(g.wall)),48,Art.IVORY)
-	Art.centered(self,font,Rect2(654,391,132,30),"牌墙余张",17,Art.GOLD)
+	felt.paint(self,font,g.wall,_relative(g.dealer),_relative(g.actor))
 	for abs_seat in range(4):
 		var rel := posmod(abs_seat-int(g.seat),4)
 		var p: Dictionary = room.members[abs_seat]
@@ -83,6 +213,8 @@ func _draw() -> void:
 			Art.centered(self,font,Rect2(pos-Vector2(140,17),Vector2(280,34)),title,18,Art.GOLD if g.actor==abs_seat else Art.IVORY)
 			var revealed: Array = g.revealed[abs_seat] if g.has("revealed") else []
 			for i in range(g.counts[abs_seat]):
+				if motion.kind() == Motion.Kind.DEAL or (motion.kind() == Motion.Kind.DRAW and rel == motion.queue[0].seat and i in motion.queue[0].indices):
+					continue
 				if revealed.is_empty():
 					Art.back(self,Layout.back_slot(rel,i,g.counts[abs_seat]))
 				else:
@@ -91,19 +223,29 @@ func _draw() -> void:
 			Art.label(self,font,Vector2(55,686),title,20,Art.IVORY)
 		var groups: Array = g.melds[abs_seat]
 		for i in range(groups.size()):
+			if motion.kind() == Motion.Kind.MELD and rel == motion.queue[0].seat and i == motion.queue[0].index:
+				continue
 			var slot := Layout.meld_slot(rel,groups,i)
 			Art.meld_faces(self,slot.position,slot.size,groups[i].tiles,groups[i].kind=="concealed")
 		var river: Array = g.rivers[abs_seat]
 		for i in range(river.size()):
+			if motion.kind() == Motion.Kind.DISCARD and abs_seat == g.last_river_seat and i >= river.size() - (1 if motion.queue[0].companion.is_empty() else 2):
+				continue
 			Art.face(self,Layout.river_slot(rel,i,river.size()),river[i])
 	Art.label(self,font,Vector2(75,623),g.last,19,Art.DIM)
 	Art.label(self,font,Vector2(896,623),hint(),21,Art.GOLD,455,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func hint() -> String:
+	match motion.kind():
+		Motion.Kind.DEAL: return "发牌中" if motion.elapsed < Motion.SORT_START else "理牌中"
+		Motion.Kind.DRAW: return "摸牌中"
+		Motion.Kind.DISCARD: return "出牌中"
+		Motion.Kind.MELD: return "亮牌中"
+		Motion.Kind.AUGMENT: return "海克斯生效"
+	if bench_slot >= 0: return "选择放入备战席的手牌"
 	if not g.claims.is_empty(): return "请选择应牌方式"
 	if g.phase == Round.Phase.CLAIM: return "等待其他玩家应牌"
 	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
-	if bench_slot >= 0: return "选择放入备战席的手牌"
 	match int(g.phase):
 		Round.Phase.REFORGE: return "点选最多七张手牌，再确认变形"
 		Round.Phase.CONVERT: return "选择一张手牌变为癞子"
@@ -114,26 +256,15 @@ func hint() -> String:
 	return "轮到你出牌"
 
 func draft_controls() -> void:
-	place(label(controls,"选择本局海克斯",42),120,156,800,68)
-	place(label(controls,"已选择  %d / 4" % g.ready,23,Art.DIM),124,238,460,46)
-	for i in range(g.offers.size()):
-		var card: int = g.offers[i]
-		var x := 125+408*i
-		var icon := TextureRect.new()
-		icon.texture = CardPanel.ICONS[card]
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		controls.add_child(icon)
-		place(icon,x+95,298,160,160)
-		place(label(controls,Cards.CARDS[card].title,27,Art.GOLD),x,478,350,56)
-		var desc := label(controls,Cards.rule(card),19)
-		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		place(desc,x,539,346,129)
-		place(button(controls,"选择这张",send.bind("pick",card)),x,690,346,56)
-	if g.offers.is_empty():
-		place(label(controls,"已选好，等待其他玩家…",28),515,430,630,75)
+	var panel := CardPanel.new()
+	panel.online = true
+	panel.offers = g.offers
+	panel.ready_count = g.ready
+	panel.font = font
+	panel.chosen.connect(func(id): send("pick",id))
+	controls.add_child(panel)
 
-func tile_button(index: int, tile: int, rect: Rect2, callback: Callable, enabled: bool, locked := false) -> void:
+func tile_button(index: int, tile: int, rect: Rect2, callback: Callable, enabled: bool, locked := false) -> HandTile:
 	var b := HandTile.new()
 	b.tile = tile
 	b.is_wildcard = tile == g.get("wildcard",-1)
@@ -146,15 +277,38 @@ func tile_button(index: int, tile: int, rect: Rect2, callback: Callable, enabled
 	b.position = rect.position-Vector2(0,7)
 	b.size = rect.size+Vector2(0,15)
 	b.tooltip_text = Tiles.title(tile)
-	b.pressed.connect(callback)
+	if enabled:
+		b.pressed.connect(callback)
 	controls.add_child(b)
+	return b
 
 func toggle(index: int, limit: int) -> void:
 	if selected.has(index): selected.erase(index)
 	elif selected.size()<limit: selected.append(index)
 	refresh()
 
+func _claim_button(actions: Control, caption: String, choice: Dictionary, callback: Callable) -> void:
+	var b := button(actions,caption,callback)
+	var faces := Art.claim_tiles(choice,g.offered)
+	if not faces.is_empty():
+		var width := font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x
+		b.add_theme_font_size_override("font_size",18)
+		b.custom_minimum_size.x = width + 36 + faces.size()*26
+		Art.add_claim_preview(b,faces)
+
 func table_controls() -> void:
+	if g.card == Cards.Id.PANDORA:
+		_make_bench()
+	if motion.kind() != Motion.Kind.IDLE:
+		if motion.kind() != Motion.Kind.DEAL and not (motion.kind() == Motion.Kind.DRAW and motion.queue[0].seat == 0):
+			_make_hand(false)
+		return
+	var card_info := Control.new()
+	card_info.tooltip_text = Cards.rule(int(g.card))
+	controls.add_child(card_info)
+	place(card_info,768,24,220,48)
+	if not room.game.has("events"):
+		place(label(controls,"此服务器未提供回合动画，请更新联机服务端。",17,Art.GOLD),270,710,770,36)
 	if picking_win:
 		win_picker()
 		return
@@ -168,7 +322,7 @@ func table_controls() -> void:
 		item_bar.configure(int(g.card), int(g.get("item_wait", 0)))
 		item_bar.used.connect(func(source, target): send("item", source, target))
 		controls.add_child(item_bar)
-		place(item_bar, 790, 851, 585, 42)
+		place(item_bar, 485, 854, 735, 42)
 	if own and not g.get("preview", []).is_empty():
 		var stars := Stargaze.new()
 		stars.tiles = g.preview
@@ -178,32 +332,17 @@ func table_controls() -> void:
 	if own and not g.get("pair", []).is_empty():
 		var submit := button(actions,"打出两张（%d/2）" % selected.size(),send.bind("discard_pair",-1,-1,selected.map(func(i): return int(g.hand[i]))))
 		submit.disabled = selected.size() != 2
-	var separate_single: bool = g.drawn != g.wildcard or g.card == Cards.Id.HEROIC
-	var right := Layout.right_draws(g.hand, g.drawn, g.get("pair", []), g.get("supplement_for_pair", false), separate_single)
-	var order := Layout.hand_order(g.hand, g.wildcard, right)
-	var locks: Array = g.locks.duplicate()
-	for i in range(order.size()):
-		var idx: int = order[i]
-		var face: int = g.hand[idx]
-		var locked := locks.has(face)
-		locks.erase(face)
-		var enabled: bool = bench_slot>=0 or (own and (g.phase in [Round.Phase.REFORGE,Round.Phase.CONVERT] or pool_slot>=0 or (g.phase==Round.Phase.DISCARD and (not locked or g.meld_discard))))
-		tile_button(idx,face,Layout.hand_slot(i,order.size(),right.size()),hand_click.bind(idx,locked),enabled,locked)
-	if g.card == Cards.Id.PANDORA and g.phase in [Round.Phase.DISCARD,Round.Phase.CLAIM]:
-		for i in range(2):
-			var caption := "空" if g.bench[i]<0 else Tiles.title(g.bench[i])
-			var b := button(controls,"备战席 %d · %s" % [i+1,caption],bench_click.bind(i))
-			place(b,55+i*181,703,174,42)
+	_make_hand(true)
 	if g.win: button(actions,"自摸胡牌",choose_win.bind(-1))
 	for i in range(g.kongs.size()):
 		var kong: Dictionary = g.kongs[i]
-		button(actions,ACTIONS[kong.kind]+Tiles.title(kong.tile),send.bind("kong",i))
+		_claim_button(actions,ACTIONS[kong.kind],kong,send.bind("kong",i))
 	for i in range(g.claims.size()):
 		var claim: Dictionary = g.claims[i]
 		var caption: String = ACTIONS[claim.kind]
 		if claim.kind == "chow": caption += " "+Tiles.title(claim.first)+"起"
 		if claim.has("tile"): caption += " "+Tiles.title(claim.tile)
-		button(actions,caption,choose_win.bind(i) if claim.kind=="win" else send.bind("claim",i))
+		_claim_button(actions,caption,claim,choose_win.bind(i) if claim.kind=="win" else send.bind("claim",i))
 	if not g.claims.is_empty(): button(actions,"过",send.bind("claim",-1))
 	if own and g.phase == Round.Phase.REFORGE:
 		button(actions,"确认变形（%d）" % selected.size(),send.bind("reforge",-1,-1,selected.map(func(i):return int(g.hand[i]))))
@@ -216,6 +355,64 @@ func table_controls() -> void:
 			var rect := Rect2(720-g.pool.size()*width/2+i*width,346-12*int(i==pool_slot),width-3,67)
 			tile_button(-1,g.pool[i],rect,pool_click.bind(i),true)
 		button(actions,"完成交换",send.bind("finish_exchange")).disabled = g.needs_draw
+
+func _make_hand(interactive: bool) -> void:
+	var right := _right(g)
+	var order := _hand_order(g)
+	var locks := Array(PackedInt32Array(g.locks))
+	for i in range(order.size()):
+		var idx: int = order[i]
+		var face: int = g.hand[idx]
+		var locked := locks.has(face)
+		locks.erase(face)
+		var enabled: bool = interactive and (bench_slot>=0 or (g.actor == g.seat and (int(g.phase) in [Round.Phase.REFORGE,Round.Phase.CONVERT] or pool_slot>=0 or (g.phase==Round.Phase.DISCARD and (not locked or g.meld_discard)))))
+		var b := tile_button(idx,face,Layout.hand_slot(i,order.size(),right.size()),hand_click.bind(idx,locked),enabled,locked)
+		if interactive and _bench_enabled():
+			b.disabled = false
+			_bind_bench_drag(b,face,-1)
+
+func _bench_enabled() -> bool:
+	return g.card == Cards.Id.PANDORA and not picking_win and motion.kind() == Motion.Kind.IDLE and int(g.phase) in [Round.Phase.DISCARD,Round.Phase.CLAIM]
+
+func _make_bench() -> void:
+	place(label(controls,"备战席",16,Art.DIM),40,730,134,30)
+	var enabled := _bench_enabled()
+	if enabled:
+		var strip := Control.new()
+		controls.add_child(strip)
+		place(strip,180,745,1205,119)
+		_bind_bench_drag(strip,-1,-1)
+	for i in range(2):
+		var face: int = g.get("bench",[-1,-1])[i]
+		var b := button(controls,"选牌" if bench_slot == i else "＋",bench_click.bind(i))
+		place(b,41+i*66,765,58,81)
+		b.disabled = not enabled
+		b.tooltip_text = "手牌拖入或点选放入。下次主动摸牌前轮转，点槽可取回。"
+		if face >= 0:
+			b.text = ""
+			b.draw.connect(func():
+				var area := Rect2(3,3,52,70)
+				Art.face(b,area,face)
+				if face == g.wildcard:
+					Art.wildcard_corner(b,font,area))
+		if enabled:
+			_bind_bench_drag(b,face,i)
+
+func _bind_bench_drag(control: Control, face: int, slot: int) -> void:
+	var start := Callable()
+	if face >= 0:
+		start = func(_pos):
+			var preview := HandTile.new()
+			preview.tile = face
+			preview.is_wildcard = face == g.wildcard
+			preview.size = Vector2(56,82)
+			control.set_drag_preview(preview)
+			return {"bench_slot":slot,"face":face}
+	var allowed := func(_pos, payload):
+		return _bench_enabled() and payload is Dictionary and payload.has_all(["bench_slot","face"]) and ((slot < 0) != (payload.bench_slot < 0))
+	control.set_drag_forwarding(start,allowed,func(pos,payload):
+		if allowed.call(pos,payload):
+			send("bench",payload.bench_slot if slot < 0 else slot,-1 if slot < 0 else payload.face))
 
 func bench_click(i: int) -> void:
 	if g.bench[i]>=0:
@@ -274,7 +471,42 @@ func win_picker() -> void:
 	place(confirm,1033,698,225,52)
 	picker.selection_changed.connect(func(ok): confirm.disabled=not ok)
 
+func _show_settlement() -> void:
+	var last: Dictionary = g.history.back()
+	var data: Dictionary = g.settlement
+	var result := Round.new()
+	result.winner = last.winner
+	result.winning_tile = last.tile
+	result.payment = last.payment
+	result.number = g.number
+	result.dealer = data.dealer
+	result.turn = data.turn
+	result.rob_kong = data.rob_kong
+	result.wildcard = data.wildcard
+	result.scores = g.scores
+	result.opening_scores = data.opening_scores
+	result.winning_score = data.score
+	if result.winner >= 0:
+		result.hands[result.winner] = last.hand
+		result.melds[result.winner] = data.melds
+	settled_round = g.number
+	settlement = Settlement.new()
+	settlement.game = result
+	settlement.seat_titles = room.members.map(func(member): return member.name)
+	settlement.font = font
+	settlement.heading = heading
+	add_child(settlement)
+	settlement.completed.connect(_close_settlement)
+	place(button(settlement,"跳过动画",settlement.finish),1020,811,180,48)
+
+func _close_settlement() -> void:
+	remove_child(settlement)
+	settlement.queue_free()
+	settlement = null
+
 func score_controls() -> void:
+	if g.has("settlement") and settled_round != int(g.number):
+		_show_settlement()
 	var final_hand: bool = g.stage=="finished"
 	place(label(controls,"三局总决算" if final_hand else "第 %d 局结算" % g.number,40),95,120,820,66)
 	for i in range(4):

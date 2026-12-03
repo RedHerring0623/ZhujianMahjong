@@ -91,6 +91,12 @@ func _draw() -> void:
 func _draw_augment(event: Dictionary, t: float) -> void:
 	var ink: Color = Augments.CARDS[event.id].color
 	var count: int = event.after.size()
+	if count == 0:
+		var width := maxf(260,font.get_string_size(event.caption,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x+48)
+		var banner := Rect2(720-width/2,336-8*sin(t*PI),width,62)
+		Art.box(self,banner,Color("#112e2d"),12,ink)
+		Art.centered(self,font,banner,event.caption,22,ink)
+		return
 	var area := Layout.augment_tray(count)
 	Art.box(self, area, Color("#112e2d"), 16, ink)
 	Art.centered(self, font, Rect2(area.position, Vector2(area.size.x, 48)), event.caption, 22, ink)

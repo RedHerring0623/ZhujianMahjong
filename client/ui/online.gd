@@ -16,13 +16,14 @@ var room_code := ""
 var data := {}
 var registering := false
 var board: Board
+var end_button: Button
 
 func _ready() -> void:
 	super()
 	add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(notice)
-	place(notice,60,854,1300,38)
+	place(notice,252,854,700,38)
 	notice.add_theme_color_override("font_color",Art.GOLD)
 	add_child(api)
 	api.timeout = 20
@@ -87,8 +88,15 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 		if route != "state" or notice.text in ["连接中断，正在尝试重连…","正在连接服务器…"]:
 			notice.text = "邀请已发送" if route == "challenge" else ""
 		if data != reply:
+			var previous = data.get("room")
 			data = reply
 			render()
+			if previous is Dictionary and previous.get("status") == "playing" and room_returned_to_waiting(previous.code):
+				notice.text = "房主已提前结束对局，已完成的局已结算。"
+
+func room_returned_to_waiting(code: String) -> bool:
+	var room = data.get("room")
+	return room is Dictionary and room.code == code and room.status == "waiting"
 
 func clear_page() -> void:
 	for n in page.get_children():
@@ -121,6 +129,7 @@ func render() -> void:
 	var room = data.get("room")
 	if room != null and room.has("game") and board != null:
 		board.update_room(room)
+		end_button.visible = room.get("can_end_match",false)
 		return
 	clear_page()
 	if room != null and room.has("game"):
@@ -130,6 +139,16 @@ func render() -> void:
 		board.leave.connect(func(): request("leave",{"code":room.code}))
 		page.add_child(board)
 		board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var confirm := ConfirmationDialog.new()
+		confirm.title = "提前结束对局"
+		confirm.dialog_text = "只结算已打完的局，所有玩家将回到本房间。"
+		confirm.ok_button_text = "结束对局"
+		confirm.cancel_button_text = "继续玩"
+		confirm.confirmed.connect(func(): request("end_match",{"code":board.room.code,"rev":int(board.room.rev)}))
+		page.add_child(confirm)
+		end_button = button(page,"提前结束对局",func(): confirm.popup_centered())
+		place(end_button,44,848,192,46)
+		end_button.visible = room.get("can_end_match",false)
 		var away := button(page,"暂离牌桌",func(): get_tree().change_scene_to_file("res://menu.tscn"))
 		away.tooltip_text = "座位会保留，重新登录即可回来"
 		place(away,1244,847,150,48)
