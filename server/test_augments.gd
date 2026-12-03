@@ -31,6 +31,13 @@ func _check_item_move() -> void:
 	restored.restore(state.save())
 	check(restored.view(2).item_wait == 6 and not restored.move(2, command), "item cooldown survives reconnect")
 
+	g.powers[1].augment = Cards.Id.CHEF
+	g.powers[1].item_wait = -1
+	g.augment_pools[2] = [Cards.Id.COPY,Cards.Id.CHEF]
+	g.powers[2].item_waits[Cards.Id.CHEF] = -1
+	restored.restore(state.save())
+	check(restored.game.item_wait(1,Cards.Id.CHEF) == 4 and restored.game.item_wait(2,Cards.Id.CHEF) == 4,"used legacy spatulas recharge for both primary and additional cards")
+
 func _check_motion() -> void:
 	var state := MatchState.new()
 	state.start(["甲","乙","丙","丁"])
@@ -174,6 +181,88 @@ func _check_stacking() -> void:
 	var score := g._score(0)
 	check(not score.is_empty() and score.details.get("独自升级")==20 and score.details.get("这是“万”！")==3 and score.details.get("飞升 ×2")*2==score.fan,"sum suit and earned fan before doubling")
 
+func _mouse(at: Vector2, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.position=at
+	e.button_index=MOUSE_BUTTON_LEFT
+	e.pressed=down
+	root.push_input(e,true)
+
+func _drag(source: Vector2, target: Vector2) -> void:
+	_mouse(source,true)
+	var previous := source
+	for at: Vector2 in [source + (target-source).normalized()*24, target]:
+		var move := InputEventMouseMotion.new()
+		move.position = at
+		move.relative = at - previous
+		move.button_mask = MOUSE_BUTTON_MASK_LEFT
+		root.push_input(move,true)
+		previous = at
+		await process_frame
+	_mouse(target,false)
+	await process_frame
+
+func _check_dance_and_settlement() -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	var g := state.game
+	var seat := 2
+	g.turn = seat
+	g.effect_seat = seat
+	g.effect_card = Cards.Id.LAST_DANCE
+	g.phase = Round.Phase.EXCHANGE
+	g.number = 3
+	g.wildcard = 33
+	g.augment_pools[seat] = [Cards.Id.LAST_DANCE, Cards.Id.CHEF]
+	g.hands[seat] = [1,2,5,5,7,9,11,18,21,25,27,28,33]
+	g.powers[seat].exchange_pool = [3,8,10]
+	var board := Board.new()
+	board.room = {"rev":1,"code":"TEST","members":[{"name":"A"},{"name":"B"},{"name":"C"},{"name":"D"}],
+		"game":JSON.parse_string(JSON.stringify(state.view(seat)))}
+	root.add_child(board)
+	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var moves := []
+	board.play.connect(func(command): moves.append(command))
+	check(board.item_bar.toggle.disabled and board.item_bar.card == Cards.Id.CHEF,"item bar stays visible during exchange")
+	for step in range(3):
+		await process_frame
+		var buttons := board.controls.get_children().filter(func(node): return node is Board.HandTile)
+		var pool_tile: Button = buttons[board.g.hand.size()]
+		var hand_tile: Button = buttons[0]
+		var from := pool_tile.get_global_rect().get_center()
+		var to := hand_tile.get_global_rect().get_center()
+		if step == 0:
+			to = Vector2(1350,805)
+		if step == 2:
+			await _drag(to,from)
+		else:
+			await _drag(from,to)
+		check(moves.size() == step+1,"each dance drag sends exactly one move")
+		if moves.size() != step+1:
+			board.free()
+			return
+		var expected: int = -1 if step == 0 else board._hand_order(board.g)[0]
+		check(moves.back().op == "swap" and moves.back().value == 0 and moves.back().extra == expected,"use server tile indices in both directions")
+		check(state.move(seat,moves.back()),"server accepts the dragged exchange")
+		var update := board.room.duplicate(true)
+		update.rev += 1
+		update.game = JSON.parse_string(JSON.stringify(state.view(seat)))
+		board.update_room(update)
+	g.phase = Round.Phase.FINISHED
+	state.advance()
+	var result := board.room.duplicate(true)
+	result.rev += 1
+	result.game = JSON.parse_string(JSON.stringify(state.view(seat)))
+	board.update_room(result)
+	board._process(60)
+	board.update_room(result)
+	check(is_instance_valid(board.settlement) and board.controls.get_child_count() == 0,"finished breakdown stays above scores through polling")
+	var next: Button = board.settlement.find_children("*","Button",true,false)[0]
+	check(next.text == "下一步","advance button appears after breakdown")
+	next.pressed.emit()
+	check(board.settlement == null and board.controls.get_child_count() > 0,"next opens per-hand scores")
+	board.free()
+
 func _check_pool_ui() -> void:
 	var state := MatchState.new()
 	state.stage = "play"
@@ -191,6 +280,13 @@ func _check_pool_ui() -> void:
 	board.play.connect(func(action): sent.append(action))
 	board.item_bar.used.emit(0,1)
 	check(board.item_bar.card == Cards.Id.COPY and sent[0].card == Cards.Id.COPY,"second item sends its own card id")
+	state.game.turn = 1
+	state.events[0].clear()
+	var update := board.room.duplicate(true)
+	update.rev += 1
+	update.game = JSON.parse_string(JSON.stringify(state.view(0)))
+	board.update_room(update)
+	check(is_instance_valid(board.item_bar) and board.item_bar.toggle.disabled,"show owned items on another seat's turn")
 	board.free()
 
 func _run() -> void:
@@ -199,6 +295,7 @@ func _run() -> void:
 	_check_five_hands()
 	_check_stacking()
 	_check_pool_ui()
+	await _check_dance_and_settlement()
 	_check_item_move()
 	_check_oracle()
 	var state := MatchState.new()

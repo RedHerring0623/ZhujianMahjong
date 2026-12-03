@@ -22,6 +22,7 @@ func _ready() -> void:
 	super()
 	add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(notice)
 	place(notice,252,854,700,38)
 	notice.add_theme_color_override("font_color",Art.GOLD)
@@ -48,7 +49,7 @@ func request(route: String, payload := {}) -> void:
 	if not token.is_empty():
 		headers.append("Authorization: Bearer "+token)
 	pending = route
-	if route!="state":
+	if route in ["login","register"]:
 		notice.text = "正在连接服务器…"
 	var err := api.request(endpoint+"/api/"+route,headers,HTTPClient.METHOD_POST,JSON.stringify(payload))
 	if err != OK:

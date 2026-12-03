@@ -228,7 +228,10 @@ def legal_move(g):
         if g["kongs"]:
             return {"op":"kong","value":0}
         hand = g["hand"]
-        playable = [f for f in hand if g["meld_discard"] or hand.count(f)>g["locks"].count(f)]
+        playable = hand.copy()
+        if not g["meld_discard"]:
+            for face in g["locks"]:
+                playable.remove(face)
         def utility(f):
             return 99*(f==g["wildcard"])+3*hand.count(f)+sum(
                 1 for other in hand if f<27 and f//9==other//9 and 0<abs(f-other)<=2)

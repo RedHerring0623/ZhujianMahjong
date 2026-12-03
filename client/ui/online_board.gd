@@ -46,7 +46,7 @@ func update_room(value: Dictionary) -> void:
 	var same_decision: bool = not first and room.game.has("input_rev") and room.game.input_rev == value.game.get("input_rev")
 	var previous_rev := int(room.rev)
 	room = value
-	if is_instance_valid(settlement) and room.game.stage == "draft":
+	if is_instance_valid(settlement) and (room.game.stage == "draft" or settled_round != int(room.game.number)):
 		_close_settlement()
 	if room.game.stage == "draft" or (not first and g.number != room.game.number):
 		motion.reset()
@@ -257,7 +257,7 @@ func hint() -> String:
 	match int(g.phase):
 		Round.Phase.REFORGE: return "点选最多七张手牌，再确认变形"
 		Round.Phase.CONVERT: return "选择一张手牌变为癞子"
-		Round.Phase.EXCHANGE: return "选择一张摸牌" if g.needs_draw else ("点击要换出的手牌" if pool_slot>=0 else "选择换牌区的一张牌")
+		Round.Phase.EXCHANGE: return "选择一张摸牌" if g.needs_draw else ("点击要换出的手牌" if pool_slot>=0 else "拖动手牌与换牌区的牌交换，或点击选牌")
 		Round.Phase.STARGAZE: return "观星 · 排列牌墙顶"
 	if not g.get("pair", []).is_empty():
 		return "点选两张手牌，一起打出" if g.get("supplement_for_pair", false) else "摸入%s、%s · 选两张打出" % [Tiles.title(g.pair[0]), Tiles.title(g.pair[1])]
@@ -307,12 +307,34 @@ func _claim_button(actions: Control, caption: String, choice: Dictionary, callba
 		b.custom_minimum_size.x = width + 36 + faces.size()*26
 		Art.add_claim_preview(b,faces)
 
+func _make_items(can_use: bool) -> void:
+	var items := Array(_cards(g)).filter(func(card): return Cards.ITEMS.has(card))
+	if items.is_empty():
+		return
+	if selected_item not in items:
+		selected_item = items[0]
+	item_bar = ItemBar.new()
+	var wait := int(g.get("item_waits",{}).get(str(selected_item),g.get("item_wait",0)))
+	item_bar.configure(selected_item,wait,can_use)
+	item_bar.used.connect(func(source,target): play.emit({"op":"item","card":selected_item,"value":source,"extra":target}))
+	if items.size() > 1:
+		var selector := OptionButton.new()
+		for id in items:
+			selector.add_item(Cards.ITEMS[id],id)
+		selector.select(items.find(selected_item))
+		selector.item_selected.connect(func(i): selected_item = items[i]; refresh())
+		item_bar.add_child(selector)
+		item_bar.move_child(selector,1)
+	controls.add_child(item_bar)
+	place(item_bar,265,854,955,42)
+
 func table_controls() -> void:
 	if _cards(g).has(Cards.Id.PANDORA):
 		_make_bench()
 	if motion.kind() != Motion.Kind.IDLE:
 		if motion.kind() != Motion.Kind.DEAL and not (motion.kind() == Motion.Kind.DRAW and motion.queue[0].seat == 0):
 			_make_hand(false)
+		_make_items(false)
 		return
 	var card_info := Control.new()
 	var rules := PackedStringArray()
@@ -331,25 +353,6 @@ func table_controls() -> void:
 	controls.add_child(actions)
 	place(actions,440,545 if g.claims.size() > 5 else 653,924,105)
 	var own: bool = g.actor == g.seat
-	if own and g.phase == Round.Phase.DISCARD:
-		var items := Array(_cards(g)).filter(func(card): return Cards.ITEMS.has(card))
-		if not items.is_empty():
-			if selected_item not in items:
-				selected_item = items[0]
-			if items.size() > 1:
-				var selector := OptionButton.new()
-				for id in items:
-					selector.add_item(Cards.ITEMS[id],id)
-				selector.select(items.find(selected_item))
-				selector.item_selected.connect(func(i): selected_item = items[i]; refresh())
-				controls.add_child(selector)
-				place(selector,255,852,200,42)
-			item_bar = ItemBar.new()
-			var wait := int(g.get("item_waits",{}).get(str(selected_item),g.get("item_wait",0)))
-			item_bar.configure(selected_item,wait)
-			item_bar.used.connect(func(source,target): play.emit({"op":"item","card":selected_item,"value":source,"extra":target}))
-			controls.add_child(item_bar)
-			place(item_bar,485,854,735,42)
 	if own and not g.get("preview", []).is_empty():
 		var stars := Stargaze.new()
 		stars.tiles = g.preview
@@ -359,7 +362,13 @@ func table_controls() -> void:
 	if own and not g.get("pair", []).is_empty():
 		var submit := button(actions,"打出两张（%d/2）" % selected.size(),send.bind("discard_pair",-1,-1,selected.map(func(i): return int(g.hand[i]))))
 		submit.disabled = selected.size() != 2
+	if own and g.phase == Round.Phase.EXCHANGE:
+		var strip := Control.new()
+		controls.add_child(strip)
+		place(strip,180,745,1205,119)
+		_bind_exchange_drag(strip,false,-1)
 	_make_hand(true)
+	_make_items(own and g.phase == Round.Phase.DISCARD)
 	if g.win: button(actions,"自摸胡牌",choose_win.bind(-1))
 	for i in range(g.kongs.size()):
 		var kong: Dictionary = g.kongs[i]
@@ -380,7 +389,8 @@ func table_controls() -> void:
 		var width := minf(53,1120.0/maxi(1,g.pool.size()))
 		for i in range(g.pool.size()):
 			var rect := Rect2(720-g.pool.size()*width/2+i*width,346-12*int(i==pool_slot),width-3,67)
-			tile_button(-1,g.pool[i],rect,pool_click.bind(i),true)
+			var b := tile_button(-1,g.pool[i],rect,pool_click.bind(i),true)
+			_bind_exchange_drag(b,true,i)
 		button(actions,"完成交换",send.bind("finish_exchange")).disabled = g.needs_draw
 
 func _make_hand(interactive: bool) -> void:
@@ -392,11 +402,35 @@ func _make_hand(interactive: bool) -> void:
 		var face: int = g.hand[idx]
 		var locked := locks.has(face)
 		locks.erase(face)
-		var enabled: bool = interactive and (bench_slot>=0 or (g.actor == g.seat and (int(g.phase) in [Round.Phase.REFORGE,Round.Phase.CONVERT] or pool_slot>=0 or (g.phase==Round.Phase.DISCARD and (not locked or g.meld_discard)))))
+		var enabled: bool = interactive and (bench_slot>=0 or (g.actor == g.seat and (int(g.phase) in [Round.Phase.REFORGE,Round.Phase.CONVERT,Round.Phase.EXCHANGE] or (g.phase==Round.Phase.DISCARD and (not locked or g.meld_discard)))))
 		var b := tile_button(idx,face,Layout.hand_slot(i,order.size(),right.size()),hand_click.bind(idx,locked),enabled,locked)
-		if interactive and _bench_enabled():
+		if interactive and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE:
+			_bind_exchange_drag(b,false,idx)
+		elif interactive and _bench_enabled():
 			b.disabled = false
 			_bind_bench_drag(b,face,-1)
+
+func _bind_exchange_drag(control: Control, pool: bool, index: int) -> void:
+	var start := Callable()
+	if index >= 0:
+		start = func(_pos):
+			var preview := HandTile.new()
+			preview.tile = g.pool[index] if pool else g.hand[index]
+			preview.is_wildcard = preview.tile == g.wildcard
+			preview.size = Vector2(56,82)
+			control.set_drag_preview(preview)
+			return {"exchange_pool":pool,"index":index}
+	var allowed := func(_pos, payload):
+		if motion.kind() != Motion.Kind.IDLE or g.phase != Round.Phase.EXCHANGE or g.actor != g.seat:
+			return false
+		if not (payload is Dictionary and payload.has_all(["exchange_pool","index"])) or payload.exchange_pool == pool:
+			return false
+		return not pool if g.needs_draw else index >= 0
+	control.set_drag_forwarding(start,allowed,func(pos,payload):
+		if allowed.call(pos,payload):
+			var pool_index: int = index if pool else payload.index
+			var hand_index: int = payload.index if pool else index
+			send("swap",pool_index,-1 if g.needs_draw else hand_index))
 
 func _bench_enabled() -> bool:
 	return _cards(g).has(Cards.Id.PANDORA) and not picking_win and motion.kind() == Motion.Kind.IDLE and int(g.phase) in [Round.Phase.DISCARD,Round.Phase.CLAIM]
@@ -462,7 +496,9 @@ func hand_click(idx: int, locked: bool) -> void:
 		return
 	if bench_slot>=0: send("bench",bench_slot,face)
 	elif g.phase==Round.Phase.REFORGE: toggle(idx,7)
-	elif g.phase==Round.Phase.EXCHANGE: send("swap",pool_slot,idx)
+	elif g.phase == Round.Phase.EXCHANGE:
+		if pool_slot >= 0 and not g.needs_draw:
+			send("swap",pool_slot,idx)
 	elif g.phase==Round.Phase.CONVERT: send("convert",face)
 	elif not g.get("pair", []).is_empty(): toggle(idx,2)
 	else: send("discard",face,int(locked))
@@ -523,8 +559,14 @@ func _show_settlement() -> void:
 	settlement.font = font
 	settlement.heading = heading
 	add_child(settlement)
-	settlement.completed.connect(_close_settlement)
-	place(button(settlement,"跳过动画",settlement.finish),1020,811,180,48)
+	var next := button(settlement,"跳过动画",func():
+		if settlement.finished():
+			_close_settlement()
+			refresh()
+		else:
+			settlement.finish())
+	settlement.completed.connect(func(): next.text = "下一步")
+	place(next,1020,811,180,48)
 
 func _close_settlement() -> void:
 	remove_child(settlement)
@@ -534,6 +576,8 @@ func _close_settlement() -> void:
 func score_controls() -> void:
 	if g.has("settlement") and settled_round != int(g.number):
 		_show_settlement()
+	if is_instance_valid(settlement):
+		return
 	var final_hand: bool = g.stage=="finished"
 	place(label(controls,"%d 局总决算" % g.get("total_hands",3) if final_hand else "第 %d 局结算" % g.number,40),95,120,820,66)
 	var pool_titles := PackedStringArray()

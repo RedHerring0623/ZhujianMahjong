@@ -28,7 +28,7 @@ var fan_slots: Array[Control] = []
 var pop: Node2D
 var active_fan := -1
 var total_at := 0.0
-var payment_at := 0.27
+var payment_visible := false
 var fan_scroll: ScrollContainer
 
 func _ready() -> void:
@@ -38,10 +38,19 @@ func _ready() -> void:
 		_prepare_fans()
 		total_at = FIRST_FAN + names.size() * FAN_STEP + 0.18
 		_stage(total_at, Vector2(1007,399), _draw_total)
-		payment_at = total_at + 0.66
-	var y := 635 if game.winner >= 0 else 285
-	_stage(payment_at, Vector2(80,y), _draw_payment)
-	duration = payment_at + FADE
+	duration = total_at + FADE
+
+func show_payment() -> void:
+	if not finished() or payment_visible:
+		return
+	payment_visible = true
+	for child in get_children():
+		child.hide()
+	var layer := Node2D.new()
+	layer.position = Vector2(80,255)
+	add_child(layer)
+	layer.draw.connect(_draw_payment.bind(layer))
+	queue_redraw()
 
 func _stage(at: float, pos: Vector2, paint: Callable, parent: Node = self) -> void:
 	var layer := Node2D.new()
@@ -238,6 +247,9 @@ func _draw_payment(layer: Node2D) -> void:
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#102b25"))
 	Art.label(self, font, Vector2(82,56), "%s风圈　/　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number], 20, Art.GOLD)
+	if payment_visible:
+		Art.label(self, heading, Vector2(80,120), "本局分数结算", 42, PAPER)
+		return
 	var title := "牌墙摸尽 · 流局"
 	if game.winner >= 0:
 		title = seat_titles[game.winner] + "胡牌了"

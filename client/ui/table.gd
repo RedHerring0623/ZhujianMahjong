@@ -183,7 +183,7 @@ func _process(delta: float) -> void:
 		game.self_win()
 		_refresh()
 	else:
-		var kongs := game.own_kongs()
+		var kongs := game.bot_kongs()
 		if not kongs.is_empty():
 			game.declare_kong(kongs[0])
 		else:
@@ -390,8 +390,10 @@ func _refresh() -> void:
 			add_child(settlement)
 			move_child(settlement, controls.get_index())
 			settlement.completed.connect(_refresh)
-		if settlement.finished():
+		if settlement.payment_visible:
 			_button("开始下一局", Rect2(1158,812,200,50), _continue_hand, true)
+		elif settlement.finished():
+			_button("下一步", Rect2(1158,812,200,50), func(): settlement.show_payment(); _refresh(), true)
 		else:
 			_button("跳过动画", Rect2(1158,812,200,50), settlement.finish)
 		return
@@ -401,6 +403,13 @@ func _refresh() -> void:
 	_make_hand(draggable)
 	if game.augment == Augments.Id.PANDORA:
 		_make_bench(busy)
+	if Augments.ITEMS.has(game.augment):
+		item_bar = ItemBar.new()
+		item_bar.configure(game.augment, game.item_wait(0,game.augment), not busy and game.phase == Round.Phase.DISCARD and game.turn == 0)
+		item_bar.position = Vector2(705, 855)
+		item_bar.size = Vector2(540, 40)
+		item_bar.used.connect(func(source, target): game.use_item(source, target); _refresh())
+		controls.add_child(item_bar)
 	if busy:
 		return
 	if game.phase == Round.Phase.STARGAZE and game.turn == 0:
@@ -435,13 +444,6 @@ func _refresh() -> void:
 			actions.append([caption, action, option.kind == "win", _option_tiles(option)])
 		actions.append(["过", _resolve.bind({}), false, []])
 	elif game.phase == Round.Phase.DISCARD and game.turn == 0:
-		if Augments.ITEMS.has(game.augment):
-			item_bar = ItemBar.new()
-			item_bar.configure(game.augment, game.powers[0].get("item_wait", 0))
-			item_bar.position = Vector2(705, 855)
-			item_bar.size = Vector2(540, 40)
-			item_bar.used.connect(func(source, target): game.use_item(source, target); _refresh())
-			controls.add_child(item_bar)
 		if game.can_self_win():
 			actions.append(["自摸胡牌", _request_win, true, []])
 		for option in game.own_kongs():

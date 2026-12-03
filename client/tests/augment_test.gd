@@ -193,13 +193,14 @@ func _items() -> void:
 			Augments.Id.FORGE: check(g.drawn == 32, "forge target")
 			Augments.Id.CHEF: check(g.drawn / 9 == 2 and g.drawn != 32, "spatula suit")
 		check(not g.use_item(0, 1), "no immediate reuse")
-		var wait_count := 8 if card == Augments.Id.FORGE else 6
+		var wait_count: int = {Augments.Id.FORGE:8, Augments.Id.COPY:6, Augments.Id.CHEF:4}[card]
 		for i in range(wait_count):
 			g.phase = Round.Phase.DISCARD
+			check(not g.use_item(0,1), "item stays locked until its last required discard")
 			g.hands[0].append(4)
 			check(g.discard(4), "recharge on own discard")
 		g.phase = Round.Phase.DISCARD
-		check(g.use_item(0, 1) == (card != Augments.Id.CHEF), "item recharge duration")
+		check(g.use_item(0, 1), "item recharge duration")
 		g.start_hand()
 		check(g.powers[0].item_wait == 0, "items start ready each hand")
 
@@ -751,6 +752,7 @@ func _new_card_controls() -> void:
 				g._draw(0)
 				table._refresh()
 				_click(_button(table.controls,"跳过动画"))
+				_click(_button(table.controls,"下一步"))
 				_click(_button(table.controls,"开始下一局"))
 				for i in range(5):
 					await _drag(_hand_point(0), Layout.augment_slot(i,5).get_center())

@@ -70,8 +70,8 @@ func _initialize() -> void:
 				g.resolve(choices)
 			elif g.can_self_win():
 				g.self_win()
-			elif not g.own_kongs().is_empty():
-				g.declare_kong(g.own_kongs()[0])
+			elif not g.bot_kongs().is_empty():
+				g.declare_kong(g.bot_kongs()[0])
 			elif not g.double_draws.is_empty():
 				var first := g.bot_discard()
 				g.discard_pair([first,g.bot_discard(first)])

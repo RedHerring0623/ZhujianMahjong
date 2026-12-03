@@ -11,9 +11,13 @@ var toggle := Button.new()
 var prompt := Label.new()
 var suits := HBoxContainer.new()
 
-func configure(id: int, wait_count: int) -> void:
+func configure(id: int, wait_count: int, can_use := true) -> void:
 	card = id
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	alignment = BoxContainer.ALIGNMENT_END
+	var title := Label.new()
+	title.text = "道具栏"
+	add_child(title)
 	add_child(prompt)
 	add_child(suits)
 	for i in range(4):
@@ -25,6 +29,8 @@ func configure(id: int, wait_count: int) -> void:
 	toggle.icon = CardPanel.ICONS[card]
 	toggle.expand_icon = true
 	toggle.custom_minimum_size = Vector2(158, 40)
+	toggle.disabled = not can_use
+	toggle.tooltip_text = Cards.rule(card)
 	toggle.text = Cards.ITEMS[card]
 	if wait_count != 0:
 		toggle.text += " · 已用" if wait_count < 0 else " · 还需出%d张" % wait_count

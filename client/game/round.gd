@@ -572,7 +572,7 @@ func use_item(source: int, target := -1, card := -1) -> bool:
 				if face != wildcard and face != before:
 					choices.append(face)
 			after = choices[rng.randi_range(0, choices.size()-1)]
-			_set_item_wait(turn,card,-1)
+			_set_item_wait(turn,card,4)
 		Augments.Id.COPY:
 			if target < 0 or target >= hand.size() or target == source or before == wildcard or hand[target] == wildcard:
 				return false
@@ -991,10 +991,88 @@ func _remove_tile(seat: int, face: int, use_lock := true) -> void:
 	if powers[seat].bench.has(face) and hands[seat].count(face) < powers[seat].bench.count(face):
 		powers[seat].bench[powers[seat].bench.find(face)] = -1
 
+# These plans use only the bot's own tiles, exposed groups and the wall count.
+enum BotPattern { STANDARD, SEVEN_PAIRS, ALL_PUNGS, PURE_SUIT, MIXED_SUIT }
+
+func _bot_plan(seat: int) -> Dictionary:
+	var plan := {"pattern":BotPattern.STANDARD, "suit":-1}
+	if wall.size() < 24 or powers[seat].dance_finished:
+		return plan
+	var pairs := 0
+	var sets := 0
+	var paired_faces := 0
+	var suits := [0,0,0,0]
+	var exposed := [0,0,0,0]
+	var chow := false
+	var counts := Tiles.counts(hands[seat])
+	for tile in range(34):
+		if tile == wildcard:
+			continue
+		var n := counts[tile]
+		suits[tile / 9] += n
+		pairs += n / 2
+		paired_faces += int(n >= 2)
+		sets += int(n >= 3)
+	for meld in melds[seat]:
+		var family: int = int(meld.tiles[0]) / 9
+		exposed[family] += 1
+		suits[family] += 3
+		chow = chow or meld.kind == "chow"
+		sets += int(meld.kind != "chow")
+	var suit := 0
+	for i in [1,2]:
+		if suits[i] > suits[suit]:
+			suit = i
+	var suit_allowed: bool = exposed[suit] + exposed[3] == melds[seat].size()
+	if suit_allowed and exposed[3] == 0 and suits[suit] >= 9:
+		plan.pattern = BotPattern.PURE_SUIT
+		plan.suit = suit
+	elif melds[seat].is_empty() and pairs >= 4 and (sets <= 1 or pairs >= 5):
+		plan.pattern = BotPattern.SEVEN_PAIRS
+	elif not chow and sets >= 1 and paired_faces + melds[seat].size() >= 4:
+		plan.pattern = BotPattern.ALL_PUNGS
+	elif suit_allowed and suits[suit] >= 6 and suits[3] >= 2 and suits[suit] + suits[3] >= 10:
+		plan.pattern = BotPattern.MIXED_SUIT
+		plan.suit = suit
+	return plan
+
+func _bot_wants_suit(plan: Dictionary, tile: int) -> bool:
+	return tile / 9 == plan.suit or (plan.pattern == BotPattern.MIXED_SUIT and tile >= 27)
+
+func bot_kongs() -> Array:
+	var options := own_kongs()
+	if options.is_empty():
+		return options
+	var plan := _bot_plan(turn)
+	if plan.pattern == BotPattern.SEVEN_PAIRS:
+		return []
+	if plan.suit >= 0:
+		return options.filter(func(option): return _bot_wants_suit(plan,option.tile))
+	return options
+
 func bot_claim(seat: int) -> Dictionary:
 	var options := claims(seat)
+	if options.is_empty():
+		return {}
+	var plan := _bot_plan(seat)
 	var best := {}
+	var best_fan := -1
 	for option in options:
+		var face: int = option.get("tile",offered)
+		if option.kind == "win":
+			var fan: int = _score(seat,face).fan
+			# With time to improve a promising hand, pass a small discard win.
+			var target_fan := 6 if plan.pattern in [BotPattern.ALL_PUNGS, BotPattern.MIXED_SUIT] else 8
+			if plan.pattern != BotPattern.STANDARD and wall.size() >= 40 and fan < target_fan and not rob_kong:
+				continue
+			if fan > best_fan:
+				best = option
+				best_fan = fan
+			continue
+		if plan.pattern == BotPattern.SEVEN_PAIRS or (plan.pattern == BotPattern.ALL_PUNGS and option.kind == "chow"):
+			continue
+		if plan.suit >= 0 and not _bot_wants_suit(plan,face):
+			continue
 		if PRIORITY[option.kind] > PRIORITY.get(best.get("kind", "pass"), 0):
 			best = option
 	return best
@@ -1017,6 +1095,7 @@ func bot_discard(exclude_one := -1) -> int:
 		for hint in hints:
 			if playable.has(hint):
 				return hint
+	var plan := _bot_plan(turn)
 	var avoid_wildcard := playable.count(wildcard) < playable.size()
 	var lowest := INF
 	var selected: int = playable[0]
@@ -1024,7 +1103,11 @@ func bot_discard(exclude_one := -1) -> int:
 		if tile == wildcard and avoid_wildcard:
 			continue
 		var value := float(count[tile] - 1) * 3.0
-		if tile < 27:
+		if plan.suit >= 0 and _bot_wants_suit(plan,tile):
+			value += 6.0
+		if plan.pattern == BotPattern.SEVEN_PAIRS:
+			value = 8.0 if count[tile] % 2 == 0 else 0.0
+		elif tile < 27 and plan.pattern != BotPattern.ALL_PUNGS:
 			for offset in [-2, -1, 1, 2]:
 				var other: int = tile + offset
 				if other >= 0 and other < 27 and other / 9 == tile / 9 and count[other] > 0:

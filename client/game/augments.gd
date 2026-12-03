@@ -33,7 +33,7 @@ const CARDS := {
 	Id.ORACLE: {"title":"请神上身", "rule":"为你标记出最佳弃牌", "color":Color("#c5b6fb")},
 	Id.GROWTH: {"title":"爆炸式增长", "rule":"前四次主动摸牌必得手牌中最多的一类。并列时均可摸入，墙内该类已尽则额外生成。", "color":Color("#ecc478")},
 	Id.FORGE: {"title":"便携锻炉", "rule":"出牌前用锤子将一张手牌变成癞子。每打出八张牌可再次使用。", "color":Color("#ecc478")},
-	Id.CHEF: {"title":"厨神阿福", "rule":"每盘可用一次金铲铲，将一张手牌变成指定类别的一张其他基础牌，结果不会是癞子。", "color":Color("#ecc478")},
+	Id.CHEF: {"title":"厨神阿福", "rule":"金铲铲将一张手牌随机变为指定类别（万、筒、条、字）的一张其他非癞子牌。每次使用后，自己再打出四张牌即可再次使用。", "color":Color("#ecc478")},
 	Id.COPY: {"title":"妮蔻之助", "rule":"先选要改变的牌，再选要复制的手牌。两张都不能是癞子。每打出六张牌可再次使用。", "color":Color("#ecc478")},
 	Id.SWAP_CHARACTERS: {"title":"置换“万”", "rule":"起手和之后摸到的万牌都会变成其他类别的随机基础牌，结果不会是癞子。", "color":Color("#ecc478")},
 	Id.SWAP_DOTS: {"title":"置换“筒”", "rule":"起手和之后摸到的筒牌都会变成其他类别的随机基础牌，结果不会是癞子。", "color":Color("#ecc478")},

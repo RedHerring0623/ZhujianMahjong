@@ -25,6 +25,7 @@ func _initialize() -> void:
 	check(Tiles.chow_starts([7,8,10,11], 9) == [9], "suit boundary")
 	check(Tiles.chow_starts([0,1,3,4], 2) == [0,1,2], "three chow choices")
 	_test_claims()
+	_test_bot_plans()
 	_test_kongs()
 	_test_finish()
 	var wins := 0
@@ -43,8 +44,8 @@ func _initialize() -> void:
 				g.resolve(choices)
 			elif g.can_self_win():
 				g.self_win()
-			elif not g.own_kongs().is_empty():
-				g.declare_kong(g.own_kongs()[0])
+			elif not g.bot_kongs().is_empty():
+				g.declare_kong(g.bot_kongs()[0])
 			else:
 				g.discard(g.bot_discard())
 			_assert_tiles(g, seed_value)
@@ -101,6 +102,32 @@ func _test_claims() -> void:
 	g.resolve({1:{"kind":"pung"},2:{"kind":"win"},3:{"kind":"win"}})
 	var fan: int = g.winning_score.get("fan", 0)
 	check(g.winner == 2 and fan >= 8 and g.scores == [-8-fan,-8,24+fan,-8], "win priority and closest winner")
+
+func _test_bot_plans() -> void:
+	var g := Round.new()
+	g.wall.resize(60)
+	g.wall.fill(22)
+	g.turn = 1
+	g.phase = Round.Phase.DISCARD
+	g.hands[1] = [0,0,0,0,8,8,11,11,21,21,5,16,28,33]
+	g.drawn = 33
+	check(not g.own_kongs().is_empty() and g.bot_kongs().is_empty(), "keep a concealed quad as two pairs for seven pairs")
+	check(g.hands[1].count(g.bot_discard()) == 1, "seven pairs discards a single")
+	g.hands[1] = [0,1,2,3,4,5,6,7,8,9,10,11,18,33]
+	check(g.bot_discard() >= 9, "preserve the dominant suit")
+	g.turn = 0
+	g.phase = Round.Phase.CLAIM
+	g.offered = 11
+	g.hands[1] = [0,1,2,3,4,5,6,7,8,9,10,27,29]
+	check(not g.claims(1).is_empty() and g.bot_claim(1).is_empty(), "reject an off-suit chow with a flush in reach")
+	g.hands[1] = [0,1,2,3,4,5,7,7,7,9,10,11,16]
+	g.offered = 16
+	check(g.claims(1).has({"kind":"win"}) and g.bot_claim(1).is_empty(), "pass a low discard win early with a plausible flush")
+	g.wall.resize(12)
+	check(g.bot_claim(1).get("kind") == "win", "accept the same small win near the end")
+	g.hands[1] = [0,1,2,3,4,5,6,7,8,9,10,27,29]
+	g.offered = 11
+	check(g.bot_claim(1).get("kind") == "chow", "late in the hand allow an ordinary chow")
 
 func _test_kongs() -> void:
 	var g := Round.new()

@@ -64,7 +64,11 @@ func _board(seat: int) -> Dictionary:
 	for owner in range(4):
 		if owner != seat and game.can_see_hand(seat, owner):
 			revealed[owner] = game.hands[owner]
-	return {"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
+	var waits := {}
+	for card in game.cards_for(seat):
+		if Cards.ITEMS.has(card):
+			waits[str(card)] = game.item_wait(seat,card)
+	return {"item_waits":waits,"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
 		"hand":game.hands[seat],"counts":game.hands.map(func(h): return h.size()),
 		"rivers":game.rivers,"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
 		"wildcard":game.wildcard,"wall":game.wall.size(),"last":game.last_play,
@@ -107,6 +111,10 @@ func restore(data: String) -> void:
 	for power in game.powers:
 		if not power.has("bonus"):
 			power.bonus = 0
+		if power.augment == Cards.Id.CHEF and power.get("item_wait",0) < 0:
+			power.item_wait = 4
+		if power.get("item_waits",{}).get(Cards.Id.CHEF,0) < 0:
+			power.item_waits[Cards.Id.CHEF] = 4
 	game.rng.state = saved[1]
 	stage = saved[2]
 	offers = saved[3]
@@ -264,8 +272,9 @@ func bot_command(seat: int) -> Dictionary:
 		Round.Phase.DISCARD:
 			if game.can_self_win():
 				return {"op":"win"}
-			if not game.own_kongs().is_empty():
-				return {"op":"kong","value":0}
+			var kongs := game.bot_kongs()
+			if not kongs.is_empty():
+				return {"op":"kong","value":game.own_kongs().find(kongs[0])}
 			var first := game.bot_discard()
 			for card in game.cards_for(seat):
 				if not Cards.ITEMS.has(card) or game.item_wait(seat,card) != 0 or first == game.wildcard:
@@ -312,10 +321,6 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 	v.merge({"offered":g.offered,"meld_discard":g.meld_discard,"bench":power.bench,"pool":power.exchange_pool,
 		"needs_draw":actor==seat and g.phase==Round.Phase.EXCHANGE and g.needs_exchange_draw(),
 		"claims":choices,"kongs":g.own_kongs() if my_discard else [],"win":my_discard and g.can_self_win()})
-	v.item_waits = {}
-	for card in g.cards_for(seat):
-		if Cards.ITEMS.has(card):
-			v.item_waits[str(card)] = g.item_wait(seat,card)
 	v.item_wait = power.get("item_wait", 0)
 	v.recommended = g.recommended_discards(seat) if my_discard else []
 	v.preview = g.wall_preview() if seat == actor else []
