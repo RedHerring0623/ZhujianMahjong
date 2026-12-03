@@ -123,5 +123,19 @@ func _run() -> void:
 	var migrated := MatchState.new()
 	migrated.restore(Marshalls.variant_to_base64(old))
 	check(migrated.view(0).bonus == 0 and migrated.game.double_draws.is_empty(), "old checkpoints initialize new fields")
+	var guided := MatchState.new()
+	guided.stage = "play"
+	guided.game.rng.seed = 417
+	guided.game.powers[1].augment = Cards.Id.GUIDED_DRAW
+	guided.game.start_hand()
+	guided.game.discard(guided.game.bot_discard())
+	var checkpoint := guided.save()
+	var replay := MatchState.new()
+	replay.restore(checkpoint)
+	guided.game.resolve({})
+	replay.game.resolve({})
+	check(guided.game.turn == 1 and guided.game.last_guided_pool >= 0, "guided draw belongs to the next seat")
+	check(guided.game.drawn == replay.game.drawn and guided.game.wall == replay.game.wall, "restoring a guided draw reproduces the physical wall")
+	check(guided.view(0).preview.is_empty(), "guided wall choices stay private")
 	print("Online augment visibility, actions, picker and checkpoints: %d failures." % failures)
 	quit(1 if failures else 0)

@@ -1,0 +1,1257 @@
+{
+  "screen": {
+    "first_seed": 0,
+    "hands_per_profile": 10000,
+    "profiles": {
+      "natural": {
+        "hands": 10000,
+        "wins": 2497,
+        "self": 687,
+        "within": 2497,
+        "draws": 60316,
+        "net": 387,
+        "fan": 17563,
+        "exhaustive": 0,
+        "draws_per_win": 24.1554,
+        "ci95": [
+          23.3104,
+          25.0004
+        ],
+        "mean_net": 0.0387,
+        "mean_fan": 7.0336,
+        "median_win_draws": 6,
+        "p90_win_draws": 9,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "quick": {
+        "hands": 10000,
+        "wins": 2923,
+        "self": 797,
+        "within": 2923,
+        "draws": 59419,
+        "net": 27030,
+        "fan": 24030,
+        "exhaustive": 0,
+        "draws_per_win": 20.3281,
+        "ci95": [
+          19.6698,
+          20.9864
+        ],
+        "mean_net": 2.703,
+        "mean_fan": 8.221,
+        "median_win_draws": 5,
+        "p90_win_draws": 9,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "ascension": {
+        "hands": 10000,
+        "wins": 2497,
+        "self": 687,
+        "within": 2497,
+        "draws": 60316,
+        "net": 405,
+        "fan": 17569,
+        "exhaustive": 0,
+        "draws_per_win": 24.1554,
+        "ci95": [
+          23.3104,
+          25.0004
+        ],
+        "mean_net": 0.0405,
+        "mean_fan": 7.036,
+        "median_win_draws": 6,
+        "p90_win_draws": 9,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "dragons": {
+        "hands": 10000,
+        "wins": 4100,
+        "self": 985,
+        "within": 4100,
+        "draws": 56543,
+        "net": 98760,
+        "fan": 45202,
+        "exhaustive": 0,
+        "draws_per_win": 13.791,
+        "ci95": [
+          13.4345,
+          14.1475
+        ],
+        "mean_net": 9.876,
+        "mean_fan": 11.0249,
+        "median_win_draws": 5.0,
+        "p90_win_draws": 8,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "40-30-20-10": {
+        "hands": 10000,
+        "wins": 6329,
+        "self": 3549,
+        "within": 6329,
+        "draws": 48192,
+        "net": 294511,
+        "fan": 79680,
+        "exhaustive": 0,
+        "draws_per_win": 7.6145,
+        "ci95": [
+          7.492,
+          7.737
+        ],
+        "mean_net": 29.4511,
+        "mean_fan": 12.5897,
+        "median_win_draws": 5,
+        "p90_win_draws": 7,
+        "pools": [
+          26009,
+          4930,
+          13743,
+          3509,
+          1,
+          0,
+          0
+        ]
+      },
+      "36-30-22-12": {
+        "hands": 10000,
+        "wins": 6243,
+        "self": 3534,
+        "within": 6243,
+        "draws": 48451,
+        "net": 283043,
+        "fan": 76185,
+        "exhaustive": 0,
+        "draws_per_win": 7.7609,
+        "ci95": [
+          7.633,
+          7.8887
+        ],
+        "mean_net": 28.3043,
+        "mean_fan": 12.2033,
+        "median_win_draws": 5,
+        "p90_win_draws": 7,
+        "pools": [
+          24363,
+          5161,
+          15413,
+          3510,
+          4,
+          0,
+          0
+        ]
+      },
+      "46-28-18-8": {
+        "hands": 10000,
+        "wins": 6349,
+        "self": 3556,
+        "within": 6349,
+        "draws": 48300,
+        "net": 300706,
+        "fan": 82242,
+        "exhaustive": 0,
+        "draws_per_win": 7.6075,
+        "ci95": [
+          7.4854,
+          7.7296
+        ],
+        "mean_net": 30.0706,
+        "mean_fan": 12.9535,
+        "median_win_draws": 5,
+        "p90_win_draws": 7,
+        "pools": [
+          28082,
+          4603,
+          12097,
+          3517,
+          1,
+          0,
+          0
+        ]
+      },
+      "48-47-4-1": {
+        "hands": 10000,
+        "wins": 6455,
+        "self": 3747,
+        "within": 6455,
+        "draws": 48067,
+        "net": 344152,
+        "fan": 97607,
+        "exhaustive": 0,
+        "draws_per_win": 7.4465,
+        "ci95": [
+          7.3306,
+          7.5624
+        ],
+        "mean_net": 34.4152,
+        "mean_fan": 15.1211,
+        "median_win_draws": 5,
+        "p90_win_draws": 7,
+        "pools": [
+          33262,
+          6344,
+          4745,
+          3712,
+          4,
+          0,
+          0
+        ]
+      },
+      "34-33-32-1": {
+        "hands": 10000,
+        "wins": 5641,
+        "self": 2420,
+        "within": 5641,
+        "draws": 50358,
+        "net": 223453,
+        "fan": 65952,
+        "exhaustive": 0,
+        "draws_per_win": 8.9271,
+        "ci95": [
+          8.7594,
+          9.0948
+        ],
+        "mean_net": 22.3453,
+        "mean_fan": 11.6915,
+        "median_win_draws": 5,
+        "p90_win_draws": 8,
+        "pools": [
+          21917,
+          5467,
+          20610,
+          2363,
+          1,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "finalists": {
+    "first_seed": 0,
+    "hands_per_profile": 10000,
+    "profiles": {
+      "paced-95": {
+        "hands": 10000,
+        "wins": 4293,
+        "self": 2174,
+        "within": 4293,
+        "draws": 55344,
+        "net": 155379,
+        "fan": 54448,
+        "exhaustive": 0,
+        "draws_per_win": 12.8917,
+        "ci95": [
+          12.5895,
+          13.1939
+        ],
+        "block_bootstrap95": [
+          12.6116,
+          13.1906
+        ],
+        "mean_net": 15.5379,
+        "mean_fan": 12.683,
+        "median_win_draws": 6,
+        "p90_win_draws": 8,
+        "pools": [
+          28728,
+          5997,
+          18477,
+          2132,
+          10,
+          0,
+          0
+        ]
+      },
+      "paced-99": {
+        "hands": 10000,
+        "wins": 4255,
+        "self": 2161,
+        "within": 4255,
+        "draws": 55583,
+        "net": 154332,
+        "fan": 54478,
+        "exhaustive": 0,
+        "draws_per_win": 13.063,
+        "ci95": [
+          12.7549,
+          13.3711
+        ],
+        "block_bootstrap95": [
+          12.7749,
+          13.3686
+        ],
+        "mean_net": 15.4332,
+        "mean_fan": 12.8033,
+        "median_win_draws": 6,
+        "p90_win_draws": 8,
+        "pools": [
+          29130,
+          5984,
+          18335,
+          2124,
+          10,
+          0,
+          0
+        ]
+      },
+      "paced-100": {
+        "hands": 10000,
+        "wins": 4238,
+        "self": 2168,
+        "within": 4238,
+        "draws": 55633,
+        "net": 153843,
+        "fan": 54408,
+        "exhaustive": 0,
+        "draws_per_win": 13.1272,
+        "ci95": [
+          12.8164,
+          13.438
+        ],
+        "block_bootstrap95": [
+          12.8368,
+          13.4384
+        ],
+        "mean_net": 15.3843,
+        "mean_fan": 12.8381,
+        "median_win_draws": 6.0,
+        "p90_win_draws": 9,
+        "pools": [
+          29193,
+          5998,
+          18302,
+          2130,
+          10,
+          0,
+          0
+        ]
+      },
+      "heroic": {
+        "hands": 10000,
+        "wins": 4337,
+        "self": 1737,
+        "within": 4337,
+        "draws": 51651,
+        "net": 110414,
+        "fan": 39095,
+        "exhaustive": 0,
+        "draws_per_win": 11.9094,
+        "ci95": [
+          11.6215,
+          12.1973
+        ],
+        "block_bootstrap95": [
+          11.62,
+          12.2067
+        ],
+        "mean_net": 11.0414,
+        "mean_fan": 9.0143,
+        "median_win_draws": 5,
+        "p90_win_draws": 8,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "solo": {
+        "hands": 10000,
+        "wins": 685,
+        "self": 685,
+        "within": 684,
+        "draws": 79401,
+        "net": 101969,
+        "fan": 64990,
+        "exhaustive": 0,
+        "draws_per_win": 115.9139,
+        "ci95": [
+          107.5609,
+          124.2668
+        ],
+        "block_bootstrap95": [
+          108.1896,
+          124.5721
+        ],
+        "mean_net": 10.1969,
+        "mean_fan": 94.8759,
+        "median_win_draws": 9,
+        "p90_win_draws": 13,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "mixed-screen": {
+    "first_seed": 0,
+    "hands_per_profile": 10000,
+    "profiles": {
+      "paced-60": {
+        "hands": 10000,
+        "wins": 2992,
+        "self": 1172,
+        "within": 2992,
+        "draws": 40314,
+        "net": 47303,
+        "fan": 32525,
+        "exhaustive": 0,
+        "draws_per_win": 13.4739,
+        "ci95": [
+          13.0683,
+          13.8796
+        ],
+        "block_bootstrap95": [
+          13.0624,
+          13.889
+        ],
+        "mean_net": 4.7303,
+        "mean_fan": 10.8707,
+        "median_win_draws": 4.0,
+        "p90_win_draws": 7,
+        "pools": [
+          19770,
+          4620,
+          14769,
+          1153,
+          2,
+          0,
+          0
+        ],
+        "available_masks": [
+          2,
+          1536,
+          65,
+          1033,
+          53,
+          24709,
+          1515,
+          7515,
+          1125,
+          442,
+          193,
+          77,
+          702,
+          509,
+          611,
+          227
+        ],
+        "paced_draws": 16852,
+        "fans": {
+          "count": 2992,
+          "mean": 10.8707,
+          "p50": 7.0,
+          "p90": 26
+        }
+      },
+      "paced-75": {
+        "hands": 10000,
+        "wins": 2842,
+        "self": 1160,
+        "within": 2842,
+        "draws": 40718,
+        "net": 40386,
+        "fan": 31116,
+        "exhaustive": 0,
+        "draws_per_win": 14.3272,
+        "ci95": [
+          13.8807,
+          14.7738
+        ],
+        "block_bootstrap95": [
+          13.8827,
+          14.7879
+        ],
+        "mean_net": 4.0386,
+        "mean_fan": 10.9486,
+        "median_win_draws": 4.0,
+        "p90_win_draws": 7,
+        "pools": [
+          20630,
+          4621,
+          14325,
+          1140,
+          2,
+          0,
+          0
+        ],
+        "available_masks": [
+          2,
+          1548,
+          69,
+          1082,
+          61,
+          25105,
+          1569,
+          7696,
+          1121,
+          437,
+          192,
+          64,
+          656,
+          428,
+          532,
+          156
+        ],
+        "paced_draws": 20677,
+        "fans": {
+          "count": 2842,
+          "mean": 10.9486,
+          "p50": 7.0,
+          "p90": 26
+        }
+      },
+      "paced-85": {
+        "hands": 10000,
+        "wins": 2733,
+        "self": 1164,
+        "within": 2733,
+        "draws": 40963,
+        "net": 35182,
+        "fan": 30077,
+        "exhaustive": 0,
+        "draws_per_win": 14.9883,
+        "ci95": [
+          14.5093,
+          15.4673
+        ],
+        "block_bootstrap95": [
+          14.5169,
+          15.4716
+        ],
+        "mean_net": 3.5182,
+        "mean_fan": 11.0051,
+        "median_win_draws": 4,
+        "p90_win_draws": 7,
+        "pools": [
+          21183,
+          4622,
+          14012,
+          1144,
+          2,
+          0,
+          0
+        ],
+        "available_masks": [
+          2,
+          1526,
+          80,
+          1089,
+          64,
+          25324,
+          1613,
+          7901,
+          1134,
+          405,
+          175,
+          58,
+          634,
+          367,
+          454,
+          137
+        ],
+        "paced_draws": 23035,
+        "fans": {
+          "count": 2733,
+          "mean": 11.0051,
+          "p50": 7,
+          "p90": 26
+        }
+      },
+      "paced-95": {
+        "hands": 10000,
+        "wins": 2615,
+        "self": 1127,
+        "within": 2615,
+        "draws": 41254,
+        "net": 27933,
+        "fan": 28999,
+        "exhaustive": 0,
+        "draws_per_win": 15.7759,
+        "ci95": [
+          15.2562,
+          16.2956
+        ],
+        "block_bootstrap95": [
+          15.2711,
+          16.2947
+        ],
+        "mean_net": 2.7933,
+        "mean_fan": 11.0895,
+        "median_win_draws": 4,
+        "p90_win_draws": 7,
+        "pools": [
+          21767,
+          4630,
+          13743,
+          1110,
+          4,
+          0,
+          0
+        ],
+        "available_masks": [
+          4,
+          1521,
+          90,
+          1115,
+          67,
+          25645,
+          1657,
+          8007,
+          1109,
+          377,
+          159,
+          45,
+          582,
+          332,
+          428,
+          116
+        ],
+        "paced_draws": 25396,
+        "fans": {
+          "count": 2615,
+          "mean": 11.0895,
+          "p50": 7,
+          "p90": 26
+        }
+      },
+      "paced-100": {
+        "hands": 10000,
+        "wins": 2560,
+        "self": 1130,
+        "within": 2560,
+        "draws": 41355,
+        "net": 24906,
+        "fan": 28267,
+        "exhaustive": 0,
+        "draws_per_win": 16.1543,
+        "ci95": [
+          15.6147,
+          16.6938
+        ],
+        "block_bootstrap95": [
+          15.6312,
+          16.6941
+        ],
+        "mean_net": 2.4906,
+        "mean_fan": 11.0418,
+        "median_win_draws": 4.0,
+        "p90_win_draws": 7,
+        "pools": [
+          22049,
+          4617,
+          13571,
+          1114,
+          4,
+          0,
+          0
+        ],
+        "available_masks": [
+          4,
+          1509,
+          89,
+          1116,
+          73,
+          25775,
+          1687,
+          8058,
+          1114,
+          358,
+          149,
+          48,
+          559,
+          296,
+          409,
+          111
+        ],
+        "paced_draws": 26508,
+        "fans": {
+          "count": 2560,
+          "mean": 11.0418,
+          "p50": 7.0,
+          "p90": 26
+        }
+      },
+      "natural": {
+        "hands": 10000,
+        "wins": 1531,
+        "self": 289,
+        "within": 1531,
+        "draws": 43300,
+        "net": -57046,
+        "fan": 9987,
+        "exhaustive": 0,
+        "draws_per_win": 28.2822,
+        "ci95": [
+          26.9604,
+          29.6039
+        ],
+        "block_bootstrap95": [
+          27.0213,
+          29.608
+        ],
+        "mean_net": -5.7046,
+        "mean_fan": 6.5232,
+        "median_win_draws": 4,
+        "p90_win_draws": 7,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "available_masks": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "paced_draws": 0,
+        "fans": {
+          "count": 1531,
+          "mean": 6.5232,
+          "p50": 5,
+          "p90": 11
+        }
+      },
+      "heroic": {
+        "hands": 10000,
+        "wins": 2862,
+        "self": 917,
+        "within": 2862,
+        "draws": 39272,
+        "net": 14292,
+        "fan": 23409,
+        "exhaustive": 0,
+        "draws_per_win": 13.7219,
+        "ci95": [
+          13.2862,
+          14.1576
+        ],
+        "block_bootstrap95": [
+          13.3437,
+          14.1469
+        ],
+        "mean_net": 1.4292,
+        "mean_fan": 8.1792,
+        "median_win_draws": 4.0,
+        "p90_win_draws": 6,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "available_masks": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "paced_draws": 0,
+        "fans": {
+          "count": 2862,
+          "mean": 8.1792,
+          "p50": 6.0,
+          "p90": 15
+        }
+      }
+    }
+  },
+  "ordinary-validation": {
+    "first_seed": 100000,
+    "hands_per_profile": 50000,
+    "profiles": {
+      "natural": {
+        "hands": 50000,
+        "wins": 12563,
+        "self": 3299,
+        "within": 12563,
+        "draws": 303529,
+        "net": 2242,
+        "fan": 87194,
+        "exhaustive": 1,
+        "draws_per_win": 24.1606,
+        "ci95": [
+          23.7835,
+          24.5376
+        ],
+        "block_bootstrap95": [
+          23.7813,
+          24.5499
+        ],
+        "mean_net": 0.0448,
+        "mean_fan": 6.9405,
+        "median_win_draws": 6,
+        "p90_win_draws": 9,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "available_masks": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "paced_draws": 0,
+        "fans": {
+          "count": 12563,
+          "mean": 6.9405,
+          "p50": 6,
+          "p90": 12
+        },
+        "ready_times": {
+          "count": 23536,
+          "mean": 5.1314,
+          "p50": 5.0,
+          "p90": 8
+        },
+        "ready_to_self": {
+          "count": 3299,
+          "mean": 2.054,
+          "p50": 2,
+          "p90": 4
+        }
+      },
+      "heroic": {
+        "hands": 50000,
+        "wins": 21581,
+        "self": 8535,
+        "within": 21581,
+        "draws": 258066,
+        "net": 541948,
+        "fan": 192262,
+        "exhaustive": 0,
+        "draws_per_win": 11.958,
+        "ci95": [
+          11.8284,
+          12.0876
+        ],
+        "block_bootstrap95": [
+          11.8316,
+          12.0847
+        ],
+        "mean_net": 10.839,
+        "mean_fan": 8.9089,
+        "median_win_draws": 5,
+        "p90_win_draws": 8,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "available_masks": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "paced_draws": 0,
+        "fans": {
+          "count": 21581,
+          "mean": 8.9089,
+          "p50": 7,
+          "p90": 19
+        },
+        "ready_times": {
+          "count": 34528,
+          "mean": 4.0577,
+          "p50": 4.0,
+          "p90": 7
+        },
+        "ready_to_self": {
+          "count": 8535,
+          "mean": 1.8813,
+          "p50": 1,
+          "p90": 4
+        }
+      },
+      "paced-95": {
+        "hands": 50000,
+        "wins": 21581,
+        "self": 11073,
+        "within": 21581,
+        "draws": 278995,
+        "net": 791199,
+        "fan": 275211,
+        "exhaustive": 0,
+        "draws_per_win": 12.9278,
+        "ci95": [
+          12.7927,
+          13.0629
+        ],
+        "block_bootstrap95": [
+          12.7976,
+          13.0631
+        ],
+        "mean_net": 15.824,
+        "mean_fan": 12.7525,
+        "median_win_draws": 6,
+        "p90_win_draws": 9,
+        "pools": [
+          144052,
+          30747,
+          93279,
+          10872,
+          45,
+          0,
+          0
+        ],
+        "available_masks": [
+          45,
+          10045,
+          384,
+          6527,
+          851,
+          161801,
+          11592,
+          55364,
+          10846,
+          3592,
+          1506,
+          426,
+          7721,
+          3652,
+          3641,
+          1002
+        ],
+        "paced_draws": 171606,
+        "fans": {
+          "count": 21581,
+          "mean": 12.7525,
+          "p50": 8,
+          "p90": 28
+        },
+        "ready_times": {
+          "count": 30852,
+          "mean": 4.8037,
+          "p50": 5.0,
+          "p90": 7
+        },
+        "ready_to_self": {
+          "count": 11073,
+          "mean": 1.6488,
+          "p50": 1,
+          "p90": 3
+        }
+      }
+    }
+  },
+  "mixed-validation": {
+    "first_seed": 100000,
+    "hands_per_profile": 50000,
+    "profiles": {
+      "natural": {
+        "hands": 50000,
+        "wins": 7569,
+        "self": 1473,
+        "within": 7569,
+        "draws": 216833,
+        "net": -288648,
+        "fan": 50254,
+        "exhaustive": 0,
+        "draws_per_win": 28.6475,
+        "ci95": [
+          28.0457,
+          29.2493
+        ],
+        "block_bootstrap95": [
+          28.0643,
+          29.2753
+        ],
+        "mean_net": -5.773,
+        "mean_fan": 6.6395,
+        "median_win_draws": 4,
+        "p90_win_draws": 7,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "available_masks": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "paced_draws": 0,
+        "fans": {
+          "count": 7569,
+          "mean": 6.6395,
+          "p50": 5,
+          "p90": 11
+        },
+        "ready_times": {
+          "count": 15666,
+          "mean": 3.968,
+          "p50": 4.0,
+          "p90": 7
+        },
+        "ready_to_self": {
+          "count": 1473,
+          "mean": 1.6755,
+          "p50": 1,
+          "p90": 3
+        }
+      },
+      "heroic": {
+        "hands": 50000,
+        "wins": 14585,
+        "self": 4833,
+        "within": 14585,
+        "draws": 196198,
+        "net": 92176,
+        "fan": 120850,
+        "exhaustive": 0,
+        "draws_per_win": 13.452,
+        "ci95": [
+          13.263,
+          13.6411
+        ],
+        "block_bootstrap95": [
+          13.2666,
+          13.637
+        ],
+        "mean_net": 1.8435,
+        "mean_fan": 8.2859,
+        "median_win_draws": 4,
+        "p90_win_draws": 6,
+        "pools": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "available_masks": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "paced_draws": 0,
+        "fans": {
+          "count": 14585,
+          "mean": 8.2859,
+          "p50": 6,
+          "p90": 15
+        },
+        "ready_times": {
+          "count": 26715,
+          "mean": 3.405,
+          "p50": 3,
+          "p90": 6
+        },
+        "ready_to_self": {
+          "count": 4827,
+          "mean": 1.5958,
+          "p50": 1,
+          "p90": 3
+        }
+      },
+      "paced-95": {
+        "hands": 50000,
+        "wins": 12870,
+        "self": 5546,
+        "within": 12870,
+        "draws": 207639,
+        "net": 129633,
+        "fan": 147009,
+        "exhaustive": 1,
+        "draws_per_win": 16.1336,
+        "ci95": [
+          15.8938,
+          16.3734
+        ],
+        "block_bootstrap95": [
+          15.9097,
+          16.38
+        ],
+        "mean_net": 2.5927,
+        "mean_fan": 11.4226,
+        "median_win_draws": 5.0,
+        "p90_win_draws": 7,
+        "pools": [
+          109999,
+          23240,
+          68924,
+          5455,
+          15,
+          0,
+          6
+        ],
+        "available_masks": [
+          21,
+          7718,
+          379,
+          5315,
+          318,
+          128337,
+          8758,
+          40642,
+          5450,
+          1826,
+          867,
+          246,
+          3092,
+          1907,
+          2146,
+          617
+        ],
+        "paced_draws": 128296,
+        "fans": {
+          "count": 12870,
+          "mean": 11.4226,
+          "p50": 7.0,
+          "p90": 26
+        },
+        "ready_times": {
+          "count": 21390,
+          "mean": 3.9634,
+          "p50": 4.0,
+          "p90": 6
+        },
+        "ready_to_self": {
+          "count": 5546,
+          "mean": 1.4544,
+          "p50": 1.0,
+          "p90": 2
+        }
+      }
+    }
+  }
+}

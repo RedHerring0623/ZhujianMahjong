@@ -31,6 +31,7 @@ func _run() -> void:
 	_first_pung()
 	_claim_effects()
 	_stargaze()
+	_guided_draw()
 	_growth_and_replacements()
 	_items()
 	_double_draw()
@@ -58,6 +59,67 @@ func _dragons() -> void:
 	g.wildcard = 31
 	g.drawn = 0
 	check(g.can_self_win(),"fifth physical wildcard can stand for a legal face")
+
+func _guided_draw() -> void:
+	var g := Round.new()
+	g.wildcard = 32
+	g.powers[2].augment = Augments.Id.GUIDED_DRAW
+	g.hands[2] = [0,1,2,9,10,11,18,19,20,27,27,27,31]
+	g.wall = [35,31,34]
+	g._draw(2)
+	check(g.drawn==31 and g.wall.is_empty() and g.flowers[2]==[34,35],"guided draw follows the full flower chain")
+	check(g.last_guided_pool==3 and g.can_self_win(),"last tile is exclusively a self-draw")
+	g = Round.new()
+	g.augment = Augments.Id.GUIDED_DRAW
+	g.wildcard = 32
+	g.hands[0] = [0,1,2,9,10,11,18,19,20,27,27,27,31]
+	g.wall = [12,31]
+	g._draw(0,true)
+	check(g.drawn==12 and g.active_draws==0 and g.last_guided_pool==-1,"kong supplement bypasses guidance")
+	g.wall = [34,35]
+	g._draw(0)
+	check(g.phase==Round.Phase.FINISHED and g.flowers[0]==[35,34],"flowers exhaust the wall")
+	g = Round.new()
+	g.augment = Augments.Id.GUIDED_DRAW
+	g.wildcard = 33
+	g.hands[0] = [0,0,1,4,7,9,12,15,18,21,24,27,30]
+	g.wall = [28]
+	g._draw(0)
+	check(g.last_guided_pool==6 and g.drawn==28 and g.wall.is_empty(),"no reachable shape falls back to the physical draw")
+	var picked := {}
+	for seed_value in range(12):
+		g = Round.new()
+		g.augment = Augments.Id.GUIDED_DRAW
+		g.guided_hold_percent = 0
+		g.rng.seed = seed_value
+		g.start_hand()
+		picked[g.last_guided_pool] = true
+		var all := g.wall.duplicate()
+		for who in range(4):
+			all.append_array(g.hands[who])
+			all.append_array(g.flowers[who])
+		check(all.size()==144 and all.count(g.drawn)==4,"guided dealer draw conserves the physical tile")
+	check(picked.has(0) and picked.has(2),"fan and set pools reachable on opening draws")
+	var open_chows := Round.Tiles.counts([0,1,2,9,10,11,18,19,20])
+	var pair_pool := McrCalculator.guided_pools(Round.Tiles.counts([0,1,4,31]),
+		Round.Tiles.counts([2,4,29,31]),open_chows,33,3,true)
+	check((pair_pool[4]&7)==1,"pair of fives leaves a live one-two wait opposite fixed chows")
+	# Compare every live face with the real scorer, including knitted shapes,
+	# duplicate orphans, seven pairs, and both held and drawn jokers.
+	for hand in [[0,8,9,17,18,26,27,28,29,30,31,32,33],
+			[0,3,6,10,13,16,20,23,26,27,28,29,30],
+			[0,3,6,10,13,16,20,23,26,31,31,31,27],
+			[0,0,1,1,2,2,3,3,4,4,5,5,6],[0,1,2,9,10,11,18,19,20,27,27,32,31]]:
+		var counts := Round.Tiles.counts(hand)
+		var stock := PackedInt32Array()
+		var fixed := PackedInt32Array()
+		fixed.resize(34)
+		for n in counts:
+			stock.append(4-n)
+		var pools := McrCalculator.guided_pools(counts,stock,fixed,32,0,false)
+		for tile in range(34):
+			var score := Round.Scoring.evaluate(hand+[tile],[],32,tile,Round.Scoring.SELF_DRAW)
+			check(((pools[tile]&7)==3)==not score.is_empty(),"guided winning face %s + %d" % [hand,tile])
 
 func _growth_and_replacements() -> void:
 	var g := Round.new()

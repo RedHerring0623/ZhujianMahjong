@@ -2,6 +2,7 @@ extends RefCounted
 
 signal opening_dealt(player_tiles: Array)
 signal tiles_drawn(seat: int, tiles: Array)
+signal guided_draw_selected(seat: int, pool: int, available: int, held_pace: bool)
 signal meld_formed(seat: int, meld: Dictionary)
 signal augment_triggered(id: int, caption: String, old_tiles: Array, new_tiles: Array)
 
@@ -12,6 +13,9 @@ enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGA
 const PRIORITY := {"pass": 0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
 
 var rng := RandomNumberGenerator.new()
+var guided_weights := [34, 33, 32, 1]
+var guided_hold_percent := 95
+var last_guided_pool := -1
 var hands := [[], [], [], []]
 var melds := [[], [], [], []]
 var rivers := [[], [], [], []]
@@ -182,9 +186,11 @@ func _opening_pickup() -> void:
 	_draw(dealer)
 	opening_draw = true
 
-func _take_tile(seat: int, from_tail: bool, growth := false) -> int:
+func _take_tile(seat: int, from_tail: bool, growth := false, guided := false) -> int:
 	while not wall.is_empty():
 		var index := 0 if from_tail else wall.size()-1
+		if guided and wall[index] < 34:
+			_select_guided(seat, index)
 		if growth and wall[index] < 34:
 			return _take_growth(seat, index)
 		var tile: int = wall.pop_front() if from_tail else wall.pop_back()
@@ -227,6 +233,72 @@ func _replace_suit(seat: int, face: int) -> int:
 		if candidate / 9 != suit and candidate != wildcard:
 			options.append(candidate)
 	return options[rng.randi_range(0, options.size()-1)]
+
+func _select_guided(seat: int, index: int) -> void:
+	var stock := PackedInt32Array()
+	stock.resize(34)
+	for face: int in wall:
+		if face < 34:
+			stock[face] += 1
+	var fixed := PackedInt32Array()
+	fixed.resize(34)
+	var has_chow := false
+	for meld in melds[seat]:
+		has_chow = has_chow or meld.kind == "chow"
+		for face: int in meld.tiles:
+			fixed[face] += 1
+	var classes := McrCalculator.guided_pools(Tiles.counts(hands[seat]), stock, fixed, wildcard, melds[seat].size(), has_chow)
+	var pools := [[], [], [], [], [], []]
+	var shaping := [[], [], [], [], [], []]
+	var has_shaping := false
+	for face in range(classes.size()):
+		if stock[face] and (classes[face] & 7) == 3:
+			if _score_hand(seat, hands[seat]+[face], face, -1, false, wall.size()-1).is_empty():
+				classes[face] = 6
+	for i in range(wall.size()):
+		var face: int = wall[i]
+		if face < classes.size():
+			var pool := classes[face] & 7
+			if pool < pools.size():
+				pools[pool].append(i)
+			if pool < 3 and (classes[face] & 8) == 0:
+				shaping[pool].append(i)
+				has_shaping = true
+	last_guided_pool = 6
+	# Derive an independent roll from checkpointed state. Sampling the ability
+	# should not consume the random numbers used by the discard bot.
+	var draw_rng := RandomNumberGenerator.new()
+	draw_rng.seed = rng.state ^ (powers[seat].active_draws << 8) ^ seat
+	var available := 0
+	for i in range(4):
+		if not pools[i].is_empty():
+			available |= 1 << i
+	var held_pace := guided_hold_percent > 0 and has_shaping and draw_rng.randi_range(1,100) <= guided_hold_percent
+	if held_pace:
+		pools = shaping
+	var total := 0
+	for i in range(4):
+		if not pools[i].is_empty():
+			total += int(guided_weights[i])
+	if total:
+		var roll := draw_rng.randi_range(1, total)
+		for i in range(4):
+			if not pools[i].is_empty():
+				roll -= int(guided_weights[i])
+				if roll <= 0:
+					last_guided_pool = i
+					break
+	elif not pools[4].is_empty():
+		last_guided_pool = 4
+	elif not pools[5].is_empty():
+		last_guided_pool = 5
+	if last_guided_pool < 6:
+		var candidates: Array = pools[last_guided_pool]
+		var source: int = candidates[draw_rng.randi_range(0, candidates.size()-1)]
+		var original: int = wall[index]
+		wall[index] = wall[source]
+		wall[source] = original
+	guided_draw_selected.emit(seat, last_guided_pool, available, held_pace)
 
 func _draw(seat: int, supplement := false) -> void:
 	if not supplement:
@@ -288,7 +360,8 @@ func confirm_stargaze(order: Array) -> bool:
 
 func _perform_draw(seat: int, supplement: bool) -> void:
 	var card: int = powers[seat].augment
-	drawn = _take_tile(seat, supplement, not supplement and card == Augments.Id.GROWTH and powers[seat].active_draws <= 4)
+	var growth: bool = not supplement and card == Augments.Id.GROWTH and powers[seat].active_draws <= 4
+	drawn = _take_tile(seat, supplement, growth, not supplement and card == Augments.Id.GUIDED_DRAW)
 	if drawn < 0:
 		phase = Phase.FINISHED
 		result = "牌墙摸尽 · 流局"
@@ -349,13 +422,13 @@ func _score(seat: int, extra := -1, list_options := false) -> Dictionary:
 		best.options = options
 	return best
 
-func _score_hand(seat: int, hand: Array, win: int, extra: int, list_options: bool) -> Dictionary:
+func _score_hand(seat: int, hand: Array, win: int, extra: int, list_options: bool, wall_after := -1) -> Dictionary:
 	var flags := Scoring.SELF_DRAW if extra < 0 else 0
-	if wall.is_empty():
+	if wall_after == 0 or (wall_after < 0 and wall.is_empty()):
 		flags |= Scoring.LAST_WALL
 	if (extra < 0 and kong_draw) or (extra >= 0 and rob_kong):
 		flags |= Scoring.KONG
-	if extra < 0 and opening_draw:
+	if extra < 0 and (opening_draw or (wall_after >= 0 and seat == dealer and powers[seat].active_draws == 1 and last_river_seat == -1)):
 		flags |= Scoring.INITIAL
 	if not rob_kong:
 		var visible := 0

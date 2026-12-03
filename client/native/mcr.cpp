@@ -1,4 +1,5 @@
 #include "vendor/mahjong/fan_calculator.h"
+#include "guided_draw.h"
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
@@ -193,9 +194,34 @@ class McrCalculator : public RefCounted {
 protected:
     static void _bind_methods() {
         ClassDB::bind_static_method("McrCalculator", D_METHOD("catalog"), &McrCalculator::catalog);
+        ClassDB::bind_static_method("McrCalculator", D_METHOD("guided_pools", "hand", "stock", "fixed", "joker", "melds", "has_chow"), &McrCalculator::guided_pools);
         ClassDB::bind_static_method("McrCalculator", D_METHOD("evaluate", "hand", "packs", "wildcard", "win", "flags", "seat", "round_wind", "flowers", "list_options"), &McrCalculator::evaluate, DEFVAL(false));
     }
 public:
+    static PackedInt32Array guided_pools(const PackedInt32Array &hand, const PackedInt32Array &stock,
+            const PackedInt32Array &fixed, int joker, int melds, bool has_chow) {
+        if (hand.size() != 34 || stock.size() != 34 || fixed.size() != 34 || joker < 0 || joker >= 34 ||
+            melds < 0 || melds > 4) return {};
+        guided::Counts h{}, w{}, f{};
+        int tiles = 0;
+        for (int t = 0; t < 34; ++t) {
+            if (hand[t] < 0 || hand[t] > 13 || stock[t] < 0 || stock[t] > 4 ||
+                fixed[t] < 0 || fixed[t] > 4) return {};
+            h[t] = hand[t];
+            w[t] = stock[t];
+            f[t] = fixed[t];
+            tiles += h[t];
+        }
+        if (tiles != 13 - 3*melds || h[joker] + w[joker] > 4) return {};
+        guided::Mask advances = 0;
+        auto classes = guided::Planner(h, w, f, joker, melds, has_chow).classify(advances);
+        PackedInt32Array result;
+        for (int t = 0; t < 34; ++t) {
+            // Low three bits are the pool. Bit 3 marks a faster route to a win.
+            result.append(classes[t] | ((advances & guided::bit(t)) ? 8 : 0));
+        }
+        return result;
+    }
     static Array catalog() {
         Array result;
         for (int id = 1; id < FAN_TABLE_SIZE; ++id) {
