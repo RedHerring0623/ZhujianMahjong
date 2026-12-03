@@ -17,6 +17,7 @@ PROFILES = {"natural": (0, ""), "quick": (6, ""), "ascension": (8, ""),
             "48-47-4-1": (20,"48,47,4,1"), "34-33-32-1": (20,"34,33,32,1")}
 PROFILES["solo"] = (16, "")
 PROFILES["heroic"] = (18, "")
+PROFILES["oracle"] = (28, "")
 for pace in [40, 60, 75, 85, 90, 95, 99, 100]:
     PROFILES[f"paced-{pace}"] = (20, "34,33,32,1")
 

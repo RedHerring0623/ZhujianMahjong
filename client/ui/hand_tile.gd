@@ -5,6 +5,7 @@ var tile: int
 var locked := false
 var playable := true
 var is_wildcard := false
+var recommended := false
 var lift_tween: Tween
 var lift := 0.0:
 	set(value):
@@ -43,3 +44,7 @@ func _draw() -> void:
 		Art.wildcard_corner(self, get_theme_font("font"), rect)
 	if locked:
 		Art.lock_badge(self, get_theme_font("font"), rect)
+	if recommended:
+		var badge := Rect2(rect.position + Vector2(1,rect.size.y-24), Vector2(rect.size.x-2,21))
+		Art.box(self,badge,Color("#51346b"),4)
+		Art.centered(self,get_theme_font("font"),badge,"荐打",14,Color.WHITE)

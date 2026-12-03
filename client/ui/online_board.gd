@@ -137,6 +137,7 @@ func tile_button(index: int, tile: int, rect: Rect2, callback: Callable, enabled
 	var b := HandTile.new()
 	b.tile = tile
 	b.is_wildcard = tile == g.get("wildcard",-1)
+	b.recommended = enabled and PackedInt32Array(g.get("recommended",[])).has(tile)
 	b.locked = locked
 	b.playable = enabled
 	b.disabled = not enabled

@@ -5,6 +5,7 @@ enum Id {
 	ASCENSION, GRAB_BAG, CHARACTERS, DOTS, BAMBOO, WORTH_WAITING,
 	TRICK_BAG, STARGAZE, SOLO, OPEN_HAND, HEROIC, GLUTTON, GUIDED_DRAW,
 	GROWTH = 21, FORGE, CHEF, COPY, SWAP_CHARACTERS, SWAP_DOTS, SWAP_BAMBOO,
+	ORACLE,
 }
 
 # Card order is also the order in the test selector.
@@ -29,6 +30,7 @@ const CARDS := {
 	Id.HEROIC: {"title":"英姿", "rule":"主动摸牌时连摸两张，可分别试胡。否则选两张手牌一起打出，两张均可被应牌。", "color":Color("#86e0cc")},
 	Id.GLUTTON: {"title":"暴食", "rule":"每次成功吃牌，累计所吃弃牌点数的番数，胡牌时一并结算。", "color":Color("#eda383")},
 	Id.GUIDED_DRAW: {"title":"幸运手套", "rule":"主动摸牌时优先做番、成对或成组。有能维持向听数的做牌机会时，95% 优先选这类牌。也可摸到自摸牌。", "color":Color("#9fdaba")},
+	Id.ORACLE: {"title":"请神上身", "rule":"出牌前，根据可见牌、放铳风险与有效进张标记推荐弃牌。会考虑明牌与幸运手套。", "color":Color("#c5b6fb")},
 	Id.GROWTH: {"title":"爆炸式增长", "rule":"前四次主动摸牌必得手牌中最多的一类。并列时均可摸入，墙内该类已尽则额外生成。", "color":Color("#ecc478")},
 	Id.FORGE: {"title":"便携锻炉", "rule":"出牌前用锤子将一张手牌变成癞子。每打出八张牌可再次使用。", "color":Color("#ecc478")},
 	Id.CHEF: {"title":"厨神阿福", "rule":"每盘可用一次金铲铲，将一张手牌变成指定类别的一张其他基础牌，结果不会是癞子。", "color":Color("#ecc478")},

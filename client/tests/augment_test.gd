@@ -32,6 +32,7 @@ func _run() -> void:
 	_claim_effects()
 	_stargaze()
 	_guided_draw()
+	_oracle()
 	_growth_and_replacements()
 	_items()
 	_double_draw()
@@ -59,6 +60,35 @@ func _dragons() -> void:
 	g.wildcard = 31
 	g.drawn = 0
 	check(g.can_self_win(),"fifth physical wildcard can stand for a legal face")
+
+func _oracle() -> void:
+	var g := Round.new()
+	g.rng.seed = 6
+	g.augment = Augments.Id.ORACLE
+	g.start_hand()
+	var plain := g.recommended_discards(0)
+	g.powers[1].augment = Augments.Id.GUIDED_DRAW
+	var rng_before := g.rng.state
+	var wall_before := g.wall.duplicate()
+	var gloves := g.recommended_discards(0)
+	check(plain != gloves and not gloves.is_empty(),"guided opponent changes forecast on the same sampled hidden deals")
+	check(g.rng.state == rng_before and g.wall == wall_before,"oracle leaves RNG and wall untouched")
+	g.wall.reverse()
+	g.hands[1].fill(28)
+	g._oracle_state.clear()
+	check(g.recommended_discards(0) == gloves,"hidden faces and actual wall order cannot influence recomputation")
+	g.powers[1].augment = Augments.Id.NONE
+	g.wildcard = 33
+	g.hands[0] = [0,1,2,9,26]
+	g.melds[0] = [{"kind":"chow","tiles":[12,13,14]},{"kind":"chow","tiles":[18,19,20]},{"kind":"pung","tiles":[27,27,27]}]
+	g.rivers[2] = [9,9,9]
+	g.hands[1] = [10,11,3,4,5,6,7,8,21,21,21,29,29]
+	check(g.recommended_discards(0) == [9],"discard dead singleton to wait on the live face")
+	g.powers[1].augment = Augments.Id.OPEN_HAND
+	check(g.recommended_discards(0) == [26],"avoid the visible opponent's guaranteed ron on one dot")
+	check(g.bot_discard()==26 and g.recommended_discards(1).is_empty(),"only holder sees and follows the oracle")
+	g.discard(9)
+	check(g.recommended_discards(0).is_empty(),"player may ignore the suggestion and badges expire after discard")
 
 func _guided_draw() -> void:
 	var g := Round.new()
@@ -687,6 +717,17 @@ func _new_card_controls() -> void:
 		while table.motion.kind() != Motion.Kind.IDLE:
 			table._process(3)
 		match id:
+			Augments.Id.ORACLE:
+				g.turn = 0
+				g.phase = Round.Phase.DISCARD
+				g.hands[0] = [0,1,2,3,4,5,12,13,14,20,21,22,27,28]
+				g.melds[0] = []
+				g.drawn = 28
+				table._refresh()
+				var hints := g.recommended_discards(0)
+				check(not hints.is_empty() and _hand_buttons().size()==14,"oracle computes recommendations for displayed hand")
+				for tile in _hand_buttons():
+					check(tile.recommended == hints.has(tile.tile),"local recommendation matches the displayed face")
 			Augments.Id.FORGE, Augments.Id.CHEF, Augments.Id.COPY:
 				g.hands[0] = [0, 9, 18, 30]
 				g.phase = Round.Phase.DISCARD

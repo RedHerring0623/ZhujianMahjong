@@ -532,6 +532,7 @@ func _make_hand(draggable: bool) -> void:
 			values.remove_at(draw_index)
 		right_count = 0
 	var locks := _hand_locks(values)
+	var recommended := game.recommended_discards(0) if motion.kind() == Motion.Kind.IDLE else []
 	for index in range(values.size()):
 		var slot := Layout.hand_slot(index, values.size(), right_count)
 		var b := HandTile.new()
@@ -540,6 +541,7 @@ func _make_hand(draggable: bool) -> void:
 			slot.position.y -= 15
 		b.tile = values[index]
 		b.is_wildcard = b.tile == game.wildcard
+		b.recommended = recommended.has(b.tile)
 		b.locked = locks[index] != 0
 		b.add_theme_font_override("font", font)
 		b.playable = game.turn == 0 and game.phase == Round.Phase.DISCARD and motion.kind() == Motion.Kind.IDLE

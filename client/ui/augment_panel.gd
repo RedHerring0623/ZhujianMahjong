@@ -33,6 +33,7 @@ const ICONS := {
 	Augments.Id.SWAP_DOTS: preload("res://assets/augments/suit.png"),
 	Augments.Id.SWAP_BAMBOO: preload("res://assets/augments/suit.png"),
 	Augments.Id.GUIDED_DRAW: preload("res://assets/augments/suit.png"),
+	Augments.Id.ORACLE: preload("res://assets/augments/stargaze.png"),
 }
 const PAGE_SIZE := 4
 var page := 0

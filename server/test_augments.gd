@@ -33,6 +33,7 @@ func _check_item_move() -> void:
 
 func _run() -> void:
 	_check_item_move()
+	_check_oracle()
 	var state := MatchState.new()
 	state.stage = "play"
 	var g := state.game
@@ -139,3 +140,27 @@ func _run() -> void:
 	check(guided.view(0).preview.is_empty(), "guided wall choices stay private")
 	print("Online augment visibility, actions, picker and checkpoints: %d failures." % failures)
 	quit(1 if failures else 0)
+
+func _check_oracle() -> void:
+	var match_state := MatchState.new()
+	match_state.stage = "play"
+	var g := match_state.game
+	g.rng.seed = 13
+	g.augment = Cards.Id.ORACLE
+	g.start_hand()
+	var own := match_state.view(0)
+	check(not own.recommended.is_empty() and match_state.view(1).recommended.is_empty(),"only the acting oracle receives hints")
+	var replay := MatchState.new()
+	replay.restore(match_state.save())
+	check(replay.view(0).recommended == own.recommended,"oracle recommendations survive reconnect")
+	var board := Board.new()
+	board.room = {"rev":1,"code":"TEST","members":[{"name":"A"},{"name":"B"},{"name":"C"},{"name":"D"}],
+		"game":JSON.parse_string(JSON.stringify(own))}
+	root.add_child(board)
+	var marked := []
+	for b in board.controls.get_children():
+		if b is Board.HandTile and b.recommended:
+			marked.append(b.tile)
+	for tile in own.recommended:
+		check(marked.count(tile)==g.hands[0].count(tile),"JSON client marks every suggested copy")
+	board.free()

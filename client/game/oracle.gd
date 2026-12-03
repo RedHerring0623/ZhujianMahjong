@@ -1,0 +1,148 @@
+extends RefCounted
+
+const Cards = preload("res://game/augments.gd")
+const Tiles = preload("res://game/tiles.gd")
+const SAMPLES := 24
+
+# Everything the estimator can see is passed explicitly. Never copy the live
+# wall, hidden hands, or match RNG into a hypothetical round.
+static func recommend(state: Dictionary, round_script: Script) -> Array:
+	var seat: int = state.seat
+	var unseen := PackedInt32Array()
+	unseen.resize(34)
+	unseen.fill(4)
+	var fixed := PackedInt32Array()
+	fixed.resize(34)
+	var has_chow := false
+	for who in range(4):
+		for tile in state.visible[who] + state.rivers[who]:
+			unseen[tile] = maxi(0, unseen[tile]-1)
+		for meld in state.melds[who]:
+			if who == seat and meld.kind == "chow":
+				has_chow = true
+			for tile in meld.tiles:
+				unseen[tile] = maxi(0, unseen[tile]-1)
+				if who == seat:
+					fixed[tile] += 1
+	var routes := McrCalculator.discard_routes(Tiles.counts(state.visible[seat]), unseen, fixed,
+		state.joker, state.melds[seat].size(), has_chow)
+	if routes.is_empty():
+		return []
+	var population := []
+	for tile in range(34):
+		for copy in range(unseen[tile]):
+			population.append(tile)
+	var flowers := []
+	for tile in range(34,42):
+		if not state.seen_flowers.has(tile):
+			flowers.append(tile)
+	var progress := PackedFloat64Array()
+	var wins := PackedFloat64Array()
+	var losses := PackedInt32Array()
+	var known_loss := PackedByteArray()
+	progress.resize(34)
+	wins.resize(34)
+	losses.resize(34)
+	known_loss.resize(34)
+	var sampler := RandomNumberGenerator.new()
+	sampler.seed = hash([seat,state.dealer,state.number,state.joker,state.visible[seat]])
+	var retained := {}
+	for drop in routes:
+		retained[drop] = state.visible[seat].duplicate()
+		retained[drop].erase(drop)
+	for trial in range(SAMPLES):
+		var sim = round_script.new()
+		sim.rng.seed = sampler.randi()
+		sim.wildcard = state.joker
+		sim.dealer = state.dealer
+		sim.number = state.number
+		sim.melds = state.melds
+		sim.rivers = state.rivers.duplicate(true)
+		var bag := population.duplicate()
+		_shuffle(bag,sampler)
+		for who in range(4):
+			sim.powers[who].augment = state.cards[who]
+			sim.hands[who] = state.visible[who].duplicate()
+			if who != seat and sim.hands[who].is_empty():
+				for i in range(mini(state.counts[who],bag.size())):
+					sim.hands[who].append(bag.pop_back())
+		bag.append_array(flowers)
+		_shuffle(bag,sampler)
+		# Generated/transformed tiles can make the four-copy prior disagree
+		# with the public wall length. Never fill this gap from the live wall.
+		sim.wall = bag.slice(0,mini(bag.size(),state.wall_size))
+		var danger := PackedByteArray()
+		danger.resize(34)
+		for drop in routes:
+			sim.rivers[seat].append(drop)
+			for who in range(4):
+				if who != seat and not sim._score(who,drop).is_empty():
+					danger[drop] = 1
+					if not state.visible[who].is_empty():
+						known_loss[drop] = 1
+			sim.rivers[seat].pop_back()
+			losses[drop] += danger[drop]
+		# Project one uninterrupted rotation. Share the same opponent draws
+		# and discards across alternatives. The final own draw is integrated
+		# over the remaining wall rather than sampling just one tile.
+		var resolved := danger.duplicate()
+		var interrupted := false
+		for offset in range(1,4):
+			var who := (seat+offset)%4
+			sim._draw(who)
+			if sim.drawn < 0 or sim.can_self_win():
+				interrupted = true
+				break
+			var offered: int = sim.bot_discard()
+			sim.discard(offered)
+			for drop in routes:
+				if resolved[drop] or routes[drop][0] != 1 or not (routes[drop][1] & (1 << offered)):
+					continue
+				sim.rivers[seat].append(drop)
+				var score: Dictionary = sim._score_hand(seat,retained[drop]+[offered],offered,offered,false)
+				sim.rivers[seat].pop_back()
+				if not score.is_empty():
+					wins[drop] += 1.0
+					resolved[drop] = 1
+		var stock := PackedInt32Array()
+		stock.resize(34)
+		var total := 0
+		for tile in sim.wall:
+			if tile < 34:
+				stock[tile] += 1
+				total += 1
+		if not interrupted and total > 0:
+			for drop in routes:
+				if resolved[drop]:
+					continue
+				var outs: int = routes[drop][1]
+				var copies := 0
+				for t in range(34):
+					if outs & (1 << t):
+						copies += stock[t]
+				progress[drop] += float(copies)/total
+				if routes[drop][0] == 1:
+					wins[drop] += float(copies)/total
+
+	var best := []
+	var result := []
+	for drop in routes:
+		var rank := [-int(known_loss[drop])]
+		rank.append(roundi(wins[drop]*1000000))
+		if state.wall_size > 3:
+			rank.append(-int(routes[drop][0]))
+			rank.append(roundi(progress[drop]*1000000))
+		rank.append(-losses[drop])
+		if best.is_empty() or best < rank:
+			best = rank
+			result = [drop]
+		elif best == rank:
+			result.append(drop)
+	return result
+
+static func _shuffle(bag: Array, rng: RandomNumberGenerator) -> void:
+	for i in range(bag.size()-1,0,-1):
+		var j := rng.randi_range(0,i)
+		var tile: int = bag[i]
+		bag[i] = bag[j]
+		bag[j] = tile

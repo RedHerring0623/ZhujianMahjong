@@ -9,6 +9,7 @@ signal augment_triggered(id: int, caption: String, old_tiles: Array, new_tiles: 
 const Tiles = preload("res://game/tiles.gd")
 const Scoring = preload("res://game/scoring.gd")
 const Augments = preload("res://game/augments.gd")
+const Oracle = preload("res://game/oracle.gd")
 enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGAZE }
 const PRIORITY := {"pass": 0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
 
@@ -16,6 +17,8 @@ var rng := RandomNumberGenerator.new()
 var guided_weights := [34, 33, 32, 1]
 var guided_hold_percent := 95
 var last_guided_pool := -1
+var _oracle_state := {}
+var _oracle_faces := []
 var hands := [[], [], [], []]
 var melds := [[], [], [], []]
 var rivers := [[], [], [], []]
@@ -562,6 +565,25 @@ func _offer_discards(tiles: Array) -> void:
 func can_see_hand(viewer: int, owner: int) -> bool:
 	return viewer == owner or powers[viewer].augment == Augments.Id.OPEN_HAND or powers[owner].augment == Augments.Id.OPEN_HAND
 
+func recommended_discards(seat: int) -> Array:
+	if seat != turn or phase != Phase.DISCARD or powers[seat].augment != Augments.Id.ORACLE:
+		return []
+	var visible := []
+	var cards := []
+	var seen_flowers := []
+	for who in range(4):
+		visible.append(hands[who] if can_see_hand(seat,who) else [])
+		var card: int = powers[who].augment
+		cards.append(card if card in [Augments.Id.GUIDED_DRAW, Augments.Id.SOLO] else Augments.Id.NONE)
+		seen_flowers.append_array(flowers[who])
+	var state := {"seat":seat, "dealer":dealer, "number":number, "joker":wildcard,
+		"visible":visible, "counts":hands.map(func(hand): return hand.size()), "cards":cards,
+		"melds":melds, "rivers":rivers, "seen_flowers":seen_flowers, "wall_size":wall.size()}
+	if _oracle_state != state:
+		_oracle_state = state.duplicate(true)
+		_oracle_faces = Oracle.recommend(state,get_script())
+	return _oracle_faces
+
 func claims(seat: int) -> Array:
 	var options := []
 	if phase != Phase.CLAIM or seat == turn or powers[seat].augment == Augments.Id.SOLO:
@@ -873,6 +895,10 @@ func bot_claim(seat: int) -> Dictionary:
 	return best
 
 func bot_discard(exclude_one := -1) -> int:
+	if powers[turn].augment == Augments.Id.ORACLE:
+		var hints := recommended_discards(turn)
+		if not hints.is_empty():
+			return hints[0]
 	var hand: Array = hands[turn]
 	if exclude_one >= 0:
 		hand = hand.duplicate()

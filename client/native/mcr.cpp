@@ -194,10 +194,40 @@ class McrCalculator : public RefCounted {
 protected:
     static void _bind_methods() {
         ClassDB::bind_static_method("McrCalculator", D_METHOD("catalog"), &McrCalculator::catalog);
+        ClassDB::bind_static_method("McrCalculator", D_METHOD("discard_routes", "hand", "unseen", "fixed", "joker", "melds", "has_chow"), &McrCalculator::discard_routes);
         ClassDB::bind_static_method("McrCalculator", D_METHOD("guided_pools", "hand", "stock", "fixed", "joker", "melds", "has_chow"), &McrCalculator::guided_pools);
         ClassDB::bind_static_method("McrCalculator", D_METHOD("evaluate", "hand", "packs", "wildcard", "win", "flags", "seat", "round_wind", "flowers", "list_options"), &McrCalculator::evaluate, DEFVAL(false));
     }
 public:
+    // Each legal discard yields the shortest reachable distance and a 34-bit
+    // mask of faces that shorten it. Stock is the viewer's unseen population.
+    static Dictionary discard_routes(const PackedInt32Array &hand, const PackedInt32Array &unseen,
+            const PackedInt32Array &fixed, int joker, int melds, bool has_chow) {
+        if (hand.size() != 34 || unseen.size() != 34 || fixed.size() != 34 ||
+                joker < 0 || joker >= 34 || melds < 0 || melds > 4) return {};
+        guided::Counts h{}, w{}, f{};
+        int tiles = 0;
+        for (int t = 0; t < 34; ++t) {
+            h[t] = hand[t]; w[t] = unseen[t]; f[t] = fixed[t];
+            if (h[t] < 0 || h[t] > 14 || w[t] < 0 || w[t] > 4 || f[t] < 0 || f[t] > 4) return {};
+            tiles += h[t];
+        }
+        if (tiles != 14 - 3 * melds || h[joker] + w[joker] > 4) return {};
+        guided::Planner planner(h, w, f, joker, melds, has_chow);
+        Dictionary result;
+        for (int t = 0; t < 34; ++t) {
+            if (!h[t]) continue;
+            int &count = t == joker ? planner.own_jokers : planner.held[t];
+            --count;
+            auto route = planner.evaluate(t).overall();
+            ++count;
+            PackedInt64Array pair;
+            pair.append(route.cost);
+            pair.append(static_cast<int64_t>(route.outs));
+            result[t] = pair;
+        }
+        return result;
+    }
     static PackedInt32Array guided_pools(const PackedInt32Array &hand, const PackedInt32Array &stock,
             const PackedInt32Array &fixed, int joker, int melds, bool has_chow) {
         if (hand.size() != 34 || stock.size() != 34 || fixed.size() != 34 || joker < 0 || joker >= 34 ||

@@ -232,6 +232,7 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 		"needs_draw":actor==seat and g.phase==Round.Phase.EXCHANGE and g.needs_exchange_draw(),
 		"claims":choices,"kongs":g.own_kongs() if my_discard else [],"win":my_discard and g.can_self_win()})
 	v.item_wait = power.get("item_wait", 0)
+	v.recommended = g.recommended_discards(seat) if my_discard else []
 	v.bonus = power.bonus
 	v.pair = g.double_draws if my_discard else []
 	v.supplement_for_pair = my_discard and not v.pair.is_empty() and g.supplement_for_pair
