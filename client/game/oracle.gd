@@ -24,8 +24,35 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 				unseen[tile] = maxi(0, unseen[tile]-1)
 				if who == seat:
 					fixed[tile] += 1
-	var routes := McrCalculator.discard_routes(Tiles.counts(state.visible[seat]), unseen, fixed,
-		state.joker, state.melds[seat].size(), has_chow)
+	var hand: Array = state.visible[seat]
+	var playable := hand.duplicate()
+	for locked in state.get("locks",[]):
+		playable.erase(locked)
+	var paired: bool = state.get("paired",false)
+	var first_faces := [-1]
+	if paired:
+		first_faces.clear()
+		for tile in playable:
+			if tile not in first_faces:
+				first_faces.append(tile)
+	var drops := []
+	var routes := []
+	var retained := []
+	for first in first_faces:
+		var remaining := hand.duplicate()
+		var legal := playable.duplicate()
+		if paired:
+			remaining.erase(first)
+			legal.erase(first)
+		var choices := McrCalculator.discard_routes(Tiles.counts(remaining),unseen,fixed,state.joker,state.melds[seat].size(),has_chow)
+		for last in choices:
+			if last not in legal or (paired and last < first):
+				continue
+			drops.append([first,last] if paired else [last])
+			routes.append(choices[last])
+			var kept := remaining.duplicate()
+			kept.erase(last)
+			retained.append(kept)
 	if routes.is_empty():
 		return []
 	var population := []
@@ -40,16 +67,12 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 	var wins := PackedFloat64Array()
 	var losses := PackedInt32Array()
 	var known_loss := PackedByteArray()
-	progress.resize(34)
-	wins.resize(34)
-	losses.resize(34)
-	known_loss.resize(34)
+	progress.resize(routes.size())
+	wins.resize(routes.size())
+	losses.resize(routes.size())
+	known_loss.resize(routes.size())
 	var sampler := RandomNumberGenerator.new()
 	sampler.seed = hash([seat,state.dealer,state.number,state.joker,state.visible[seat]])
-	var retained := {}
-	for drop in routes:
-		retained[drop] = state.visible[seat].duplicate()
-		retained[drop].erase(drop)
 	for trial in range(SAMPLES):
 		var sim = round_script.new()
 		sim.rng.seed = sampler.randi()
@@ -61,7 +84,7 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 		var bag := population.duplicate()
 		_shuffle(bag,sampler)
 		for who in range(4):
-			sim.powers[who].augment = state.cards[who]
+			sim.augment_pools[who] = state.cards[who]
 			sim.hands[who] = state.visible[who].duplicate()
 			if who != seat and sim.hands[who].is_empty():
 				for i in range(mini(state.counts[who],bag.size())):
@@ -71,16 +94,27 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 		# Generated/transformed tiles can make the four-copy prior disagree
 		# with the public wall length. Never fill this gap from the live wall.
 		sim.wall = bag.slice(0,mini(bag.size(),state.wall_size))
-		var danger := PackedByteArray()
-		danger.resize(34)
-		for drop in routes:
-			sim.rivers[seat].append(drop)
+		var dangerous_faces := {}
+		var known_faces := {}
+		for face in playable:
+			if dangerous_faces.has(face):
+				continue
+			dangerous_faces[face] = false
+			sim.rivers[seat].append(face)
 			for who in range(4):
-				if who != seat and not sim._score(who,drop).is_empty():
-					danger[drop] = 1
+				if who != seat and not sim._score(who,face).is_empty():
+					dangerous_faces[face] = true
 					if not state.visible[who].is_empty():
-						known_loss[drop] = 1
+						known_faces[face] = true
 			sim.rivers[seat].pop_back()
+		var danger := PackedByteArray()
+		danger.resize(routes.size())
+		for drop in range(routes.size()):
+			for face in drops[drop]:
+				if dangerous_faces[face]:
+					danger[drop] = 1
+				if known_faces.has(face):
+					known_loss[drop] = 1
 			losses[drop] += danger[drop]
 		# Project one uninterrupted rotation. Share the same opponent draws
 		# and discards across alternatives. The final own draw is integrated
@@ -95,8 +129,8 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 				break
 			var offered: int = sim.bot_discard()
 			sim.discard(offered)
-			for drop in routes:
-				if resolved[drop] or routes[drop][0] != 1 or not (routes[drop][1] & (1 << offered)):
+			for drop in range(routes.size()):
+				if sim.has_card(seat,Cards.Id.SOLO) or resolved[drop] or routes[drop][0] != 1 or not (routes[drop][1] & (1 << offered)):
 					continue
 				sim.rivers[seat].append(drop)
 				var score: Dictionary = sim._score_hand(seat,retained[drop]+[offered],offered,offered,false)
@@ -112,7 +146,7 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 				stock[tile] += 1
 				total += 1
 		if not interrupted and total > 0:
-			for drop in routes:
+			for drop in range(routes.size()):
 				if resolved[drop]:
 					continue
 				var outs: int = routes[drop][1]
@@ -126,7 +160,7 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 
 	var best := []
 	var result := []
-	for drop in routes:
+	for drop in range(routes.size()):
 		var rank := [-int(known_loss[drop])]
 		rank.append(roundi(wins[drop]*1000000))
 		if state.wall_size > 3:
@@ -135,9 +169,9 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 		rank.append(-losses[drop])
 		if best.is_empty() or best < rank:
 			best = rank
-			result = [drop]
-		elif best == rank:
-			result.append(drop)
+			result = drops[drop].duplicate()
+		elif best == rank and not paired:
+			result.append(drops[drop][0])
 	return result
 
 static func _shuffle(bag: Array, rng: RandomNumberGenerator) -> void:

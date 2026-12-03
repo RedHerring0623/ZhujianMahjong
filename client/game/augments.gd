@@ -50,6 +50,21 @@ static func rule(id: int) -> String:
 		return "起手获得五张锁定的%s牌。可用于吃碰杠，也可在吃碰杠后打出。胡牌时每张%s牌加一番（含副露）。" % [suit, suit]
 	return CARDS[id].rule
 
+# A draft must leave enough room in the 13-tile opening hand for every promised gift.
+static func can_add(owned: Array, candidate: int) -> bool:
+	if candidate in owned:
+		return false
+	var pool := owned + [candidate]
+	if Id.SOLO in pool and (Id.GLUTTON in pool or Id.WORTH_WAITING in pool):
+		return false
+	var slots := 0
+	var gifts := {Id.PATH:5, Id.QUICK_START:3, Id.ONES:3, Id.DRAGONS:4, Id.TRICK_BAG:1}
+	for card in pool:
+		slots += 5 if SUITS.has(card) else int(gifts.get(card,0))
+		if SUITS.has(card) and REPLACED_SUITS.find_key(SUITS[card]) in pool:
+			return false
+	return slots <= 13
+
 static func opening_tiles(id: int, rng: RandomNumberGenerator, wildcard: int) -> Array:
 	match id:
 		Id.TRICK_BAG:

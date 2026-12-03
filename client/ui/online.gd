@@ -186,7 +186,7 @@ func render() -> void:
 		if room.get("host_seat", room.members[0].seat) == room.seat:
 			if room.members.size() < 4:
 				button(left,"添加人机",func(): request("add_bot",{"code":room.code,"rev":int(room.rev)}))
-			button(left,"开始三局对战",func(): request("start",{"code":room.code,"rev":int(room.rev)})).disabled = room.members.size()!=4
+			button(left,"开始五局对战",func(): request("start",{"code":room.code,"rev":int(room.rev)})).disabled = room.members.size()!=4
 		else:
 			label(left,"等待房主开局",20,Art.DIM)
 		button(left,"离开房间",func(): request("leave",{"code":room.code}))

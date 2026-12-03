@@ -4,6 +4,7 @@ signal play(action: Dictionary)
 signal leave
 const ItemBar = preload("res://ui/item_bar.gd")
 var item_bar: ItemBar
+var selected_item := -1
 const Round = preload("res://game/round.gd")
 const Cards = preload("res://game/augments.gd")
 const Tiles = preload("res://game/tiles.gd")
@@ -82,11 +83,14 @@ func _process(delta: float) -> void:
 func _relative(seat: int) -> int:
 	return posmod(seat-int(g.seat),4)
 
+func _cards(board: Dictionary) -> PackedInt32Array:
+	return PackedInt32Array(board.get("cards",[board.get("card",-1)]))
+
 func _right(board: Dictionary) -> Array:
 	if board.hand.count(board.drawn) <= board.get("bench",[]).count(board.drawn):
 		return []
 	return Layout.right_draws(board.hand, board.drawn, board.get("pair", []), board.get("supplement_for_pair", false),
-		board.drawn != board.wildcard or board.card == Cards.Id.HEROIC)
+		board.drawn != board.wildcard or _cards(board).has(Cards.Id.HEROIC))
 
 func _hand_order(board: Dictionary) -> Array:
 	var order := Layout.hand_order(board.hand, board.wildcard, _right(board))
@@ -192,14 +196,18 @@ func refresh() -> void:
 func _draw() -> void:
 	if g.is_empty(): return
 	Art.label(self,heading,Vector2(56,68),"竹间麻将",38,Art.IVORY)
-	Art.label(self,font,Vector2(265,64),"房间 %s    /    第 %d 局，共三局" % [room.code,g.number],22,Art.DIM)
+	Art.label(self,font,Vector2(265,64),"房间 %s    /    第 %d / %d 局" % [room.code,g.number,g.get("total_hands",3)],22,Art.DIM)
 	if g.stage != "play": return
-	Art.label(self,font,Vector2(775,64),Cards.CARDS[int(g.card)].title,21,Art.GOLD)
-	if g.card == Cards.Id.LAST_DANCE:
-		var progress := "已停摸" if g.get("dance_finished",false) else "%d / 8 摸" % g.get("active_draws",0)
-		Art.label(self,font,Vector2(935,64),progress,19,Art.GOLD)
-	if int(g.card) in [Cards.Id.SOLO, Cards.Id.GLUTTON]:
-		Art.label(self,font,Vector2(925,64),"累计 +%d 番" % g.get("bonus",0),19,Art.GOLD)
+	var titles := PackedStringArray()
+	for card in _cards(g):
+		titles.append(Cards.CARDS[card].title)
+	Art.label(self,font,Vector2(620,45),"已选海克斯　" + " · ".join(titles),18,Art.GOLD,505)
+	var progress := PackedStringArray()
+	if _cards(g).has(Cards.Id.LAST_DANCE):
+		progress.append("已停摸" if g.get("dance_finished",false) else "最后一舞 %d / 8 摸" % g.get("active_draws",0))
+	if _cards(g).has(Cards.Id.SOLO) or _cards(g).has(Cards.Id.GLUTTON):
+		progress.append("累计 +%d 番" % g.get("bonus",0))
+	Art.label(self,font,Vector2(620,72),"　".join(progress),16,Art.DIM)
 	Art.face(self,Rect2(1132,24,32,43),g.wildcard)
 	Art.label(self,font,Vector2(1179,58),"癞子 · "+Tiles.title(g.wildcard),20,Art.IVORY)
 	felt.paint(self,font,g.wall,_relative(g.dealer),_relative(g.actor))
@@ -260,6 +268,9 @@ func draft_controls() -> void:
 	panel.online = true
 	panel.offers = g.offers
 	panel.ready_count = g.ready
+	panel.hand_number = g.number
+	for card in g.get("cards",[]):
+		panel.owned_titles.append(Cards.CARDS[int(card)].title)
 	panel.font = font
 	panel.chosen.connect(func(id): send("pick",id))
 	controls.add_child(panel)
@@ -297,16 +308,19 @@ func _claim_button(actions: Control, caption: String, choice: Dictionary, callba
 		Art.add_claim_preview(b,faces)
 
 func table_controls() -> void:
-	if g.card == Cards.Id.PANDORA:
+	if _cards(g).has(Cards.Id.PANDORA):
 		_make_bench()
 	if motion.kind() != Motion.Kind.IDLE:
 		if motion.kind() != Motion.Kind.DEAL and not (motion.kind() == Motion.Kind.DRAW and motion.queue[0].seat == 0):
 			_make_hand(false)
 		return
 	var card_info := Control.new()
-	card_info.tooltip_text = Cards.rule(int(g.card))
+	var rules := PackedStringArray()
+	for card in _cards(g):
+		rules.append(Cards.CARDS[card].title + "　" + Cards.rule(card))
+	card_info.tooltip_text = "\n".join(rules)
 	controls.add_child(card_info)
-	place(card_info,768,24,220,48)
+	place(card_info,615,12,510,62)
 	if not room.game.has("events"):
 		place(label(controls,"此服务器未提供回合动画，请更新联机服务端。",17,Art.GOLD),270,710,770,36)
 	if picking_win:
@@ -317,12 +331,25 @@ func table_controls() -> void:
 	controls.add_child(actions)
 	place(actions,440,545 if g.claims.size() > 5 else 653,924,105)
 	var own: bool = g.actor == g.seat
-	if own and g.phase == Round.Phase.DISCARD and Cards.ITEMS.has(int(g.card)):
-		item_bar = ItemBar.new()
-		item_bar.configure(int(g.card), int(g.get("item_wait", 0)))
-		item_bar.used.connect(func(source, target): send("item", source, target))
-		controls.add_child(item_bar)
-		place(item_bar, 485, 854, 735, 42)
+	if own and g.phase == Round.Phase.DISCARD:
+		var items := Array(_cards(g)).filter(func(card): return Cards.ITEMS.has(card))
+		if not items.is_empty():
+			if selected_item not in items:
+				selected_item = items[0]
+			if items.size() > 1:
+				var selector := OptionButton.new()
+				for id in items:
+					selector.add_item(Cards.ITEMS[id],id)
+				selector.select(items.find(selected_item))
+				selector.item_selected.connect(func(i): selected_item = items[i]; refresh())
+				controls.add_child(selector)
+				place(selector,255,852,200,42)
+			item_bar = ItemBar.new()
+			var wait := int(g.get("item_waits",{}).get(str(selected_item),g.get("item_wait",0)))
+			item_bar.configure(selected_item,wait)
+			item_bar.used.connect(func(source,target): play.emit({"op":"item","card":selected_item,"value":source,"extra":target}))
+			controls.add_child(item_bar)
+			place(item_bar,485,854,735,42)
 	if own and not g.get("preview", []).is_empty():
 		var stars := Stargaze.new()
 		stars.tiles = g.preview
@@ -372,7 +399,7 @@ func _make_hand(interactive: bool) -> void:
 			_bind_bench_drag(b,face,-1)
 
 func _bench_enabled() -> bool:
-	return g.card == Cards.Id.PANDORA and not picking_win and motion.kind() == Motion.Kind.IDLE and int(g.phase) in [Round.Phase.DISCARD,Round.Phase.CLAIM]
+	return _cards(g).has(Cards.Id.PANDORA) and not picking_win and motion.kind() == Motion.Kind.IDLE and int(g.phase) in [Round.Phase.DISCARD,Round.Phase.CLAIM]
 
 func _make_bench() -> void:
 	place(label(controls,"备战席",16,Art.DIM),40,730,134,30)
@@ -508,7 +535,11 @@ func score_controls() -> void:
 	if g.has("settlement") and settled_round != int(g.number):
 		_show_settlement()
 	var final_hand: bool = g.stage=="finished"
-	place(label(controls,"三局总决算" if final_hand else "第 %d 局结算" % g.number,40),95,120,820,66)
+	place(label(controls,"%d 局总决算" % g.get("total_hands",3) if final_hand else "第 %d 局结算" % g.number,40),95,120,820,66)
+	var pool_titles := PackedStringArray()
+	for card in g.get("cards",[]):
+		pool_titles.append(Cards.CARDS[int(card)].title)
+	place(label(controls,"已选海克斯　" + " · ".join(pool_titles),18,Art.GOLD),100,178,1230,32)
 	for i in range(4):
 		var x := 100+326*i
 		place(label(controls,room.members[i].name,25),x,210,294,45)
@@ -520,13 +551,13 @@ func score_controls() -> void:
 		var deltas := PackedStringArray()
 		for value in row.delta: deltas.append("%+d" % value)
 		var who: String = "" if row.winner<0 else room.members[row.winner].name+"　"
-		place(label(controls,"第 %d 局　%s%s　　%s" % [i+1,who,row.result,"  /  ".join(deltas)],22),100,396+58*i,1240,46)
+		place(label(controls,"第 %d 局　%s%s　　%s" % [i+1,who,row.result,"  /  ".join(deltas)],22),100,370+41*i,1240,40)
 	var last: Dictionary = g.history.back()
 	var details := []
 	for k in last.details: details.append("%s %d番" % [k,last.details[k]])
 	var summary := label(controls,str(last.payment)+"　"+" · ".join(details),18,Art.DIM)
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	place(summary,100,568,1230,80)
+	place(summary,100,580,1230,69)
 	if final_hand:
 		place(button(controls,"返回大厅",func(): leave.emit()),1040,735,275,56)
 	elif g.confirmed:

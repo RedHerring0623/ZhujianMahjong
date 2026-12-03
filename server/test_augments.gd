@@ -98,9 +98,107 @@ func _check_bench_controls() -> void:
 	check(event.board.bench == g.powers[2].bench and state.events[0].back().after.is_empty(),"bench playback is private")
 	board.free()
 
+func _check_five_hands() -> void:
+	var state := MatchState.new()
+	state.start(["A","B","C","D"])
+	var picks := [Cards.Id.PANDORA,Cards.Id.HEROIC,Cards.Id.FORGE]
+	for number in range(1,6):
+		if number <= 3:
+			check(state.stage == "draft","draft before each of the first three hands")
+			for seat in range(4):
+				var options: Array = state.view(seat).offers
+				check(options.size() == 3,"three draft choices")
+				for card in options:
+					check(not state.game.has_card(seat,card),"candidate is new to this seat")
+				state.offers[seat] = [picks[number-1]]
+				check(state.move(seat,{"op":"pick","value":picks[number-1]}),"pick for each seat")
+			state = _restored(state)
+		check(state.stage == "play" and state.game.number == number,"hands four and five deal immediately")
+		var pool: Array = state.view(0).cards
+		check(pool == picks.slice(0,mini(number,3)), "pool stays in acquisition order across hands")
+		var active := state.game.turn
+		var power: Dictionary = state.game.powers[active]
+		check(power.bench == [-1,-1],"per-hand bench resets")
+		if number >= 2:
+			check(state.game.double_draws.size() == 2,"second augment also affects opening draw")
+			check(state.move(active,{"op":"bench","value":0,"extra":state.game.hands[active][0]}),"first augment still accepts bench actions")
+		if number >= 3:
+			var source: int = state.game.hands[active].find_custom(func(face): return face != state.game.wildcard)
+			check(state.move(active,{"op":"item","card":Cards.Id.FORGE,"value":source}),"third augment grants its item")
+			state = _restored(state)
+			check(state.game.item_wait(active,Cards.Id.FORGE)==8 and state.game.powers[active].bench[0]>=0,"reconnect retains the pool and its hand state")
+		state.game.phase = Round.Phase.FINISHED
+		state.advance()
+		if number < 5:
+			check(state.stage == "between","wait for all players before next hand")
+			for seat in range(4):
+				check(state.move(seat,{"op":"next"}),"accept next hand")
+	check(state.stage == "finished" and state.history.size() == 5,"only the fifth settlement finishes the match")
+
+func _restored(state: RefCounted) -> MatchState:
+	var replay := MatchState.new()
+	replay.restore(state.save())
+	return replay
+
+func _check_stacking() -> void:
+	var state := MatchState.new()
+	var g := state.game
+	g.augment_pools[0] = [Cards.Id.GRAB_BAG,Cards.Id.REFORGE,Cards.Id.LAST_DANCE]
+	g.start_hand()
+	check(g.phase == Round.Phase.EXCHANGE and not g.needs_exchange_draw(),"grab bag stays distinct from last dance")
+	state = _restored(state)
+	g = state.game
+	check(g.finish_exchange() and g.phase == Round.Phase.REFORGE,"second opening effect follows first after restore")
+	check(g.reforge([]) and g.phase == Round.Phase.DISCARD,"dealer draws after all opening effects")
+	g.augment_pools[0] = [Cards.Id.FORGE,Cards.Id.COPY,Cards.Id.HEROIC]
+	g.hands[0] = [0,1,2,3]
+	g.wildcard = 33
+	g.drawn = 3
+	g.double_draws = [2,3]
+	check(g.use_item(2,-1,Cards.Id.FORGE) and g.double_draws==[33,3],"item updates a heroic draw")
+	check(g.use_item(0,1,Cards.Id.COPY),"second item has its own charge")
+	check(g.discard_pair([1,3]) and g.item_wait(0,Cards.Id.FORGE)==6 and g.item_wait(0,Cards.Id.COPY)==4,"both cooldowns count physical discards")
+	g.augment_pools[0] = [Cards.Id.HEROIC,Cards.Id.ORACLE]
+	g.hands[0] = WAITING + [2,3]
+	g.double_draws = [2,3]
+	g.drawn = 3
+	g.phase = Round.Phase.DISCARD
+	var suggested := g.recommended_discards(0)
+	check(suggested.size()==2 and g.discard_pair(suggested),"oracle recommends a legal heroic pair")
+	g.augment_pools[0] = [Cards.Id.ASCENSION,Cards.Id.SOLO,Cards.Id.CHARACTERS]
+	g.hands[0] = WAITING + [0]
+	g.double_draws.clear()
+	g.drawn = 31
+	g.wall = [0]
+	g.powers[0].bonus = 20
+	var score := g._score(0)
+	check(not score.is_empty() and score.details.get("独自升级")==20 and score.details.get("这是“万”！")==3 and score.details.get("飞升 ×2")*2==score.fan,"sum suit and earned fan before doubling")
+
+func _check_pool_ui() -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	state.game.augment_pools[0] = [Cards.Id.PANDORA,Cards.Id.FORGE,Cards.Id.COPY]
+	state.game.augment = Cards.Id.PANDORA
+	state.game.start_hand()
+	var board := Board.new()
+	board.room = {"rev":1,"code":"TEST","members":[{"name":"A"},{"name":"B"},{"name":"C"},{"name":"D"}],
+		"game":JSON.parse_string(JSON.stringify(state.view(0)))}
+	root.add_child(board)
+	check(board._bench_enabled() and board.item_bar.card == Cards.Id.FORGE,"bench and item controls coexist in JSON view")
+	var selector: OptionButton = board.controls.find_children("*","OptionButton",true,false)[0]
+	selector.item_selected.emit(1)
+	var sent := []
+	board.play.connect(func(action): sent.append(action))
+	board.item_bar.used.emit(0,1)
+	check(board.item_bar.card == Cards.Id.COPY and sent[0].card == Cards.Id.COPY,"second item sends its own card id")
+	board.free()
+
 func _run() -> void:
 	_check_motion()
 	_check_bench_controls()
+	_check_five_hands()
+	_check_stacking()
+	_check_pool_ui()
 	_check_item_move()
 	_check_oracle()
 	var state := MatchState.new()

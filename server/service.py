@@ -230,7 +230,7 @@ def room_action(db, uid, route, body):
         action = body.get("action")
         if not isinstance(action,dict) or not isinstance(action.get("op"),str):
             raise Rejected("无效操作")
-        if any(type(action.get(k,-1)) is not int or abs(action.get(k,-1))>1000000 for k in ("value","extra")):
+        if any(type(action.get(k,-1)) is not int or abs(action.get(k,-1))>1000000 for k in ("value","extra","card")):
             raise Rejected("无效选项")
         tiles = action.get("tiles",[])
         if not isinstance(tiles,list) or len(tiles)>7 or any(type(t) is not int or not 0<=t<=33 for t in tiles):

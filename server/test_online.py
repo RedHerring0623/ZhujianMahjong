@@ -77,6 +77,7 @@ class OnlineMatch(unittest.TestCase):
             self.api(3,"start",code=key,rev=room["rev"])
         room = self.api(0,"start",code=key,rev=room["rev"])["room"]
         initial_rev = room["rev"]
+        selected = [[] for _ in range(4)]
         for step in range(1200):
             views = [self.api(i,"state")["room"]["game"] for i in range(4)]
             if room["status"]=="finished":
@@ -86,11 +87,16 @@ class OnlineMatch(unittest.TestCase):
                 self.assertNotIn("hands",g)
                 self.assertNotIn("state",g)
                 if g["stage"]=="draft" and g["offers"]:
+                    self.assertLessEqual(g["number"],3)
                     self.assertEqual(len(set(g["offers"])),3)
+                    self.assertFalse(set(selected[i]).intersection(g["offers"]))
+                    selected[i].append(g["offers"][0])
                     action = {"op":"pick","value":g["offers"][0]}
                 elif g["stage"]=="between" and not g["confirmed"]:
                     action = {"op":"next","tiles":g["carry"][:5]}
                 elif g["stage"]=="play":
+                    self.assertEqual(g["cards"], selected[i])
+                    self.assertEqual(len(g["cards"]), min(g["number"],3))
                     action = legal_move(g)
                 if action is not None:
                     break
@@ -106,7 +112,7 @@ class OnlineMatch(unittest.TestCase):
                 self.assertEqual(self.api(i,"state")["room"],room)
         else:
             self.fail("match did not finish")
-        self.assertEqual(len(views[0]["history"]),3)
+        self.assertEqual(len(views[0]["history"]),5)
         for i in range(4):
             state = self.api(i,"state")
             points = sum(hand["delta"][i] for hand in views[i]["history"])
@@ -114,7 +120,7 @@ class OnlineMatch(unittest.TestCase):
             self.assertEqual(points,views[i]["scores"][i])
             self.assertIsNone(self.api(i,"leave",code=key)["room"])
         self.assertEqual(sum(views[0]["scores"]),0)
-        print(f"Four accounts, three hands, {step} actions, scores {views[0]['scores']}")
+        print(f"Four accounts, five hands, {step} actions, scores {views[0]['scores']}")
 
     def test_host_ends_match(self):
         for i in range(3):
@@ -207,7 +213,7 @@ class OnlineMatch(unittest.TestCase):
             room = self.api(0,"move",code=key,rev=room["rev"],action=action)["room"]
         else:
             self.fail("bot match did not finish")
-        self.assertEqual(len(g["history"]),3)
+        self.assertEqual(len(g["history"]),5)
         self.assertEqual(self.api(0,"state")["user"]["points"],g["scores"][0])
 
 

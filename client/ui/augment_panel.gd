@@ -39,6 +39,8 @@ const PAGE_SIZE := 4
 var online := false
 var offers := []
 var ready_count := 0
+var hand_number := 1
+var owned_titles := PackedStringArray()
 var page := 0
 var font: Font
 
@@ -84,9 +86,11 @@ func _button(caption: String, rect: Rect2, action: Callable, ink := Art.GOLD) ->
 	return b
 
 func _build_choices() -> void:
-	var title := "选择本局海克斯" if online else "海克斯测试"
+	var title := "第 %d 局 · 选择海克斯" % hand_number if online else "海克斯测试"
 	_label(title, Vector2(175,142), Vector2(900,52), 36, Art.IVORY)
 	var subtitle := "已选择  %d / 4" % ready_count if online else "任选一项开始新的测试牌局，本盘由你持有。"
+	if online and not owned_titles.is_empty():
+		subtitle += "　　 已选池：" + "、".join(owned_titles)
 	_label(subtitle, Vector2(177,202), Vector2(940,40), 20, Art.DIM)
 	var ids := offers if online else Augments.CARDS.keys()
 	var page_count := ceili(float(ids.size()) / PAGE_SIZE)

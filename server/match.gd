@@ -5,8 +5,10 @@ const Cards = preload("res://game/augments.gd")
 const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_scores","dealer","number",
 	"turn","phase","drawn","offered","rob_kong","kong_draw","opening_draw","winner","winning_tile",
 	"wildcard","winning_score","result","payment","last_play","last_river_seat","powers","opening_queue",
-	"effect_seat","meld_discard","multiplayer_names","double_draws","offered_pair","supplement_for_pair"]
+	"effect_seat","effect_card","augment_pools","meld_discard","multiplayer_names","double_draws","offered_pair","supplement_for_pair"]
 var game := Round.new()
+const DRAFT_HANDS := 3
+var total_hands := 5
 var stage := "draft"
 var offers := []
 var picked := [-1,-1,-1,-1]
@@ -62,7 +64,7 @@ func _board(seat: int) -> Dictionary:
 	for owner in range(4):
 		if owner != seat and game.can_see_hand(seat, owner):
 			revealed[owner] = game.hands[owner]
-	return {"stage":"play","seat":seat,"number":game.number,"scores":game.scores,
+	return {"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
 		"hand":game.hands[seat],"counts":game.hands.map(func(h): return h.size()),
 		"rivers":game.rivers,"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
 		"wildcard":game.wildcard,"wall":game.wall.size(),"last":game.last_play,
@@ -83,6 +85,8 @@ func draft() -> void:
 	replies.clear()
 	for seat in range(4):
 		var deck := Cards.CARDS.keys()
+		if total_hands > DRAFT_HANDS:
+			deck = deck.filter(func(card): return Cards.can_add(game.cards_for(seat),card))
 		var three := []
 		for i in range(3):
 			three.append(deck.pop_at(game.rng.randi_range(0, deck.size()-1)))
@@ -93,7 +97,7 @@ func save() -> String:
 	var fields := {}
 	for key in FIELDS:
 		fields[key] = game.get(key)
-	return Marshalls.variant_to_base64([fields, game.rng.state, stage, offers, picked, replies, divisions, carried, history])
+	return Marshalls.variant_to_base64([fields, game.rng.state, stage, offers, picked, replies, divisions, carried, history, total_hands])
 
 func restore(data: String) -> void:
 	var saved: Array = Marshalls.base64_to_variant(data)
@@ -111,14 +115,25 @@ func restore(data: String) -> void:
 	divisions = saved[6]
 	carried = saved[7]
 	history = saved[8]
+	total_hands = int(saved[9]) if saved.size() > 9 else 3
+	if not saved[0].has("effect_card"):
+		game.effect_card = game.powers[game.effect_seat].augment
+		game.opening_queue = game.opening_queue.map(func(seat): return [seat,game.powers[seat].augment])
 
 func carry_options(seat: int) -> Array:
-	if game.powers[seat].augment != Cards.Id.PATH:
+	if not game.has_card(seat,Cards.Id.PATH):
 		return []
 	var pool: Array = game.hands[seat].duplicate()
 	for meld in game.melds[seat]:
 		pool.append_array(meld.tiles)
 	return pool
+
+func _start_hand() -> void:
+	replies.clear()
+	divisions.clear()
+	game._deal_four(carried)
+	carried = [[],[],[],[]]
+	stage = "play"
 
 func move(seat: int, cmd: Dictionary) -> bool:
 	var op: String = cmd.op
@@ -133,10 +148,12 @@ func move(seat: int, cmd: Dictionary) -> bool:
 		picked[seat] = value
 		if not picked.has(-1):
 			for i in range(4):
-				game.powers[i].augment = picked[i]
-			game._deal_four(carried)
-			carried = [[],[],[],[]]
-			stage = "play"
+				if total_hands > DRAFT_HANDS:
+					game.augment_pools[i].append(picked[i])
+					game.powers[i].augment = game.augment_pools[i][0]
+				else:
+					game.powers[i].augment = picked[i]
+			_start_hand()
 		return true
 	if stage == "between":
 		var pool := carry_options(seat)
@@ -145,7 +162,10 @@ func move(seat: int, cmd: Dictionary) -> bool:
 		carried[seat] = tiles
 		replies[seat] = true
 		if replies.size() == 4:
-			draft()
+			if game.number < DRAFT_HANDS:
+				draft()
+			else:
+				_start_hand()
 		return true
 	if stage != "play":
 		return false
@@ -170,7 +190,7 @@ func move(seat: int, cmd: Dictionary) -> bool:
 	elif game.turn == seat:
 		match op:
 			"item":
-				return game.use_item(value, extra)
+				return game.use_item(value,extra,int(cmd.get("card",-1)))
 			"discard":
 				if not game.discard(value,-1,extra==1): return false
 			"discard_pair":
@@ -216,7 +236,7 @@ func advance(bots: Array = []) -> Dictionary:
 		history.append({"winner":game.winner,"result":game.result,"delta":delta,"payment":game.payment,
 			"details":game.winning_score.get("details",{}),"tile":game.winning_tile,
 			"hand":[] if game.winner < 0 else game.hands[game.winner].duplicate()})
-		stage = "finished" if game.number == 3 else "between"
+		stage = "finished" if game.number >= total_hands else "between"
 		replies.clear()
 	return pending
 
@@ -246,16 +266,17 @@ func bot_command(seat: int) -> Dictionary:
 				return {"op":"win"}
 			if not game.own_kongs().is_empty():
 				return {"op":"kong","value":0}
-			var card: int = game.powers[seat].augment
 			var first := game.bot_discard()
-			if Cards.ITEMS.has(card) and game.powers[seat].get("item_wait", 0) == 0 and first != game.wildcard:
+			for card in game.cards_for(seat):
+				if not Cards.ITEMS.has(card) or game.item_wait(seat,card) != 0 or first == game.wildcard:
+					continue
 				var hand: Array = game.hands[seat]
 				var source := hand.find(first)
 				if card == Cards.Id.FORGE:
-					return {"op":"item","value":source}
+					return {"op":"item","card":card,"value":source}
 				for target in range(hand.size()):
 					if hand[target] != first and hand[target] != game.wildcard:
-						return {"op":"item","value":source,"extra":target if card == Cards.Id.COPY else int(hand[target])/9}
+						return {"op":"item","card":card,"value":source,"extra":target if card == Cards.Id.COPY else int(hand[target])/9}
 			if not game.double_draws.is_empty():
 				return {"op":"discard_pair","tiles":[first,game.bot_discard(first)]}
 			return {"op":"discard","value":first}
@@ -263,10 +284,13 @@ func bot_command(seat: int) -> Dictionary:
 
 func view(seat: int, pending: Variant = null) -> Dictionary:
 	var g = game
-	var v := {"stage":stage,"seat":seat,"number":g.number,"scores":g.scores,"history":history,"events":events[seat]}
+	var v := {"stage":stage,"total_hands":total_hands,"cards":g.cards_for(seat).duplicate(),"seat":seat,"number":g.number,"scores":g.scores,"history":history,"events":events[seat]}
 	if stage == "draft":
 		v.number += 1
 		v.offers = offers[seat] if picked[seat] == -1 else []
+		if picked[seat] >= 0:
+			if total_hands == 3: v.cards.clear()
+			v.cards.append(picked[seat])
 		v.ready = 4-picked.count(-1)
 		return v
 	if stage != "play":
@@ -288,6 +312,10 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 	v.merge({"offered":g.offered,"meld_discard":g.meld_discard,"bench":power.bench,"pool":power.exchange_pool,
 		"needs_draw":actor==seat and g.phase==Round.Phase.EXCHANGE and g.needs_exchange_draw(),
 		"claims":choices,"kongs":g.own_kongs() if my_discard else [],"win":my_discard and g.can_self_win()})
+	v.item_waits = {}
+	for card in g.cards_for(seat):
+		if Cards.ITEMS.has(card):
+			v.item_waits[str(card)] = g.item_wait(seat,card)
 	v.item_wait = power.get("item_wait", 0)
 	v.recommended = g.recommended_discards(seat) if my_discard else []
 	v.preview = g.wall_preview() if seat == actor else []
