@@ -116,6 +116,53 @@ class OnlineMatch(unittest.TestCase):
         self.assertEqual(sum(views[0]["scores"]),0)
         print(f"Four accounts, three hands, {step} actions, scores {views[0]['scores']}")
 
+    def test_bot_room(self):
+        for i in range(2):
+            with service.database(True) as db:
+                invite = service.issue_invite(db)
+            self.tokens[i] = self.api(i,"register",name=f"玩家{i}",password="test-password",invite=invite)["token"]
+        room = self.api(0,"create")["room"]
+        key = room["code"]
+        room = self.api(0,"add_bot",code=key,rev=room["rev"])["room"]
+        room = self.api(1,"join",code=key)["room"]
+        with self.rejected():
+            self.api(1,"add_bot",code=key,rev=room["rev"])
+        self.api(0,"leave",code=key)
+        room = self.api(1,"state")["room"]
+        self.assertEqual(room["host_seat"],room["seat"])
+        self.api(1,"leave",code=key)
+        with self.rejected():
+            self.api(0,"join",code=key)
+
+        room = self.api(0,"create")["room"]
+        key = room["code"]
+        for _ in range(3):
+            room = self.api(0,"add_bot",code=key,rev=room["rev"])["room"]
+        self.assertEqual(sum(p["is_bot"] for p in room["members"]),3)
+        with self.rejected():
+            self.api(0,"add_bot",code=key,rev=room["rev"])
+        room = self.api(0,"start",code=key,rev=room["rev"])["room"]
+        for step in range(500):
+            g = room["game"]
+            if g["stage"] == "finished":
+                break
+            if g["stage"] == "draft":
+                self.assertEqual(g["ready"],3)
+                action = {"op":"pick","value":g["offers"][0]}
+            elif g["stage"] == "between":
+                self.assertEqual(g["ready"],3)
+                action = {"op":"next"}
+            else:
+                action = legal_move(g)
+            self.assertIsNotNone(action, "room is waiting on a bot")
+            if step == 5:
+                service.engine.close()
+            room = self.api(0,"move",code=key,rev=room["rev"],action=action)["room"]
+        else:
+            self.fail("bot match did not finish")
+        self.assertEqual(len(g["history"]),3)
+        self.assertEqual(self.api(0,"state")["user"]["points"],g["scores"][0])
+
 
 def legal_move(g):
     if g["claims"]:

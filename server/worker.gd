@@ -30,7 +30,22 @@ func _serve() -> void:
 			if not state.move(cmd.seat, cmd.action):
 				peer.put_utf8_string(JSON.stringify({"error":"该操作不符合当前牌局规则"}))
 				continue
-			pending = state.advance()
+		var bots := Array(PackedInt32Array(cmd.get("bots", [])))
+		var failed := false
+		while true:
+			pending = state.advance(bots)
+			var acted := false
+			for seat in bots:
+				var action := state.bot_command(seat)
+				if not action.is_empty():
+					acted = state.move(seat, action)
+					failed = not acted
+					break
+			if not acted:
+				break
+		if failed:
+			peer.put_utf8_string(JSON.stringify({"error":"人机操作失败"}))
+			continue
 		var views := []
 		for seat in range(4):
 			views.append(state.view(seat, pending))

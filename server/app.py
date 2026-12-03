@@ -114,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         if route in ("friend","decline","challenge"):
                             s.social(db,uid,route,body)
-                        elif route in ("create","join","start","move","leave"):
+                        elif route in ("create","join","add_bot","start","move","leave"):
                             s.room_action(db,uid,route,body)
                         elif route!="state":
                             raise s.Rejected("接口不存在",404)

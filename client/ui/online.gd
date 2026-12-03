@@ -162,8 +162,11 @@ func render() -> void:
 		label(left,"房间  "+room.code,34)
 		label(left,"入座 %d / 4" % room.members.size(),19,Art.DIM)
 		for p in room.members:
-			label(left,"%d 号位　%s　·　%d 积分" % [p.seat+1,p.name,p.points])
-		if room.members[0].seat == room.seat:
+			var detail := "" if p.get("is_bot", false) else "　·　%d 积分" % p.points
+			label(left,"%d 号位　%s%s" % [p.seat+1,p.name,detail])
+		if room.get("host_seat", room.members[0].seat) == room.seat:
+			if room.members.size() < 4:
+				button(left,"添加人机",func(): request("add_bot",{"code":room.code,"rev":int(room.rev)}))
 			button(left,"开始三局对战",func(): request("start",{"code":room.code,"rev":int(room.rev)})).disabled = room.members.size()!=4
 		else:
 			label(left,"等待房主开局",20,Art.DIM)

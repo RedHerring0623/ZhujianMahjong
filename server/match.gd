@@ -132,13 +132,16 @@ func move(seat: int, cmd: Dictionary) -> bool:
 	return true
 
 # Reuse the same legal replies for both arbitration and the outgoing private views.
-func advance() -> Dictionary:
+func advance(bots: Array = []) -> Dictionary:
 	var pending := {}
 	if stage != "play":
 		return pending
 	if game.phase == Round.Phase.CLAIM:
 		for seat in range(4):
 			if replies.has(seat) or seat == game.turn:
+				continue
+			if seat in bots:
+				replies[seat] = game.bot_claim(seat)
 				continue
 			var choices := game.claims(seat)
 			if not choices.is_empty():
@@ -158,6 +161,38 @@ func advance() -> Dictionary:
 		stage = "finished" if game.number == 3 else "between"
 		replies.clear()
 	return pending
+
+func bot_command(seat: int) -> Dictionary:
+	if stage == "draft" and picked[seat] == -1:
+		return {"op":"pick","value":offers[seat][0]}
+	if stage == "between" and not replies.has(seat):
+		var pool := carry_options(seat)
+		return {"op":"next","tiles":pool.slice(0,5) if pool.size() >= 5 else []}
+	if stage != "play":
+		return {}
+	if game.phase in [Round.Phase.REFORGE, Round.Phase.EXCHANGE]:
+		if game.effect_seat != seat:
+			return {}
+		if game.phase == Round.Phase.REFORGE:
+			return {"op":"reforge","tiles":game.hands[seat].slice(0,2)}
+		return {"op":"swap","value":0} if game.needs_exchange_draw() else {"op":"finish_exchange"}
+	if game.turn != seat:
+		return {}
+	match game.phase:
+		Round.Phase.STARGAZE:
+			return {"op":"stargaze","tiles":range(game.wall_preview().size())}
+		Round.Phase.CONVERT:
+			return {"op":"convert","value":game.bot_discard()}
+		Round.Phase.DISCARD:
+			if game.can_self_win():
+				return {"op":"win"}
+			if not game.own_kongs().is_empty():
+				return {"op":"kong","value":0}
+			var first := game.bot_discard()
+			if not game.double_draws.is_empty():
+				return {"op":"discard_pair","tiles":[first,game.bot_discard(first)]}
+			return {"op":"discard","value":first}
+	return {}
 
 func view(seat: int, pending: Variant = null) -> Dictionary:
 	var g = game

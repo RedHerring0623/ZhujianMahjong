@@ -124,8 +124,9 @@ def active(db, uid):
 
 
 def members(db, code):
-    return [dict(row) for row in db.execute("""SELECT seat,name,points,uid FROM seats
-        JOIN users ON users.id=seats.uid WHERE code=? ORDER BY seat""",(code,))]
+    return [dict(row) for row in db.execute("""SELECT seat, COALESCE(name, '人机 ' || (seat+1)) AS name,
+        COALESCE(points, 0) AS points, uid, uid IS NULL AS is_bot FROM seats
+        LEFT JOIN users ON users.id=seats.uid WHERE code=? ORDER BY seat""",(code,))]
 
 
 def dashboard(db, uid):
@@ -140,6 +141,7 @@ def dashboard(db, uid):
     if room:
         info = {k:room[k] for k in ("code","seat","status","rev")}
         info["members"] = members(db,room["code"])
+        info["host_seat"] = next(p["seat"] for p in info["members"] if not p["is_bot"])
         if room["views"]:
             info["game"] = json.loads(room["views"])[room["seat"]]
     return {"user":user,"friends":friends,"challenges":challenges,"room":info}
@@ -177,8 +179,9 @@ def room_action(db, uid, route, body):
             db.execute("DELETE FROM seats WHERE code=? AND uid=?",(code,uid))
             db.execute("DELETE FROM challenges WHERE code=? AND sender=?",(code,uid))
             db.execute("UPDATE rooms SET rev=rev+1 WHERE code=?", (code,))
-            if not members(db,code):
+            if not any(not p["is_bot"] for p in members(db,code)):
                 db.execute("DELETE FROM challenges WHERE code=?", (code,))
+                db.execute("DELETE FROM seats WHERE code=?", (code,))
                 db.execute("DELETE FROM rooms WHERE code=?", (code,))
         else:
             db.execute("UPDATE seats SET active=0 WHERE code=? AND uid=?",(code,uid))
@@ -191,10 +194,21 @@ def room_action(db, uid, route, body):
     if type(revision) is not int or not oldest <= revision <= room["rev"]:
         raise Rejected("牌桌已更新，请重新选择",409)
     players = members(db,code)
+    host = next(p for p in players if not p["is_bot"])
+    if route == "add_bot":
+        if status != "waiting" or uid != host["uid"]:
+            raise Rejected("只有房主可以在开局前添加人机")
+        free = set(range(4)) - {p["seat"] for p in players}
+        if not free:
+            raise Rejected("房间已满")
+        db.execute("INSERT INTO seats(code,seat,uid) VALUES(?,?,NULL)", (code,min(free)))
+        db.execute("UPDATE rooms SET rev=rev+1 WHERE code=?", (code,))
+        return
+    bots = [p["seat"] for p in players if p["is_bot"]]
     if route == "start":
-        if status != "waiting" or len(players)!=4 or players[0]["uid"]!=uid:
+        if status != "waiting" or len(players)!=4 or host["uid"]!=uid:
             raise Rejected("需坐满四人，由首位玩家开局")
-        result = engine.run({"names":[p["name"] for p in players]})
+        result = engine.run({"names":[p["name"] for p in players],"bots":bots})
         db.execute("DELETE FROM challenges WHERE code=?", (code,))
     elif route == "move" and status == "playing":
         action = body.get("action")
@@ -205,11 +219,11 @@ def room_action(db, uid, route, body):
         tiles = action.get("tiles",[])
         if not isinstance(tiles,list) or len(tiles)>7 or any(type(t) is not int or not 0<=t<=33 for t in tiles):
             raise Rejected("无效牌面")
-        result = engine.run({"state":room["state"],"seat":room["seat"],"action":action})
-        if "error" in result:
-            raise Rejected(result["error"])
+        result = engine.run({"state":room["state"],"seat":room["seat"],"action":action,"bots":bots})
     else:
         raise Rejected("当前无法执行此操作")
+    if "error" in result:
+        raise Rejected(result["error"])
     # Keep independent selections valid until the player's private decision changes.
     for seat, view in enumerate(result["views"]):
         oldest = room["rev"] + 1
@@ -227,7 +241,7 @@ def room_action(db, uid, route, body):
                (result["state"],json.dumps(result["views"],ensure_ascii=False),"finished" if finished else "playing",code))
     if finished:
         db.executemany("UPDATE users SET points=points+? WHERE id=?",
-                       [(result["scores"][p["seat"]],p["uid"]) for p in players])
+                       [(result["scores"][p["seat"]],p["uid"]) for p in players if not p["is_bot"]])
 
 
 def social(db, uid, route, body):

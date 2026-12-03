@@ -268,7 +268,7 @@ func score_controls() -> void:
 		var x := 100+326*i
 		place(label(controls,room.members[i].name,25),x,210,294,45)
 		place(label(controls,"%+d 分" % g.scores[i],36,Art.GOLD),x,267,294,55)
-		if final_hand:
+		if final_hand and not room.members[i].get("is_bot", false):
 			place(label(controls,"账户积分  %d" % room.members[i].points,19,Art.DIM),x,329,294,36)
 	for i in range(g.history.size()):
 		var row: Dictionary = g.history[i]
