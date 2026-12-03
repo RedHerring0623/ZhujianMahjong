@@ -4,6 +4,7 @@ enum Id {
 	NONE, DRAGONS, LAST_DANCE, REFORGE, PANDORA, ONES, QUICK_START, PATH,
 	ASCENSION, GRAB_BAG, CHARACTERS, DOTS, BAMBOO, WORTH_WAITING,
 	TRICK_BAG, STARGAZE, SOLO, OPEN_HAND, HEROIC, GLUTTON,
+	GROWTH = 21, FORGE, CHEF, COPY, SWAP_CHARACTERS, SWAP_DOTS, SWAP_BAMBOO,
 }
 
 # Card order is also the order in the test selector.
@@ -27,7 +28,16 @@ const CARDS := {
 	Id.OPEN_HAND: {"title":"明牌", "rule":"你能看到其余三家的手牌，他们也能看到你的手牌。", "color":Color("#9fdaba")},
 	Id.HEROIC: {"title":"英姿", "rule":"主动摸牌时连摸两张，可分别试胡。否则选两张手牌一起打出，两张均可被应牌。", "color":Color("#86e0cc")},
 	Id.GLUTTON: {"title":"暴食", "rule":"每次成功吃牌，累计所吃弃牌点数的番数，胡牌时一并结算。", "color":Color("#eda383")},
+	Id.GROWTH: {"title":"爆炸式增长", "rule":"前四次主动摸牌必得手牌中最多的一类。并列时均可摸入，墙内该类已尽则额外生成。", "color":Color("#ecc478")},
+	Id.FORGE: {"title":"便携锻炉", "rule":"出牌前用锤子将一张手牌变成癞子。每打出八张牌可再次使用。", "color":Color("#ecc478")},
+	Id.CHEF: {"title":"厨神阿福", "rule":"每盘可用一次金铲铲，将一张手牌变成指定类别的一张其他基础牌，结果不会是癞子。", "color":Color("#ecc478")},
+	Id.COPY: {"title":"妮蔻之助", "rule":"先选要改变的牌，再选要复制的手牌。两张都不能是癞子。每打出六张牌可再次使用。", "color":Color("#ecc478")},
+	Id.SWAP_CHARACTERS: {"title":"置换“万”", "rule":"起手和之后摸到的万牌都会变成其他类别的随机基础牌，结果不会是癞子。", "color":Color("#ecc478")},
+	Id.SWAP_DOTS: {"title":"置换“筒”", "rule":"起手和之后摸到的筒牌都会变成其他类别的随机基础牌，结果不会是癞子。", "color":Color("#ecc478")},
+	Id.SWAP_BAMBOO: {"title":"置换“条”", "rule":"起手和之后摸到的条牌都会变成其他类别的随机基础牌，结果不会是癞子。", "color":Color("#ecc478")},
 }
+const ITEMS := {Id.FORGE:"锻造锤", Id.CHEF:"金铲铲", Id.COPY:"复制器"}
+const REPLACED_SUITS := {Id.SWAP_CHARACTERS:0, Id.SWAP_DOTS:1, Id.SWAP_BAMBOO:2}
 const SUITS := {Id.CHARACTERS: 0, Id.DOTS: 1, Id.BAMBOO: 2}
 const Tiles = preload("res://game/tiles.gd")
 

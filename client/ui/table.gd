@@ -1,5 +1,7 @@
 extends Control
 
+const ItemBar = preload("res://ui/item_bar.gd")
+var item_bar: ItemBar
 const Round = preload("res://game/round.gd")
 const Tiles = preload("res://game/tiles.gd")
 const Art = preload("res://ui/art.gd")
@@ -213,6 +215,10 @@ func _resolve(choice: Dictionary, win_option := -1) -> void:
 	_refresh()
 
 func _discard(button: HandTile) -> void:
+	if is_instance_valid(item_bar) and item_bar.active:
+		var order := Layout.hand_order(game.hands[0], game.wildcard, _right_draws())
+		item_bar.select_tile(order[button.get_meta("hand_index")], button.tile, game.wildcard)
+		return
 	if bench_target >= 0:
 		_store_bench(button.tile, bench_target)
 		return
@@ -326,6 +332,7 @@ func _button(caption: String, rect: Rect2, action: Callable, primary := false) -
 	return b
 
 func _refresh() -> void:
+	item_bar = null
 	tray.game = game
 	_set_hover(-1)
 	for child in controls.get_children():
@@ -433,6 +440,13 @@ func _refresh() -> void:
 			actions.append([caption, action, option.kind == "win", _option_tiles(option)])
 		actions.append(["过", _resolve.bind({}), false, []])
 	elif game.phase == Round.Phase.DISCARD and game.turn == 0:
+		if Augments.ITEMS.has(game.augment):
+			item_bar = ItemBar.new()
+			item_bar.configure(game.augment, game.powers[0].get("item_wait", 0))
+			item_bar.position = Vector2(705, 855)
+			item_bar.size = Vector2(540, 40)
+			item_bar.used.connect(func(source, target): game.use_item(source, target); _refresh())
+			controls.add_child(item_bar)
 		if game.can_self_win():
 			actions.append(["自摸胡牌", _request_win, true, []])
 		for option in game.own_kongs():

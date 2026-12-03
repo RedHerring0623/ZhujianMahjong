@@ -53,7 +53,7 @@ func _init() -> void:
 
 func _power(card: int) -> Dictionary:
 	return {"augment":card, "active_draws":0, "dance_finished":false, "dance_can_self_draw":false,
-		"exchange_pool":[], "bench":[-1,-1], "locked_tiles":[], "converted_after_pung":false, "bonus":0}
+		"exchange_pool":[], "bench":[-1,-1], "locked_tiles":[], "converted_after_pung":false, "bonus":0, "item_wait":0}
 
 var augment: int:
 	get: return powers[0].augment
@@ -152,6 +152,9 @@ func _deal_four(carried: Array) -> void:
 				flowers[seat].append(tile)
 				hands[seat].erase(tile)
 				hands[seat].append(_take_tile(seat, true))
+		if Augments.REPLACED_SUITS.has(powers[seat].augment):
+			for i in range(hands[seat].size()):
+				hands[seat][i] = _replace_suit(seat, hands[seat][i])
 	opening_dealt.emit(hands[0].duplicate())
 	for hand in hands:
 		hand.sort()
@@ -179,8 +182,11 @@ func _opening_pickup() -> void:
 	_draw(dealer)
 	opening_draw = true
 
-func _take_tile(seat: int, from_tail: bool) -> int:
+func _take_tile(seat: int, from_tail: bool, growth := false) -> int:
 	while not wall.is_empty():
+		var index := 0 if from_tail else wall.size()-1
+		if growth and wall[index] < 34:
+			return _take_growth(seat, index)
 		var tile: int = wall.pop_front() if from_tail else wall.pop_back()
 		if tile < 34:
 			return tile
@@ -188,6 +194,39 @@ func _take_tile(seat: int, from_tail: bool) -> int:
 		from_tail = true
 		kong_draw = false
 	return -1
+
+func _take_growth(seat: int, index: int) -> int:
+	var counts := [0, 0, 0, 0]
+	for tile: int in hands[seat]:
+		counts[tile / 9] += 1
+	var most: int = counts.max()
+	var candidates := []
+	for i in range(wall.size()):
+		var face: int = wall[i]
+		if face < 34 and counts[face / 9] == most:
+			candidates.append(i)
+	if not candidates.is_empty():
+		var source: int = candidates[rng.randi_range(0, candidates.size()-1)]
+		var face: int = wall[source]
+		wall[source] = wall[index]
+		wall.remove_at(index)
+		return face
+	# Depleted suits still grant the promised draw as an external tile.
+	var faces := []
+	for face in range(34):
+		if counts[face / 9] == most:
+			faces.append(face)
+	return faces[rng.randi_range(0, faces.size()-1)]
+
+func _replace_suit(seat: int, face: int) -> int:
+	var suit: int = Augments.REPLACED_SUITS.get(powers[seat].augment, -1)
+	if face / 9 != suit:
+		return face
+	var options := []
+	for candidate in range(34):
+		if candidate / 9 != suit and candidate != wildcard:
+			options.append(candidate)
+	return options[rng.randi_range(0, options.size()-1)]
 
 func _draw(seat: int, supplement := false) -> void:
 	if not supplement:
@@ -248,11 +287,13 @@ func confirm_stargaze(order: Array) -> bool:
 	return true
 
 func _perform_draw(seat: int, supplement: bool) -> void:
-	drawn = _take_tile(seat, supplement)
+	var card: int = powers[seat].augment
+	drawn = _take_tile(seat, supplement, not supplement and card == Augments.Id.GROWTH and powers[seat].active_draws <= 4)
 	if drawn < 0:
 		phase = Phase.FINISHED
 		result = "牌墙摸尽 · 流局"
 		return
+	drawn = _replace_suit(seat, drawn)
 	var pickup := [drawn]
 	if not supplement and powers[seat].augment == Augments.Id.HEROIC:
 		var second := _take_tile(seat, false)
@@ -363,6 +404,43 @@ func self_win(option := -1) -> bool:
 	_finish_win(turn, -1, score)
 	return true
 
+# Source and copy target are indices in the same sorted hand snapshot.
+func use_item(source: int, target := -1) -> bool:
+	var power: Dictionary = powers[turn]
+	var hand: Array = hands[turn]
+	if phase != Phase.DISCARD or source < 0 or source >= hand.size() or power.get("item_wait", 0) != 0:
+		return false
+	var before: int = hand[source]
+	var after: int
+	match int(power.augment):
+		Augments.Id.FORGE:
+			if before == wildcard:
+				return false
+			after = wildcard
+			power.item_wait = 8
+		Augments.Id.CHEF:
+			if target < 0 or target > 3:
+				return false
+			var choices := []
+			for face in range(target * 9, mini(34, target * 9 + 9)):
+				if face != wildcard and face != before:
+					choices.append(face)
+			after = choices[rng.randi_range(0, choices.size()-1)]
+			power.item_wait = -1
+		Augments.Id.COPY:
+			if target < 0 or target >= hand.size() or target == source or before == wildcard or hand[target] == wildcard:
+				return false
+			after = hand[target]
+			power.item_wait = 6
+		_:
+			return false
+	if source == hand.rfind(drawn):
+		drawn = after
+	hand[source] = after
+	hand.sort()
+	augment_triggered.emit(power.augment, Augments.ITEMS[power.augment], [before], [after])
+	return true
+
 func discard(tile: int, bench_slot := -1, locked_copy := false) -> bool:
 	if phase != Phase.DISCARD or not double_draws.is_empty() or not hands[turn].has(tile):
 		return false
@@ -380,6 +458,8 @@ func discard(tile: int, bench_slot := -1, locked_copy := false) -> bool:
 	_remove_tile(turn, tile, locked_copy)
 	if powers[turn].augment == Augments.Id.SOLO:
 		powers[turn].bonus += 10
+	if powers[turn].get("item_wait", 0) > 0:
+		powers[turn].item_wait -= 1
 	_offer_discards([tile])
 	return true
 

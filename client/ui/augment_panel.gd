@@ -25,6 +25,13 @@ const ICONS := {
 	Augments.Id.OPEN_HAND: preload("res://assets/augments/open_hand.png"),
 	Augments.Id.HEROIC: preload("res://assets/augments/heroic.png"),
 	Augments.Id.GLUTTON: preload("res://assets/augments/glutton.png"),
+	Augments.Id.GROWTH: preload("res://assets/augments/ascension.png"),
+	Augments.Id.FORGE: preload("res://assets/augments/hammer.svg"),
+	Augments.Id.CHEF: preload("res://assets/augments/spatula.svg"),
+	Augments.Id.COPY: preload("res://assets/augments/duplicator.svg"),
+	Augments.Id.SWAP_CHARACTERS: preload("res://assets/augments/suit.png"),
+	Augments.Id.SWAP_DOTS: preload("res://assets/augments/suit.png"),
+	Augments.Id.SWAP_BAMBOO: preload("res://assets/augments/suit.png"),
 }
 const PAGE_SIZE := 4
 var page := 0

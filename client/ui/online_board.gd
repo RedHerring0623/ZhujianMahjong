@@ -2,6 +2,8 @@ extends "res://ui/menu_style.gd"
 
 signal play(action: Dictionary)
 signal leave
+const ItemBar = preload("res://ui/item_bar.gd")
+var item_bar: ItemBar
 const Round = preload("res://game/round.gd")
 const Cards = preload("res://game/augments.gd")
 const Tiles = preload("res://game/tiles.gd")
@@ -47,6 +49,7 @@ func send(op: String, value := -1, extra := -1, tiles := []) -> void:
 	play.emit({"op":op,"value":value,"extra":extra,"tiles":tiles})
 
 func refresh() -> void:
+	item_bar = null
 	for n in controls.get_children():
 		controls.remove_child(n)
 		n.queue_free()
@@ -159,6 +162,12 @@ func table_controls() -> void:
 	controls.add_child(actions)
 	place(actions,440,545 if g.claims.size() > 5 else 653,924,105)
 	var own: bool = g.actor == g.seat
+	if own and g.phase == Round.Phase.DISCARD and Cards.ITEMS.has(int(g.card)):
+		item_bar = ItemBar.new()
+		item_bar.configure(int(g.card), int(g.get("item_wait", 0)))
+		item_bar.used.connect(func(source, target): send("item", source, target))
+		controls.add_child(item_bar)
+		place(item_bar, 790, 851, 585, 42)
 	if own and not g.get("preview", []).is_empty():
 		var stars := Stargaze.new()
 		stars.tiles = g.preview
@@ -223,6 +232,9 @@ func pool_click(i: int) -> void:
 
 func hand_click(idx: int, locked: bool) -> void:
 	var face: int = g.hand[idx]
+	if is_instance_valid(item_bar) and item_bar.active:
+		item_bar.select_tile(idx, face, g.wildcard)
+		return
 	if bench_slot>=0: send("bench",bench_slot,face)
 	elif g.phase==Round.Phase.REFORGE: toggle(idx,7)
 	elif g.phase==Round.Phase.EXCHANGE: send("swap",pool_slot,idx)

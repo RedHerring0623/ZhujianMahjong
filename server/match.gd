@@ -113,6 +113,8 @@ func move(seat: int, cmd: Dictionary) -> bool:
 			_: return false
 	elif game.turn == seat:
 		match op:
+			"item":
+				return game.use_item(value, extra)
 			"discard":
 				if not game.discard(value,-1,extra==1): return false
 			"discard_pair":
@@ -188,7 +190,16 @@ func bot_command(seat: int) -> Dictionary:
 				return {"op":"win"}
 			if not game.own_kongs().is_empty():
 				return {"op":"kong","value":0}
+			var card: int = game.powers[seat].augment
 			var first := game.bot_discard()
+			if Cards.ITEMS.has(card) and game.powers[seat].get("item_wait", 0) == 0 and first != game.wildcard:
+				var hand: Array = game.hands[seat]
+				var source := hand.find(first)
+				if card == Cards.Id.FORGE:
+					return {"op":"item","value":source}
+				for target in range(hand.size()):
+					if hand[target] != first and hand[target] != game.wildcard:
+						return {"op":"item","value":source,"extra":target if card == Cards.Id.COPY else int(hand[target])/9}
 			if not game.double_draws.is_empty():
 				return {"op":"discard_pair","tiles":[first,game.bot_discard(first)]}
 			return {"op":"discard","value":first}
@@ -220,6 +231,7 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 		"meld_discard":g.meld_discard,"bench":power.bench,"pool":power.exchange_pool,
 		"needs_draw":actor==seat and g.phase==Round.Phase.EXCHANGE and g.needs_exchange_draw(),
 		"claims":choices,"kongs":g.own_kongs() if my_discard else [],"win":my_discard and g.can_self_win()})
+	v.item_wait = power.get("item_wait", 0)
 	v.bonus = power.bonus
 	v.pair = g.double_draws if my_discard else []
 	v.supplement_for_pair = my_discard and not v.pair.is_empty() and g.supplement_for_pair

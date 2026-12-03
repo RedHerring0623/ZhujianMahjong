@@ -31,6 +31,8 @@ func _run() -> void:
 	_first_pung()
 	_claim_effects()
 	_stargaze()
+	_growth_and_replacements()
+	_items()
 	_double_draw()
 	await _table_flow()
 	await _new_card_controls()
@@ -56,6 +58,58 @@ func _dragons() -> void:
 	g.wildcard = 31
 	g.drawn = 0
 	check(g.can_self_win(),"fifth physical wildcard can stand for a legal face")
+
+func _growth_and_replacements() -> void:
+	var g := Round.new()
+	g.augment = Augments.Id.GROWTH
+	g.hands[0] = [27, 28, 8]
+	g.wall = [29, 35, 3, 4, 34]
+	g._draw(0)
+	check(g.drawn == 29 and g.flowers[0] == [34], "growth keeps flowers and draws dominant honors")
+	g.wall = [1, 3]
+	for i in range(3):
+		g._draw(0)
+		check(g.drawn >= 27 and g.drawn < 34 and g.wall == [1, 3], "growth in depleted category")
+	g._draw(0)
+	check(g.drawn == 3, "growth stops after four active draws")
+	for card in Augments.REPLACED_SUITS:
+		g.augment = card
+		var suit: int = Augments.REPLACED_SUITS[card]
+		g.start_hand()
+		for face: int in g.hands[0]:
+			check(face / 9 != suit, "opening replacement")
+		g.wildcard = 32
+		g.wall = [34, suit * 9]
+		g._draw(0, true)
+		check(g.drawn / 9 != suit and g.drawn != 32 and g.wall.is_empty(), "kong and flower replacement")
+
+func _items() -> void:
+	for card in Augments.ITEMS:
+		var g := Round.new()
+		g.augment = card
+		g.wildcard = 32
+		g.hands[0] = [3, 3, 9, 32]
+		g.drawn = 3
+		g.phase = Round.Phase.DISCARD
+		check(not g.use_item(-1, 2), "item rejects bad source")
+		if card == Augments.Id.COPY:
+			check(not g.use_item(1, 1) and not g.use_item(1, 3) and not g.use_item(3, 1), "copy rejects same slot and either joker")
+		check(g.use_item(1, 2), "charged item accepted")
+		check(g.hands[0].size() == 4 and g.hands[0].has(g.drawn), "item preserves draw and hand size")
+		match card:
+			Augments.Id.COPY: check(g.drawn == 9, "copy target")
+			Augments.Id.FORGE: check(g.drawn == 32, "forge target")
+			Augments.Id.CHEF: check(g.drawn / 9 == 2 and g.drawn != 32, "spatula suit")
+		check(not g.use_item(0, 1), "no immediate reuse")
+		var wait_count := 8 if card == Augments.Id.FORGE else 6
+		for i in range(wait_count):
+			g.phase = Round.Phase.DISCARD
+			g.hands[0].append(4)
+			check(g.discard(4), "recharge on own discard")
+		g.phase = Round.Phase.DISCARD
+		check(g.use_item(0, 1) == (card != Augments.Id.CHEF), "item recharge duration")
+		g.start_hand()
+		check(g.powers[0].item_wait == 0, "items start ready each hand")
 
 func _reforge() -> void:
 	var g := Round.new()
@@ -571,6 +625,24 @@ func _new_card_controls() -> void:
 		while table.motion.kind() != Motion.Kind.IDLE:
 			table._process(3)
 		match id:
+			Augments.Id.FORGE, Augments.Id.CHEF, Augments.Id.COPY:
+				g.hands[0] = [0, 9, 18, 30]
+				g.phase = Round.Phase.DISCARD
+				g.turn = 0
+				g.drawn = 18
+				g.wildcard = 32
+				table._refresh()
+				await process_frame
+				_click(table.item_bar.toggle)
+				_click(_hand_buttons()[0])
+				if id == Augments.Id.COPY:
+					_click(_hand_buttons()[1])
+				elif id == Augments.Id.CHEF:
+					await process_frame
+					_click(table.item_bar.suits.get_child(3))
+				check(g.powers[0].item_wait != 0 and g.phase == Round.Phase.DISCARD and not g.hands[0].has(0), "item clicks transform selected tile without discarding")
+				while table.motion.kind() != Motion.Kind.IDLE:
+					table._process(3)
 			Augments.Id.PATH:
 				g.wall.clear()
 				g._draw(0)

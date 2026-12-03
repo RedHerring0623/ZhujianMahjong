@@ -15,7 +15,24 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	call_deferred("_run")
 
+func _check_item_move() -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	var g := state.game
+	g.turn = 2
+	g.phase = Round.Phase.DISCARD
+	g.powers[2].augment = Cards.Id.COPY
+	g.hands[2] = [3, 4, 32]
+	g.wildcard = 32
+	var command := {"op":"item","value":0,"extra":1}
+	check(not state.move(0, command), "only active seat can use item")
+	check(state.move(2, command) and g.hands[2] == [4, 4, 32], "server applies item once")
+	var restored := MatchState.new()
+	restored.restore(state.save())
+	check(restored.view(2).item_wait == 6 and not restored.move(2, command), "item cooldown survives reconnect")
+
 func _run() -> void:
+	_check_item_move()
 	var state := MatchState.new()
 	state.stage = "play"
 	var g := state.game
