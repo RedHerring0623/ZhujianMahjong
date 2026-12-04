@@ -10,6 +10,9 @@ var token := ""
 var pending := ""
 var account := ""
 var secret := ""
+const LOGIN_STORE := &"MahjongLoginStore"
+var remember_login := false
+var submitted_login := {}
 var invite := ""
 var friend_name := ""
 var room_code := ""
@@ -20,6 +23,8 @@ var end_button: Button
 
 func _ready() -> void:
 	super()
+	endpoint = endpoint.strip_edges().trim_suffix("/")
+	_restore_login()
 	add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -39,6 +44,19 @@ func _ready() -> void:
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size), Color("#0e2923"))
 
+func _restore_login() -> void:
+	var saved: Dictionary = ClassDB.class_call_static(LOGIN_STORE,"read_login",endpoint) if ClassDB.class_exists(LOGIN_STORE) else {}
+	remember_login = not saved.is_empty()
+	account = saved.get("name","")
+	secret = saved.get("password","")
+
+func _toggle_remember(enabled: bool, checkbox: CheckBox) -> void:
+	if not enabled and not ClassDB.class_call_static(LOGIN_STORE,"forget_login",endpoint):
+		checkbox.set_pressed_no_signal(remember_login)
+		notice.text = "无法清除已记住的登录信息，请重试。"
+		return
+	remember_login = enabled
+
 func request(route: String, payload := {}) -> void:
 	if pending == "state" and route != "state":
 		api.cancel_request()
@@ -55,10 +73,14 @@ func request(route: String, payload := {}) -> void:
 	if err != OK:
 		pending = ""
 		notice.text = "无法连接，请检查服务器地址"
+	elif route in ["login","register"]:
+		submitted_login = {"name":payload.name.strip_edges(), "password":payload.password}
 
 func _response(result: int, status: int, _headers: PackedStringArray, bytes: PackedByteArray) -> void:
 	var route := pending
 	pending = ""
+	var credentials := submitted_login
+	submitted_login = {}
 	if result != HTTPRequest.RESULT_SUCCESS:
 		notice.text = "连接中断。请检查服务器地址和网络" if token.is_empty() else "连接中断，正在尝试重连…"
 		return
@@ -71,18 +93,24 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 		if status == 401 and not token.is_empty():
 			token = ""
 			data = {}
+			_restore_login()
 			render()
 		elif status == 409:
 			request("state")
 		return
 	if reply.has("token"):
 		token = reply.token
+		if remember_login and not credentials.is_empty():
+			if not ClassDB.class_call_static(LOGIN_STORE,"save_login",endpoint,credentials.name,credentials.password):
+				notice.text = "登录成功，但 Windows 未能保存登录信息。"
 		secret = ""
 		invite = ""
+		registering = false
 		request("state")
 	elif route == "logout":
 		token = ""
 		data = {}
+		_restore_login()
 		notice.text = ""
 		render()
 	else:
@@ -164,9 +192,23 @@ func render() -> void:
 		input_row(box,"密码",secret,func(v): secret=v,true)
 		if registering:
 			input_row(box,"一次性邀请码",invite,func(v): invite=v)
+		if ClassDB.class_exists(LOGIN_STORE):
+			var remember := CheckBox.new()
+			remember.text = "在这台电脑上记住用户名和密码"
+			remember.button_pressed = remember_login
+			remember.toggled.connect(_toggle_remember.bind(remember))
+			box.add_child(remember)
 		button(box,"注册并登录" if registering else "登录",func():
 			request("register" if registering else "login",{"name":account,"password":secret,"invite":invite}))
-		button(box,"返回登录" if registering else "使用邀请码注册",func(): registering=not registering; render())
+		button(box,"返回登录" if registering else "使用邀请码注册",func():
+			if not pending.is_empty(): return
+			registering = not registering
+			if registering:
+				account = ""
+				secret = ""
+			else:
+				_restore_login()
+			render())
 		return
 	var left := column(76,155,610,680)
 	var right := column(763,155,592,680)

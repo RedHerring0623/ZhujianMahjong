@@ -1,9 +1,12 @@
 """Run with GODOT set to the console/headless executable. Uses an isolated database."""
 import base64
 import json
+import os
 from contextlib import contextmanager
 from pathlib import Path
 import re
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -42,6 +45,19 @@ class OnlineMatch(unittest.TestCase):
         req = Request(self.url+"/api/"+path,data=json.dumps(data).encode(),headers=headers)
         with urlopen(req,timeout=75) as result:
             return json.load(result)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows Credential Manager")
+    def test_remember_login(self):
+        with service.database(True) as db:
+            invite = service.issue_invite(db)
+        project = Path(__file__).resolve().parents[1] / "client"
+        cmd = [os.getenv("GODOT","godot"), "--headless", "--path", str(project),
+               "--script", "res://tests/remember_login_test.gd", "--", self.url]
+        try:
+            for step in ["register", "reopen", "forgotten"]:
+                subprocess.run([*cmd, step, invite], check=True, timeout=30)
+        finally:
+            subprocess.run([*cmd, "cleanup"], check=True, timeout=15)
 
     @contextmanager
     def rejected(self):

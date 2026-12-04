@@ -9,6 +9,10 @@
 
 using namespace godot;
 
+#ifdef _WIN32
+void register_mahjong_login_store();
+#endif
+
 namespace {
 using namespace mahjong;
 static_assert(FAN_TABLE_SIZE == 82, "81 scoring entries plus FAN_NONE");
@@ -328,7 +332,11 @@ public:
 };
 
 void initialize(ModuleInitializationLevel level) {
-    if (level == MODULE_INITIALIZATION_LEVEL_SCENE) ClassDB::register_class<McrCalculator>();
+    if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
+    ClassDB::register_class<McrCalculator>();
+#ifdef _WIN32
+    register_mahjong_login_store();
+#endif
 }
 void terminate(ModuleInitializationLevel) {}
 } // namespace
