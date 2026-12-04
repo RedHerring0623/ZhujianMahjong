@@ -34,6 +34,12 @@ func _serve() -> void:
 		var failed := false
 		while true:
 			pending = state.advance(bots)
+			var game := state.game
+			if state.stage == "play" and game.phase == game.Phase.DISCARD and game.listening(game.turn) and not game.can_self_win():
+				if not game.discard_pickup():
+					failed = true
+					break
+				continue
 			var acted := false
 			for seat in bots:
 				var action := state.bot_command(seat)

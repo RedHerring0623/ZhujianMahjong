@@ -84,6 +84,7 @@ struct Search {
     fan_table_t breakdown{};
     fan_table_t best_matches{};
     bool list_options = false;
+    bool first_win_only = false;
     std::vector<std::pair<int, Dictionary>> options;
 
     Array groups_for(const pack_t *packs, const fan_table_t &counts) const {
@@ -176,6 +177,7 @@ struct Search {
             else for (int i = 0; i < joker_count; ++i) {
                 // The winning face affects waits, concealed pungs and Nine Gates.
                 if (i == 0 || assigned[i] != assigned[i-1]) score(i);
+                if (first_win_only && best > 0) return;
             }
             return;
         }
@@ -189,6 +191,7 @@ struct Search {
             assigned[depth] = face;
             substitute(depth + 1, face, forms);
             --used[face];
+            if (first_win_only && best > 0) return;
         }
     }
 };
@@ -200,7 +203,7 @@ protected:
         ClassDB::bind_static_method("McrCalculator", D_METHOD("catalog"), &McrCalculator::catalog);
         ClassDB::bind_static_method("McrCalculator", D_METHOD("discard_routes", "hand", "unseen", "fixed", "joker", "melds", "has_chow"), &McrCalculator::discard_routes);
         ClassDB::bind_static_method("McrCalculator", D_METHOD("guided_pools", "hand", "stock", "fixed", "joker", "melds", "has_chow"), &McrCalculator::guided_pools);
-        ClassDB::bind_static_method("McrCalculator", D_METHOD("evaluate", "hand", "packs", "wildcard", "win", "flags", "seat", "round_wind", "flowers", "list_options"), &McrCalculator::evaluate, DEFVAL(false));
+        ClassDB::bind_static_method("McrCalculator", D_METHOD("evaluate", "hand", "packs", "wildcard", "win", "flags", "seat", "round_wind", "flowers", "list_options", "first_win_only"), &McrCalculator::evaluate, DEFVAL(false), DEFVAL(false));
     }
 public:
     // Each legal discard yields the shortest reachable distance and a 34-bit
@@ -268,7 +271,7 @@ public:
     }
 
     static Dictionary evaluate(const PackedInt32Array &hand, const PackedInt32Array &packs,
-            int wildcard, int win, int flags, int seat, int round_wind, int flowers, bool list_options) {
+            int wildcard, int win, int flags, int seat, int round_wind, int flowers, bool list_options, bool first_win_only) {
         Search s;
         const int melds = packs.size() / 2;
         if (packs.size() % 2 || melds > 4 || hand.size() != 14 - 3*melds ||
@@ -311,6 +314,7 @@ public:
         s.param.win_tile = native_tile(win);
         s.winning_joker = win == wildcard;
         s.list_options = list_options;
+        s.first_win_only = first_win_only && !list_options && flowers == 0;
         const int forms = melds ? Search::SETS : Search::SETS | Search::PAIRS | Search::ORPHANS | Search::UNCONNECTED;
         if (s.joker_count >= 3) {
             s.untouched_suffix[4] = forms;

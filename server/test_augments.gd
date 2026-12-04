@@ -263,6 +263,54 @@ func _check_dance_and_settlement() -> void:
 	check(board.settlement == null and board.controls.get_child_count() > 0,"next opens per-hand scores")
 	board.free()
 
+func _check_listen_and_hover() -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	var g := state.game
+	g.phase = Round.Phase.DISCARD
+	g.turn = 2
+	g.drawn = 28
+	g.wildcard = 33
+	g.hands[2] = WAITING + [28]
+	g.rivers[1] = [28]
+	g.wall = [29,0]
+	var board := Board.new()
+	board.room = {"rev":1,"code":"TEST","members":[{"name":"A"},{"name":"B"},{"name":"C"},{"name":"D"}],
+		"game":JSON.parse_string(JSON.stringify(state.view(2)))}
+	root.add_child(board)
+	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var tiles := board.controls.get_children().filter(func(node): return node is Board.HandTile)
+	var mouse := InputEventMouseMotion.new()
+	mouse.position = tiles.back().get_global_rect().get_center()
+	root.push_input(mouse,true)
+	check(board.motion.hovered_face == 28,"network board tracks hovered printed face")
+	board.refresh()
+	check(board.motion.hovered_face == 28,"refresh preserves stationary hover")
+	mouse.position = Vector2(60,610)
+	root.push_input(mouse,true)
+	check(board.motion.hovered_face == -1,"leaving the hand clears network highlight")
+	var actions := []
+	board.play.connect(func(action): actions.append(action))
+	var buttons := board.controls.find_children("*","Button",true,false)
+	for button in buttons:
+		if button.text == "听牌": button.pressed.emit()
+	var picker: ConfirmationDialog = board.controls.find_children("*","ConfirmationDialog",false,false)[0]
+	var list: ItemList = picker.find_children("*","ItemList",false,false)[0]
+	var index: int = board.g.listen_discards.find_custom(func(arr): return arr.size()==1 and arr[0]==28)
+	list.select(index)
+	picker.confirmed.emit()
+	check(actions.size()==1 and state.move(2,actions[0]),"JSON ready declaration from nonzero seat")
+	board.free()
+	state = _restored(state)
+	check(state.game.listening(2) and state.view(0).listen_discards.is_empty(),"restore ready mode and keep discard choices private")
+	state.game._draw(2)
+	check(state.view(2).win and not state.move(2,{"op":"discard","value":31}),"winning draw awaits explicit decision")
+	check(state.move(2,{"op":"skip_win"}) and state.game.rivers[2].back()==0,"skip self-win from restored seat")
+	state.game.phase = Round.Phase.CLAIM
+	state.game.turn = 1
+	state.game.offered = 0
+	check(state.view(2).claims == [{"kind":"win"}] and state.move(2,{"op":"claim","value":-1}),"ready player can explicitly skip a discard win")
+
 func _check_pool_ui() -> void:
 	var state := MatchState.new()
 	state.stage = "play"
@@ -292,6 +340,7 @@ func _check_pool_ui() -> void:
 func _run() -> void:
 	_check_motion()
 	_check_bench_controls()
+	_check_listen_and_hover()
 	_check_five_hands()
 	_check_stacking()
 	_check_pool_ui()

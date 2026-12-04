@@ -257,7 +257,7 @@ def room_action(db, uid, route, body):
             if prior == current:
                 oldest = prior_rev
         # Retain brief gaps between polls without invalidating an independent decision.
-        view["events"] = (backlog + recent)[-32:] if view["stage"] != "draft" else []
+        view["events"] = (backlog + recent)[-max(32,len(recent)):] if view["stage"] != "draft" else []
         view["input_rev"] = oldest
     finished = result["stage"]=="finished"
     db.execute("UPDATE rooms SET state=?, views=?, rev=rev+1,status=? WHERE code=?",

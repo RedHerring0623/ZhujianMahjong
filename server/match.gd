@@ -68,7 +68,7 @@ func _board(seat: int) -> Dictionary:
 	for card in game.cards_for(seat):
 		if Cards.ITEMS.has(card):
 			waits[str(card)] = game.item_wait(seat,card)
-	return {"item_waits":waits,"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
+	return {"listening":game.listening(seat),"item_waits":waits,"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
 		"hand":game.hands[seat],"counts":game.hands.map(func(h): return h.size()),
 		"rivers":game.rivers,"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
 		"wildcard":game.wildcard,"wall":game.wall.size(),"last":game.last_play,
@@ -177,6 +177,11 @@ func move(seat: int, cmd: Dictionary) -> bool:
 		return true
 	if stage != "play":
 		return false
+	if game.listening(seat) and game.phase == Round.Phase.DISCARD and game.turn == seat:
+		if op == "skip_win":
+			return game.can_self_win() and game.discard_pickup()
+		if op != "win":
+			return false
 	if op == "bench":
 		return game.set_bench(value,extra,seat)
 	if game.phase == Round.Phase.CLAIM:
@@ -197,6 +202,8 @@ func move(seat: int, cmd: Dictionary) -> bool:
 			_: return false
 	elif game.turn == seat:
 		match op:
+			"listen":
+				return game.declare_listen(seat,tiles)
 			"item":
 				return game.use_item(value,extra,int(cmd.get("card",-1)))
 			"discard":
@@ -270,7 +277,7 @@ func bot_command(seat: int) -> Dictionary:
 		Round.Phase.CONVERT:
 			return {"op":"convert","value":game.bot_discard()}
 		Round.Phase.DISCARD:
-			if game.can_self_win():
+			if game.can_self_win(Round.BOT_MIN_FAN):
 				return {"op":"win"}
 			var kongs := game.bot_kongs()
 			if not kongs.is_empty():
@@ -321,6 +328,7 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 	v.merge({"offered":g.offered,"meld_discard":g.meld_discard,"bench":power.bench,"pool":power.exchange_pool,
 		"needs_draw":actor==seat and g.phase==Round.Phase.EXCHANGE and g.needs_exchange_draw(),
 		"claims":choices,"kongs":g.own_kongs() if my_discard else [],"win":my_discard and g.can_self_win()})
+	v.listen_discards = g.listen_discards(seat) if my_discard else []
 	v.item_wait = power.get("item_wait", 0)
 	v.recommended = g.recommended_discards(seat) if my_discard else []
 	v.preview = g.wall_preview() if seat == actor else []

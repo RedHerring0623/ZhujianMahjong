@@ -68,7 +68,7 @@ func _initialize() -> void:
 				for who in range(4):
 					choices[who] = g.bot_claim(who)
 				g.resolve(choices)
-			elif g.can_self_win():
+			elif g.can_self_win(Round.BOT_MIN_FAN):
 				g.self_win()
 			elif not g.bot_kongs().is_empty():
 				g.declare_kong(g.bot_kongs()[0])

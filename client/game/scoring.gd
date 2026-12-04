@@ -7,11 +7,25 @@ const LAST_WALL := 8
 const INITIAL := 16
 const PACK_TYPES := {"chow":1, "pung":2, "kong":3, "added":3, "concealed":4}
 
+# A hypothetical winning joker can represent every possible draw. This asks only
+# about the hand shape, without looking at the hidden wall or other hands.
+static func is_waiting(hand: Array, melds: Array, wildcard: int) -> bool:
+	if hand.size() != 13 - 3 * melds.size():
+		return false
+	var packs := _packs(melds)
+	for face in ([wildcard] if wildcard >= 0 else range(34)):
+		if not McrCalculator.evaluate(PackedInt32Array(hand + [face]), packs, wildcard, face, SELF_DRAW, 0, 0, 0, false, true).is_empty():
+			return true
+	return false
+
 static func evaluate(hand: Array, melds: Array, wildcard: int, win: int, flags := 0, seat := 0, round_wind := 0, flowers := 0, list_options := false) -> Dictionary:
 	if hand.size() != 14 - 3 * melds.size():
 		return {}
+	return McrCalculator.evaluate(PackedInt32Array(hand), _packs(melds), wildcard, win, flags, seat, round_wind, flowers, list_options)
+
+static func _packs(melds: Array) -> PackedInt32Array:
 	var packs := PackedInt32Array()
 	for meld in melds:
 		packs.append(PACK_TYPES[meld.kind])
 		packs.append(meld.tiles[1]) # Middle rank for a chow, identical faces for a pung or kong.
-	return McrCalculator.evaluate(PackedInt32Array(hand), packs, wildcard, win, flags, seat, round_wind, flowers, list_options)
+	return packs

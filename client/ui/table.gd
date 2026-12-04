@@ -1,5 +1,7 @@
 extends Control
 
+const ListenPicker = preload("res://ui/listen_picker.gd")
+var waiting_self_win := false
 const ItemBar = preload("res://ui/item_bar.gd")
 var item_bar: ItemBar
 const Round = preload("res://game/round.gd")
@@ -171,6 +173,8 @@ func _process(delta: float) -> void:
 			_refresh()
 		return
 	if game.phase == Round.Phase.DISCARD and game.turn == 0:
+		if game.listening(0) and not waiting_self_win:
+			_play_listen_tiles([game.drawn] if game.double_draws.is_empty() else game.double_draws, false)
 		return
 	if game.phase == Round.Phase.CLAIM and not local_claims.is_empty():
 		return
@@ -179,7 +183,7 @@ func _process(delta: float) -> void:
 		return
 	if game.phase == Round.Phase.CLAIM:
 		_resolve({})
-	elif game.can_self_win():
+	elif game.can_self_win(Round.BOT_MIN_FAN):
 		game.self_win()
 		_refresh()
 	else:
@@ -210,6 +214,7 @@ func _resolve(choice: Dictionary, win_option := -1) -> void:
 	_refresh()
 
 func _discard(button: HandTile) -> void:
+	if game.listening(0): return
 	if is_instance_valid(item_bar) and item_bar.active:
 		var order := Layout.hand_order(game.hands[0], game.wildcard, _right_draws())
 		item_bar.select_tile(order[button.get_meta("hand_index")], button.tile, game.wildcard)
@@ -236,8 +241,23 @@ func _discard(button: HandTile) -> void:
 		source.position += button.position
 		_play_discard(button.tile, source, button.locked)
 
-func _play_discard(tile: int, source: Rect2, locked_copy := false) -> void:
-	if game.discard(tile, -1, locked_copy):
+func _play_listen_tiles(tiles: Array, declare: bool) -> void:
+	var values := _hand_values()
+	var sources := []
+	for tile in tiles:
+		var i := values.rfind(tile)
+		if i >= 0:
+			sources.append(Layout.hand_slot(i,values.size(),_right_draws().size()))
+			values[i] = -1
+		else:
+			sources.append(Rect2(41+66*maxi(0,game.bench.find(tile)),765,58,81))
+	if tiles.size() == 1:
+		_play_discard(tiles[0],sources[0],false,declare)
+	else:
+		_play_pair(tiles.duplicate(),sources,declare)
+
+func _play_discard(tile: int, source: Rect2, locked_copy := false, declare := false) -> void:
+	if (game.declare_listen(0,[tile]) if declare else game.discard(tile, -1, locked_copy)):
 		var count: int = game.rivers[game.turn].size()
 		motion.discard(tile, source, Layout.river_slot(game.turn, count - 1, count), game.can_see_hand(0, game.turn), locked_copy)
 		_refresh()
@@ -256,8 +276,8 @@ func _discard_pair() -> void:
 		sources.append(source)
 	_play_pair(tiles, sources)
 
-func _play_pair(tiles: Array, sources: Array) -> void:
-	if not game.discard_pair(tiles):
+func _play_pair(tiles: Array, sources: Array, declare := false) -> void:
+	if not (game.declare_listen(0,tiles) if declare else game.discard_pair(tiles)):
 		return
 	pair_selection.clear()
 	var seat := game.turn
@@ -327,6 +347,7 @@ func _button(caption: String, rect: Rect2, action: Callable, primary := false) -
 	return b
 
 func _refresh() -> void:
+	waiting_self_win = false
 	item_bar = null
 	tray.game = game
 	_set_hover(-1)
@@ -397,15 +418,15 @@ func _refresh() -> void:
 		else:
 			_button("跳过动画", Rect2(1158,812,200,50), settlement.finish)
 		return
-	var draggable := not busy and (tray.inline_active() or game.augment == Augments.Id.PANDORA)
+	var draggable := not busy and not game.listening(0) and (tray.inline_active() or game.augment == Augments.Id.PANDORA)
 	if draggable:
 		tray.hand_drop_zone(controls)
 	_make_hand(draggable)
 	if game.augment == Augments.Id.PANDORA:
-		_make_bench(busy)
+		_make_bench(busy or game.listening(0))
 	if Augments.ITEMS.has(game.augment):
 		item_bar = ItemBar.new()
-		item_bar.configure(game.augment, game.item_wait(0,game.augment), not busy and game.phase == Round.Phase.DISCARD and game.turn == 0)
+		item_bar.configure(game.augment, game.item_wait(0,game.augment), not busy and not game.listening(0) and game.phase == Round.Phase.DISCARD and game.turn == 0)
 		item_bar.position = Vector2(705, 855)
 		item_bar.size = Vector2(540, 40)
 		item_bar.used.connect(func(source, target): game.use_item(source, target); _refresh())
@@ -444,11 +465,18 @@ func _refresh() -> void:
 			actions.append([caption, action, option.kind == "win", _option_tiles(option)])
 		actions.append(["过", _resolve.bind({}), false, []])
 	elif game.phase == Round.Phase.DISCARD and game.turn == 0:
+		var choices := game.listen_discards(0)
+		if not choices.is_empty():
+			actions.append(["听牌", ListenPicker.open.bind(controls,choices,_play_listen_tiles.bind(true)), false, []])
 		if game.can_self_win():
+			if game.listening(0):
+				waiting_self_win = true
+				var pickup := [game.drawn] if game.double_draws.is_empty() else game.double_draws
+				actions.append(["跳过自摸",_play_listen_tiles.bind(pickup,false),false,[]])
 			actions.append(["自摸胡牌", _request_win, true, []])
 		for option in game.own_kongs():
 			actions.append([ACTIONS[option.kind], _kong.bind(option), false, _option_tiles(option)])
-	if not game.double_draws.is_empty() and game.turn == 0 and game.phase == Round.Phase.DISCARD:
+	if not game.listening(0) and not game.double_draws.is_empty() and game.turn == 0 and game.phase == Round.Phase.DISCARD:
 		pair_submit = _button("", Rect2(1186,687,198,48), _discard_pair, true)
 		_update_pair_submit()
 	var right := 1177.0 if not game.double_draws.is_empty() else 1384.0
@@ -532,7 +560,7 @@ func _make_hand(draggable: bool) -> void:
 		b.recommended = recommended.has(b.tile)
 		b.locked = locks[index] != 0
 		b.add_theme_font_override("font", font)
-		b.playable = game.turn == 0 and game.phase == Round.Phase.DISCARD and motion.kind() == Motion.Kind.IDLE
+		b.playable = not game.listening(0) and game.turn == 0 and game.phase == Round.Phase.DISCARD and motion.kind() == Motion.Kind.IDLE
 		if b.locked and not game.meld_discard:
 			b.playable = false
 		if bench_target >= 0 or (game.phase == Round.Phase.CONVERT and motion.kind() == Motion.Kind.IDLE):
@@ -666,6 +694,8 @@ func _draw() -> void:
 		status = "起手变形"
 	elif not local_claims.is_empty():
 		status = "请选择操作"
+	elif game.listening(0):
+		status = "已听牌 · 等待胡牌"
 	elif human_turn:
 		status = "请出牌"
 	elif game.phase == Round.Phase.CLAIM:
@@ -679,7 +709,7 @@ func _draw() -> void:
 	if game.augment in [Augments.Id.SOLO, Augments.Id.GLUTTON]:
 		Art.label(self,font,Vector2(640,722),"本局累计 +%d 番" % game.powers[0].bonus,17,Art.GOLD)
 	Art.label(self, font, Vector2(205, 723), "%s · %d 花 · %d 分" % [game.seat_name(0).left(2), game.flowers[0].size(), game.scores[0]], 18, Art.GOLD)
-	if human_turn and motion.kind() == Motion.Kind.IDLE:
+	if human_turn and not game.listening(0) and motion.kind() == Motion.Kind.IDLE:
 		var hint := "点击一张手牌打出"
 		if not game.double_draws.is_empty():
 			hint = "杠补%s · 选两张打出" % Tiles.title(game.drawn) if game.supplement_for_pair else "摸入%s、%s · 选两张打出" % [Tiles.title(game.double_draws[0]), Tiles.title(game.double_draws[1])]
@@ -760,7 +790,7 @@ func _draw_rules() -> void:
 		["杠牌", "支持暗杠、明杠、补杠。杠后从牌尾补摸，可抢补杠。"],
 		["胡牌", "普通和型、七对、十三幺、不靠和组合龙等，均须够番。"],
 		["优先", "胡优先于碰、杠，再到吃。同优先级按出牌者下家起算。"],
-		["番数", "本桌 1 番起和，按国标番种计分。和牌后每张花另加 1 番。"],
+		["番数", "玩家 1 番起和，人机总番至少 8 番。每张花另加 1 番。"],
 		["圈风", "每四盘换圈，依次为东、南、西、北。"],
 		["积分", "未和者各付底分 8。自摸三家另付番分，点胡由放铳者另付。"]
 	]

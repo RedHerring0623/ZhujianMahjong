@@ -222,7 +222,13 @@ class OnlineMatch(unittest.TestCase):
                 self.assertEqual(g["ready"],3)
                 action = {"op":"next"}
             else:
-                action = legal_move(g)
+                if g.get("listen_discards"):
+                    action = {"op":"listen","tiles":g["listen_discards"][0]}
+                elif g.get("listening") and g["phase"] == 0 and g["turn"] == g["seat"]:
+                    self.assertTrue(g["win"], "automatic discard stopped without a self win")
+                    action = {"op":"skip_win"} if step % 2 else {"op":"win"}
+                else:
+                    action = legal_move(g)
             self.assertIsNotNone(action, "room is waiting on a bot")
             if step == 5:
                 service.engine.close()

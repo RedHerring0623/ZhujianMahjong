@@ -2,6 +2,8 @@ extends "res://ui/menu_style.gd"
 
 signal play(action: Dictionary)
 signal leave
+const ListenPicker = preload("res://ui/listen_picker.gd")
+var pointer_on_table := Vector2(-1,-1)
 const ItemBar = preload("res://ui/item_bar.gd")
 var item_bar: ItemBar
 var selected_item := -1
@@ -192,6 +194,29 @@ func refresh() -> void:
 		"draft": draft_controls()
 		"play": table_controls()
 		_: score_controls()
+	_update_hover()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		pointer_on_table = make_input_local(event).position
+		_update_hover()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_MOUSE_EXIT:
+		pointer_on_table = Vector2(-1,-1)
+		_update_hover()
+
+func _update_hover() -> void:
+	var face := -1
+	if g.get("stage") == "play" and not picking_win:
+		for child in controls.get_children():
+			if child is HandTile and child.has_meta("hand_tile") and child.get_rect().has_point(pointer_on_table):
+				face = child.tile
+				break
+	if face != motion.hovered_face:
+		motion.hovered_face = face
+		motion.queue_redraw()
+		queue_redraw()
 
 func _draw() -> void:
 	if g.is_empty(): return
@@ -226,7 +251,7 @@ func _draw() -> void:
 				if revealed.is_empty():
 					Art.back(self,Layout.back_slot(rel,i,g.counts[abs_seat]))
 				else:
-					Art.face(self,Layout.revealed_slot(rel,i,revealed.size()),revealed[i])
+					Art.public_face(self,Layout.revealed_slot(rel,i,revealed.size()),revealed[i],motion.hovered_face)
 		else:
 			Art.label(self,font,Vector2(55,686),title,20,Art.IVORY)
 		var groups: Array = g.melds[abs_seat]
@@ -234,12 +259,12 @@ func _draw() -> void:
 			if motion.kind() == Motion.Kind.MELD and rel == motion.queue[0].seat and i == motion.queue[0].index:
 				continue
 			var slot := Layout.meld_slot(rel,groups,i)
-			Art.meld_faces(self,slot.position,slot.size,groups[i].tiles,groups[i].kind=="concealed")
+			Art.meld_faces(self,slot.position,slot.size,groups[i].tiles,groups[i].kind=="concealed",motion.hovered_face)
 		var river: Array = g.rivers[abs_seat]
 		for i in range(river.size()):
 			if motion.kind() == Motion.Kind.DISCARD and abs_seat == g.last_river_seat and i >= river.size() - (1 if motion.queue[0].companion.is_empty() else 2):
 				continue
-			Art.face(self,Layout.river_slot(rel,i,river.size()),river[i])
+			Art.public_face(self,Layout.river_slot(rel,i,river.size()),river[i],motion.hovered_face)
 	Art.label(self,font,Vector2(75,623),g.last,19,Art.DIM)
 	Art.label(self,font,Vector2(896,623),hint(),21,Art.GOLD,455,HORIZONTAL_ALIGNMENT_RIGHT)
 
@@ -252,6 +277,7 @@ func hint() -> String:
 		Motion.Kind.AUGMENT: return "海克斯生效"
 	if bench_slot >= 0: return "选择放入备战席的手牌"
 	if not g.claims.is_empty(): return "请选择应牌方式"
+	if g.get("listening",false): return "已听牌 · 可自摸或跳过" if g.get("win",false) else "已听牌 · 等待胡牌"
 	if g.phase == Round.Phase.CLAIM: return "等待其他玩家应牌"
 	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
 	match int(g.phase):
@@ -359,7 +385,7 @@ func table_controls() -> void:
 		stars.wildcard = g.wildcard
 		stars.confirmed.connect(func(indices): send("stargaze",-1,-1,indices))
 		controls.add_child(stars)
-	if own and not g.get("pair", []).is_empty():
+	if own and not g.get("listening",false) and not g.get("pair", []).is_empty():
 		var submit := button(actions,"打出两张（%d/2）" % selected.size(),send.bind("discard_pair",-1,-1,selected.map(func(i): return int(g.hand[i]))))
 		submit.disabled = selected.size() != 2
 	if own and g.phase == Round.Phase.EXCHANGE:
@@ -368,7 +394,11 @@ func table_controls() -> void:
 		place(strip,180,745,1205,119)
 		_bind_exchange_drag(strip,false,-1)
 	_make_hand(true)
-	_make_items(own and g.phase == Round.Phase.DISCARD)
+	_make_items(own and not g.get("listening",false) and g.phase == Round.Phase.DISCARD)
+	if not g.get("listen_discards",[]).is_empty():
+		button(actions,"听牌",ListenPicker.open.bind(controls,g.listen_discards,func(tiles): send("listen",-1,-1,tiles)))
+	if g.win and g.get("listening",false):
+		button(actions,"跳过自摸",send.bind("skip_win"))
 	if g.win: button(actions,"自摸胡牌",choose_win.bind(-1))
 	for i in range(g.kongs.size()):
 		var kong: Dictionary = g.kongs[i]
@@ -402,8 +432,9 @@ func _make_hand(interactive: bool) -> void:
 		var face: int = g.hand[idx]
 		var locked := locks.has(face)
 		locks.erase(face)
-		var enabled: bool = interactive and (bench_slot>=0 or (g.actor == g.seat and (int(g.phase) in [Round.Phase.REFORGE,Round.Phase.CONVERT,Round.Phase.EXCHANGE] or (g.phase==Round.Phase.DISCARD and (not locked or g.meld_discard)))))
+		var enabled: bool = interactive and not g.get("listening",false) and (bench_slot>=0 or (g.actor == g.seat and (int(g.phase) in [Round.Phase.REFORGE,Round.Phase.CONVERT,Round.Phase.EXCHANGE] or (g.phase==Round.Phase.DISCARD and (not locked or g.meld_discard)))))
 		var b := tile_button(idx,face,Layout.hand_slot(i,order.size(),right.size()),hand_click.bind(idx,locked),enabled,locked)
+		b.set_meta("hand_tile",true)
 		if interactive and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE:
 			_bind_exchange_drag(b,false,idx)
 		elif interactive and _bench_enabled():
@@ -433,7 +464,7 @@ func _bind_exchange_drag(control: Control, pool: bool, index: int) -> void:
 			send("swap",pool_index,-1 if g.needs_draw else hand_index))
 
 func _bench_enabled() -> bool:
-	return _cards(g).has(Cards.Id.PANDORA) and not picking_win and motion.kind() == Motion.Kind.IDLE and int(g.phase) in [Round.Phase.DISCARD,Round.Phase.CLAIM]
+	return _cards(g).has(Cards.Id.PANDORA) and not g.get("listening",false) and not picking_win and motion.kind() == Motion.Kind.IDLE and int(g.phase) in [Round.Phase.DISCARD,Round.Phase.CLAIM]
 
 func _make_bench() -> void:
 	place(label(controls,"备战席",16,Art.DIM),40,730,134,30)

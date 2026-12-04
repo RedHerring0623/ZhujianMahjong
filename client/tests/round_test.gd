@@ -24,8 +24,10 @@ func _initialize() -> void:
 	check(Tiles.win_type([0,0], 4) != "", "pair after four melds")
 	check(Tiles.chow_starts([7,8,10,11], 9) == [9], "suit boundary")
 	check(Tiles.chow_starts([0,1,3,4], 2) == [0,1,2], "three chow choices")
+	_test_listen()
 	_test_claims()
 	_test_bot_plans()
+	_test_bot_fan_boundary()
 	_test_kongs()
 	_test_finish()
 	var wins := 0
@@ -42,7 +44,7 @@ func _initialize() -> void:
 				for seat in range(4):
 					choices[seat] = g.bot_claim(seat)
 				g.resolve(choices)
-			elif g.can_self_win():
+			elif g.can_self_win(Round.BOT_MIN_FAN):
 				g.self_win()
 			elif not g.bot_kongs().is_empty():
 				g.declare_kong(g.bot_kongs()[0])
@@ -55,6 +57,7 @@ func _initialize() -> void:
 		if g.winner == -1:
 			draws += 1
 		else:
+			check(g.winning_score.fan >= Round.BOT_MIN_FAN, "every simulated bot win meets eight fan")
 			wins += 1
 		var scores := g.scores.duplicate()
 		g.start_hand()
@@ -78,6 +81,40 @@ func _assert_tiles(g, seed_value: int) -> void:
 	for tile in all_tiles:
 		counts[tile] += 1
 	check(all_tiles.size() == 144 and counts.slice(0,34).count(4) == 34 and counts.slice(34).count(1) == 8, "tile conservation seed %d" % seed_value)
+
+func _test_listen() -> void:
+	var g := Round.new()
+	g.wildcard = 33
+	g.phase = Round.Phase.DISCARD
+	g.wall = [30,30,0]
+	var base := [1,2,9,10,11,18,19,20,27,27,27,31,31]
+	g.hands[0] = base + [28]
+	g.drawn = 28
+	g.locked_tiles = [28]
+	check(not g.declare_listen(0,[28]) and not g.listening(0), "locked discard cannot declare ready")
+	g.locked_tiles.clear()
+	check(not g.declare_listen(1,[28]) and g.declare_listen(0,[28]), "only the active player can declare a valid discard")
+	check(g.hands[0] == base and g.listening(0),"declaration keeps the selected waiting hand")
+	g._draw(0)
+	check(g.can_self_win() and g.own_kongs().is_empty(), "winning pickup still available after declaration")
+	check(not g.discard(31) and g.discard_pickup() and g.hands[0] == base,"passing discards only the winning pickup")
+	g.turn = 3
+	g.offered = 27
+	check(g.claims(0).is_empty(), "ready player passes a non-winning pung")
+	g.offered = 0
+	check(g.claims(0) == [{"kind":"win"}], "ready player can take or pass a discard win")
+	g.start_hand()
+	check(not g.listening(0),"next hand resets the declaration")
+	g.phase = Round.Phase.DISCARD
+	g.turn = 0
+	g.hands[0] = base + [8,8]
+	g.double_draws = [8,8]
+	g.drawn = 8
+	check(g.declare_listen(0,[8,8]) and g.hands[0] == base, "heroic declaration discards two physical copies")
+	g.augment = g.Augments.Id.HEROIC
+	g.wall = [29,30]
+	g._draw(0)
+	check(not g.discard_pair([31,31]) and g.discard_pickup() and g.hands[0] == base, "heroic auto-discard keeps both old pairs")
 
 func _test_claims() -> void:
 	var g := Round.new()
@@ -124,10 +161,36 @@ func _test_bot_plans() -> void:
 	g.offered = 16
 	check(g.claims(1).has({"kind":"win"}) and g.bot_claim(1).is_empty(), "pass a low discard win early with a plausible flush")
 	g.wall.resize(12)
-	check(g.bot_claim(1).get("kind") == "win", "accept the same small win near the end")
+	check(g.bot_claim(1).is_empty(), "bots still pass a sub-eight-fan win near the end")
 	g.hands[1] = [0,1,2,3,4,5,6,7,8,9,10,27,29]
 	g.offered = 11
 	check(g.bot_claim(1).get("kind") == "chow", "late in the hand allow an ordinary chow")
+
+func _test_bot_fan_boundary() -> void:
+	var g := Round.new()
+	g.number = 1
+	g.wildcard = 33
+	g.wall = [19,7]
+	g.turn = 3
+	g.phase = Round.Phase.CLAIM
+	g.offered = 26
+	g.hands[0] = [9,10,11,26]
+	g.melds[0] = [{"kind":"pung","tiles":[27,27,27]}, {"kind":"chow","tiles":[21,22,23]}, {"kind":"pung","tiles":[7,7,7]}]
+	g.flowers[0] = [34,35]
+	check(g._score(0,26).fan == 7 and g.claims(0).has({"kind":"win"}) and g.bot_claim(0).get("kind") != "win", "seven fan discard win is human-only")
+	g.flowers[0].append(36)
+	check(g._score(0,26).fan == 8 and g.bot_claim(0).get("kind") == "win","eight fan discard win accepted")
+	g.turn = 0
+	g.drawn = 26
+	g.phase = Round.Phase.DISCARD
+	g.hands[0].append(26)
+	g.flowers[0].clear()
+	var base: int = g._score(0).fan
+	for i in range(7-base):
+		g.flowers[0].append(34+i)
+	check(g.can_self_win() and not g.can_self_win(Round.BOT_MIN_FAN),"seven fan self-draw is human-only")
+	g.flowers[0].append(41)
+	check(g.can_self_win(Round.BOT_MIN_FAN),"eight fan self-draw accepted")
 
 func _test_kongs() -> void:
 	var g := Round.new()

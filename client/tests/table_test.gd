@@ -214,8 +214,42 @@ func _run() -> void:
 	table._refresh()
 	table._process(1)
 	_check(table.settlement.finished() and table.settlement.names.is_empty() and g.opening_scores == g.scores, "drawn hand reveals unchanged scores")
+	_test_listen_controls()
 	print("Table mouse-input checks: %d failures." % failures)
 	quit(1 if failures else 0)
+
+func _test_listen_controls() -> void:
+	var g: Round = table.game
+	g.start_hand()
+	table.motion.reset()
+	var base := [1,2,9,10,11,18,19,20,27,27,27,31,31]
+	g.hands[0] = base + [28]
+	g.turn = 0
+	g.phase = Round.Phase.DISCARD
+	g.drawn = 28
+	g.wildcard = 33
+	g.wall = [30,0,29]
+	table._refresh()
+	_click(_button("听牌"))
+	var picker: ConfirmationDialog = table.controls.find_children("*","ConfirmationDialog",false,false)[0]
+	var list: ItemList = picker.find_children("*","ItemList",false,false)[0]
+	list.select(g.listen_discards(0).find([28]))
+	picker.confirmed.emit()
+	_check(g.listening(0) and g.rivers[0].back() == 28 and table.motion.kind() == Motion.Kind.DISCARD,"declaring from the picker animates the selected tile")
+	table.motion.reset()
+	g._draw(0)
+	table._refresh()
+	table._process(2)
+	table._process(2)
+	_check(g.hands[0] == base and g.rivers[0].back() == 29,"local nonwinning draw automatically discards after animation")
+	table.motion.reset()
+	g._draw(0)
+	table._refresh()
+	table._process(2)
+	table._process(2)
+	_check(_button("自摸胡牌") != null and _button("跳过自摸") != null and g.drawn == 0,"winning draw stops automatic play")
+	_click(_button("跳过自摸"))
+	_check(g.phase == Round.Phase.CLAIM and g.listening(0) and g.rivers[0].back() == 0,"skip resumes automatic play")
 
 func _test_win_picker(self_draw: bool) -> void:
 	var g = table.game
