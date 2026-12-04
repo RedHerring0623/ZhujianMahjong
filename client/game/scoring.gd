@@ -18,6 +18,20 @@ static func is_waiting(hand: Array, melds: Array, wildcard: int) -> bool:
 			return true
 	return false
 
+# Return an example scoring pattern for each physical winning face. The early
+# exit is intentional: the actual win and its bonuses are scored at settlement.
+static func wait_patterns(hand: Array, melds: Array, wildcard: int, seat_wind: int, round_wind: int) -> Dictionary:
+	var packs := _packs(melds)
+	var result := {}
+	var tiles := PackedInt32Array(hand)
+	tiles.append(0)
+	for face in range(34):
+		tiles[-1] = face
+		var score := McrCalculator.evaluate(tiles,packs,wildcard,face,SELF_DRAW,seat_wind,round_wind,0,false,true)
+		if not score.is_empty():
+			result[face] = score.details.keys()[0]
+	return result
+
 static func evaluate(hand: Array, melds: Array, wildcard: int, win: int, flags := 0, seat := 0, round_wind := 0, flowers := 0, list_options := false) -> Dictionary:
 	if hand.size() != 14 - 3 * melds.size():
 		return {}

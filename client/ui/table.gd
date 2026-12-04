@@ -241,6 +241,18 @@ func _discard(button: HandTile) -> void:
 		source.position += button.position
 		_play_discard(button.tile, source, button.locked)
 
+func _open_listen(choices: Array) -> void:
+	var revealed := [[],[],[],[]]
+	for seat in range(1,4):
+		if game.can_see_hand(0,seat):
+			revealed[seat] = game.hands[seat]
+	var view := {"seat":0,"hand":game.hands[0],"melds":game.melds,"rivers":game.rivers,"revealed":revealed,
+		"dealer":game.dealer,"number":game.number,"wildcard":game.wildcard,"locks":game.locked_tiles,"meld_discard":game.meld_discard}
+	var picker := ListenPicker.new()
+	controls.add_child(picker)
+	picker.start(view,choices,_right_draws(),font,_play_listen_tiles.bind(true))
+	_set_hover(-1)
+
 func _play_listen_tiles(tiles: Array, declare: bool) -> void:
 	var values := _hand_values()
 	var sources := []
@@ -467,7 +479,7 @@ func _refresh() -> void:
 	elif game.phase == Round.Phase.DISCARD and game.turn == 0:
 		var choices := game.listen_discards(0)
 		if not choices.is_empty():
-			actions.append(["听牌", ListenPicker.open.bind(controls,choices,_play_listen_tiles.bind(true)), false, []])
+			actions.append(["听牌", _open_listen.bind(choices), false, []])
 		if game.can_self_win():
 			if game.listening(0):
 				waiting_self_win = true
@@ -626,11 +638,14 @@ func _input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_MOUSE_EXIT:
 		pointer_on_table = Vector2(-1, -1)
-		_set_hover(-1)
+		_update_hover()
 
 func _update_hover() -> void:
 	for child in controls.get_children():
-		if child is HandTile and child.get_rect().has_point(pointer_on_table):
+		if child is ListenPicker:
+			_set_hover(child.face_at(pointer_on_table))
+			return
+		if child is HandTile and child.visible and child.get_rect().has_point(pointer_on_table):
 			_set_hover(child.tile)
 			return
 	_set_hover(-1)

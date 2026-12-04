@@ -215,6 +215,7 @@ func _run() -> void:
 	table._process(1)
 	_check(table.settlement.finished() and table.settlement.names.is_empty() and g.opening_scores == g.scores, "drawn hand reveals unchanged scores")
 	_test_listen_controls()
+	_test_pair_listen_preview()
 	print("Table mouse-input checks: %d failures." % failures)
 	quit(1 if failures else 0)
 
@@ -231,10 +232,13 @@ func _test_listen_controls() -> void:
 	g.wall = [30,0,29]
 	table._refresh()
 	_click(_button("听牌"))
-	var picker: ConfirmationDialog = table.controls.find_children("*","ConfirmationDialog",false,false)[0]
-	var list: ItemList = picker.find_children("*","ItemList",false,false)[0]
-	list.select(g.listen_discards(0).find([28]))
-	picker.confirmed.emit()
+	var picker = table.controls.get_child(-1)
+	var target: HandTile = picker.buttons.back()
+	_check(target.tile == 28 and target.listen_candidate,"legal discard is highlighted in hand")
+	_hover(target.get_global_rect().get_center())
+	_check(picker.preview.has(0) and picker.preview.has(3) and picker.preview.has(33),"hover shows both natural waits and the joker")
+	_check(not picker.preview.has(28),"non-winning face is excluded")
+	_click(target)
 	_check(g.listening(0) and g.rivers[0].back() == 28 and table.motion.kind() == Motion.Kind.DISCARD,"declaring from the picker animates the selected tile")
 	table.motion.reset()
 	g._draw(0)
@@ -250,6 +254,41 @@ func _test_listen_controls() -> void:
 	_check(_button("自摸胡牌") != null and _button("跳过自摸") != null and g.drawn == 0,"winning draw stops automatic play")
 	_click(_button("跳过自摸"))
 	_check(g.phase == Round.Phase.CLAIM and g.listening(0) and g.rivers[0].back() == 0,"skip resumes automatic play")
+
+func _test_pair_listen_preview() -> void:
+	var g: Round = table.game
+	g.start_hand()
+	table.motion.reset()
+	g.turn = 0
+	g.phase = Round.Phase.DISCARD
+	g.wildcard = 33
+	g.hands[0] = [1,2,9,10,11,18,19,20,27,27,27,31,31,28,28]
+	g.drawn = 28
+	g.double_draws = [28,28]
+	g.rivers = [[0,0,0,0],[],[],[]]
+	g.hands[1] = [3,3,3,3]
+	g.melds[2] = [{"kind":"pung","tiles":[33,33,33]}]
+	table._refresh()
+	_click(_button("听牌"))
+	var picker = table.controls.get_child(-1)
+	var a: HandTile = picker.buttons[-2]
+	var b: HandTile = picker.buttons[-1]
+	_hover(a.get_global_rect().get_center())
+	_check(a.listen_candidate and b.listen_candidate and not picker.preview.is_empty(),"both actual copies can start the pair")
+	_click(a)
+	_check(a.listen_selected and b.listen_candidate and not g.listening(0),"first physical tile selected without discarding")
+	_hover(b.get_global_rect().get_center())
+	_check(picker.preview.has(0) and picker.remaining[0]==0 and picker.remaining[3]==4 and picker.remaining[33]==1,"exact pair preview counts exhausted, private and public faces")
+	_check(not str(picker.preview[3]).is_empty(),"wait displays an example scoring pattern")
+	_click(a)
+	_check(picker.first == -1,"clicking the selected tile resets the first choice")
+	_click(picker.find_children("*","Button",false,false)[-1])
+	_check(not g.listening(0) and g.hands[0].size()==15 and _button("听牌").visible,"cancel restores the original hand")
+	_click(_button("听牌"))
+	picker = table.controls.get_child(-1)
+	_click(picker.buttons[-2])
+	_click(picker.buttons[-1])
+	_check(g.listening(0) and g.hands[0].size()==13 and g.rivers[0].slice(-2)==[28,28],"two distinct identical tiles declare a legal double discard")
 
 func _test_win_picker(self_draw: bool) -> void:
 	var g = table.game

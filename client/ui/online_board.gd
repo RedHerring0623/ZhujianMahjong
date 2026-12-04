@@ -210,7 +210,10 @@ func _update_hover() -> void:
 	var face := -1
 	if g.get("stage") == "play" and not picking_win:
 		for child in controls.get_children():
-			if child is HandTile and child.has_meta("hand_tile") and child.get_rect().has_point(pointer_on_table):
+			if child is ListenPicker:
+				face = child.face_at(pointer_on_table)
+				break
+			if child is HandTile and child.visible and child.has_meta("hand_tile") and child.get_rect().has_point(pointer_on_table):
 				face = child.tile
 				break
 	if face != motion.hovered_face:
@@ -396,7 +399,7 @@ func table_controls() -> void:
 	_make_hand(true)
 	_make_items(own and not g.get("listening",false) and g.phase == Round.Phase.DISCARD)
 	if not g.get("listen_discards",[]).is_empty():
-		button(actions,"听牌",ListenPicker.open.bind(controls,g.listen_discards,func(tiles): send("listen",-1,-1,tiles)))
+		button(actions,"听牌",_open_listen)
 	if g.win and g.get("listening",false):
 		button(actions,"跳过自摸",send.bind("skip_win"))
 	if g.win: button(actions,"自摸胡牌",choose_win.bind(-1))
@@ -422,6 +425,12 @@ func table_controls() -> void:
 			var b := tile_button(-1,g.pool[i],rect,pool_click.bind(i),true)
 			_bind_exchange_drag(b,true,i)
 		button(actions,"完成交换",send.bind("finish_exchange")).disabled = g.needs_draw
+
+func _open_listen() -> void:
+	var picker := ListenPicker.new()
+	controls.add_child(picker)
+	picker.start(g,g.listen_discards,_right(g),font,func(tiles): send("listen",-1,-1,tiles))
+	_update_hover()
 
 func _make_hand(interactive: bool) -> void:
 	var right := _right(g)

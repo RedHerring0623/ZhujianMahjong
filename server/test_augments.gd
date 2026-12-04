@@ -294,11 +294,13 @@ func _check_listen_and_hover() -> void:
 	var buttons := board.controls.find_children("*","Button",true,false)
 	for button in buttons:
 		if button.text == "听牌": button.pressed.emit()
-	var picker: ConfirmationDialog = board.controls.find_children("*","ConfirmationDialog",false,false)[0]
-	var list: ItemList = picker.find_children("*","ItemList",false,false)[0]
-	var index: int = board.g.listen_discards.find_custom(func(arr): return arr.size()==1 and arr[0]==28)
-	list.select(index)
-	picker.confirmed.emit()
+	var picker = board.controls.get_child(-1)
+	var target: Button = picker.buttons.back()
+	mouse.position = target.get_global_rect().get_center()
+	root.push_input(mouse,true)
+	check(target.listen_candidate and picker.preview.has(3) and picker.preview.has(0),"JSON hand candidates and winning faces")
+	check(picker.remaining[28] == 2,"own discard and a visible river copy are both counted")
+	target.pressed.emit()
 	check(actions.size()==1 and state.move(2,actions[0]),"JSON ready declaration from nonzero seat")
 	board.free()
 	state = _restored(state)
