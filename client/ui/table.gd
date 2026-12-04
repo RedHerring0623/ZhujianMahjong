@@ -430,12 +430,14 @@ func _refresh() -> void:
 		else:
 			_button("跳过动画", Rect2(1158,812,200,50), settlement.finish)
 		return
-	var draggable := not busy and not game.listening(0) and (tray.inline_active() or game.augment == Augments.Id.PANDORA)
-	if draggable:
+	var has_bench := game.has_card(0,Augments.Id.PANDORA)
+	var can_store := has_bench and not busy and not game.listening(0) and game.phase in [Round.Phase.DISCARD,Round.Phase.CLAIM]
+	var draggable := can_store or (not busy and not game.listening(0) and tray.inline_active())
+	if draggable or has_bench:
 		tray.hand_drop_zone(controls)
 	_make_hand(draggable)
-	if game.augment == Augments.Id.PANDORA:
-		_make_bench(busy or game.listening(0))
+	if has_bench:
+		_make_bench(can_store)
 	if Augments.ITEMS.has(game.augment):
 		item_bar = ItemBar.new()
 		item_bar.configure(game.augment, game.item_wait(0,game.augment), not busy and not game.listening(0) and game.phase == Round.Phase.DISCARD and game.turn == 0)
@@ -584,6 +586,8 @@ func _make_hand(draggable: bool) -> void:
 		b.pressed.connect(_discard.bind(b))
 		if draggable:
 			tray.bind_tile(b,AugmentTray.Area.HAND,b.tile)
+		elif game.has_card(0,Augments.Id.PANDORA):
+			tray.bind_tile(b,AugmentTray.Area.HAND,-1)
 		controls.add_child(b)
 		if draggable:
 			b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -609,17 +613,21 @@ func _store_bench(face: int, slot: int) -> void:
 
 func _bench_click(slot: int) -> void:
 	if game.bench[slot] >= 0:
-		_store_bench(-1,slot)
+		if game.turn == 0 and game.phase == Round.Phase.CONVERT and motion.kind() == Motion.Kind.IDLE:
+			if game.convert_to_wildcard(game.bench[slot],slot):
+				_refresh()
+		else:
+			_store_bench(-1,slot)
 	else:
 		bench_target = -1 if bench_target == slot else slot
 		_refresh()
 
-func _make_bench(busy: bool) -> void:
+func _make_bench(can_store: bool) -> void:
 	for i in range(2):
 		var face: int = game.bench[i]
 		var b := _button("选牌" if i == bench_target else "＋",Rect2(41+i*66,765,58,81),_bench_click.bind(i))
-		b.disabled = busy
-		b.tooltip_text = "手牌可拖入或拖回，只有留在栏内的牌会变形。"
+		b.disabled = face < 0 and not can_store
+		b.tooltip_text = "点击变为癞子，拖回手牌可取回" if game.phase == Round.Phase.CONVERT and game.turn == 0 and motion.kind() == Motion.Kind.IDLE and face >= 0 else "手牌可拖入或拖回，只有留在栏内的牌会变形。"
 		if face >= 0:
 			b.text = ""
 			b.draw.connect(func():
@@ -627,7 +635,7 @@ func _make_bench(busy: bool) -> void:
 				Art.face(b,rect,face)
 				if face == game.wildcard:
 					Art.wildcard_corner(b,font,rect))
-		if not busy:
+		if not b.disabled:
 			tray.bind_tile(b,AugmentTray.Area.BENCH,face,i)
 
 func _input(event: InputEvent) -> void:
@@ -717,7 +725,7 @@ func _draw() -> void:
 		status = "等待应牌"
 	Art.label(self, font, Vector2(1120, 622), status, 18, Art.GOLD, 234, HORIZONTAL_ALIGNMENT_RIGHT)
 	Art.label(self, heading, Vector2(55, 725), "我的手牌", 30, CREAM)
-	if game.augment == Augments.Id.PANDORA:
+	if game.has_card(0,Augments.Id.PANDORA):
 		Art.label(self,font,Vector2(43,755),"备战席",15,Art.DIM)
 	if game.augment == Augments.Id.LAST_DANCE and game.phase != Round.Phase.EXCHANGE:
 		Art.label(self,font,Vector2(640,722),"已停摸 · 仍可应牌" if game.dance_finished else "最后一舞  %d / 8" % game.active_draws,17,Art.GOLD)
@@ -737,7 +745,7 @@ func _draw() -> void:
 	elif game.phase == Round.Phase.CARRY:
 		Art.label(self,font,Vector2(420,722),"从手牌和副露中拖入五张，带到下一盘",18,Art.DIM)
 	elif game.phase == Round.Phase.CONVERT:
-		Art.label(self,font,Vector2(420,722),"点击一张手牌，变为本局癞子",18,Art.DIM)
+		Art.label(self,font,Vector2(420,722),"点击手牌或备战席的牌变为癞子" if game.has_card(0,Augments.Id.PANDORA) else "点击一张手牌，变为本局癞子",18,Art.DIM)
 	draw_line(Vector2(56, 871), Vector2(1384, 871), Color("#294139"), 1)
 	if rules_open:
 		_draw_rules_overlay()

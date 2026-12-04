@@ -89,6 +89,8 @@ func _start_drag(_pos: Vector2, control: Control, area: Area, face: int, index: 
 func _can_drop(_pos: Vector2, data: Variant, dest: Area, face: int, index: int) -> bool:
 	if not (data is Dictionary and data.has_all(["area","face","index"])):
 		return false
+	if data.area == Area.BENCH:
+		return dest == Area.HAND and data.index >= 0 and data.index < game.bench.size() and game.bench[data.index] == data.face
 	match game.phase:
 		Round.Phase.EXCHANGE:
 			if data.area == Area.POOL and dest == Area.HAND:
@@ -99,12 +101,15 @@ func _can_drop(_pos: Vector2, data: Variant, dest: Area, face: int, index: int) 
 				return staged.size() < selection_limit() and hand_pool().count(data.face) > staged.count(data.face)
 			return data.area == Area.SELECTION and dest == Area.HAND
 		Round.Phase.DISCARD, Round.Phase.CLAIM:
-			if game.augment == Augments.Id.PANDORA:
-				return (data.area == Area.HAND and dest == Area.BENCH) or (data.area == Area.BENCH and dest == Area.HAND)
+			return data.area == Area.HAND and dest == Area.BENCH and game.has_card(0,Augments.Id.PANDORA) and not game.listening(0)
 	return false
 
 func _drop(pos: Vector2, data: Variant, dest: Area, face: int, index: int) -> void:
 	if not _can_drop(pos,data,dest,face,index):
+		return
+	if data.area == Area.BENCH:
+		if game.set_bench(data.index,-1):
+			changed.emit()
 		return
 	match game.phase:
 		Round.Phase.EXCHANGE:
@@ -119,9 +124,6 @@ func _drop(pos: Vector2, data: Variant, dest: Area, face: int, index: int) -> vo
 			else:
 				staged.remove_at(data.index)
 		_:
-			if dest == Area.BENCH:
-				if not game.set_bench(index,data.face):
-					return
-			elif not game.set_bench(data.index,-1):
+			if not game.set_bench(index,data.face):
 				return
 	changed.emit()

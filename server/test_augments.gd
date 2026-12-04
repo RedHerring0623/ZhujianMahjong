@@ -202,6 +202,99 @@ func _drag(source: Vector2, target: Vector2) -> void:
 	_mouse(target,false)
 	await process_frame
 
+func _check_bench_conversion() -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	var g := state.game
+	g.turn = 1
+	g.phase = Round.Phase.DISCARD
+	g.wildcard = 33
+	g.wall = [8,12,19]
+	g.augment_pools[2] = [Cards.Id.WORTH_WAITING,Cards.Id.PANDORA]
+	g.hands[1] = [4]
+	g.hands[2] = [3,3,3,4,4,9]
+	check(g.set_bench(0,3,2) and g.set_bench(1,3,2),"stage two equal tiles while waiting for another player")
+	g.discard(4)
+	g.resolve({2:{"kind":"pung"}})
+	state = _restored(state)
+	g = state.game
+	check(g.phase == Round.Phase.CONVERT and g.turn == 2,"reconnect to first pung with conversion pending")
+	check(not state.move(1,{"op":"convert","value":3,"extra":1}) and not state.move(2,{"op":"convert","value":9,"extra":1}),"reject another player and mismatched bench face")
+
+	var board := Board.new()
+	board.room = {"rev":1,"code":"TEST","members":[{"name":"A"},{"name":"B"},{"name":"C"},{"name":"D"}],
+		"game":JSON.parse_string(JSON.stringify(state.view(2)))}
+	root.add_child(board)
+	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	board.set_process(false)
+	var moves := []
+	board.play.connect(func(cmd): moves.append(cmd))
+	await process_frame
+	var slot := Vector2(136,800)
+	_mouse(slot,true)
+	_mouse(slot,false)
+	var direct := _restored(state)
+	check(moves.size() == 1 and moves.back().op == "convert" and direct.move(2,moves.back())
+		and direct.game.powers[2].bench == [3,33] and direct.game.hands[2] == [3,3,9,33],"click second equal slot to convert in place")
+	check(not direct.move(2,{"op":"convert","value":3,"extra":0}),"first pung grants exactly one conversion")
+	moves.clear()
+	var hand: Control = board.controls.get_children().filter(func(c): return c.has_meta("hand_tile"))[0]
+	var target := hand.get_global_rect().get_center()
+	_mouse(target,true)
+	_mouse(target,false)
+	var loose := _restored(state)
+	check(moves.size() == 1 and moves.back().op == "convert" and loose.move(2,moves.back())
+		and loose.game.powers[2].bench == [3,3] and loose.game.hands[2] == [3,3,9,33],"click loose copy without changing either equal bench tile")
+	moves.clear()
+	await _drag(slot,target)
+	check(moves.size() == 1 and moves.back().op == "bench" and state.move(2,moves.back())
+		and g.phase == Round.Phase.CONVERT and g.powers[2].bench == [3,-1] and g.hands[2] == [3,3,3,9],"dragging returns only the selected slot and preserves the pending conversion")
+
+	# A reroll may already be authoritative while the table is replaying an earlier face.
+	board.motion.show_augment(Cards.Id.PANDORA,"",[],[])
+	g.powers[2].bench[0] = 7
+	g.hands[2] = [3,3,7,9]
+	var updated := board.room.duplicate(true)
+	updated.rev += 1
+	updated.game = JSON.parse_string(JSON.stringify(state.view(2)))
+	board.update_room(updated)
+	moves.clear()
+	await _drag(Vector2(70,800), Vector2(1350,805))
+	check(moves.size() == 1 and moves.back().op == "bench" and state.move(2,moves.back()) and g.powers[2].bench == [-1,-1],"return current rerolled tile during playback")
+	check(state.move(2,{"op":"convert","value":7}) and g.hands[2] == [3,3,9,33],"returned tile can be converted from hand")
+	board.free()
+
+func _check_bench_return_during_effects() -> void:
+	for phase in [Round.Phase.EXCHANGE, Round.Phase.STARGAZE, Round.Phase.REFORGE]:
+		var state := MatchState.new()
+		state.stage = "play"
+		var g := state.game
+		g.turn = 1 if phase == Round.Phase.STARGAZE else 2
+		g.wildcard = 33
+		g.wall = [12,13,14]
+		g.hands[2] = [3,5,9]
+		g.augment_pools[2] = [Cards.Id.PANDORA,Cards.Id.GRAB_BAG]
+		g.powers[2].exchange_pool = [6,7]
+		g.effect_seat = 2
+		g.effect_card = Cards.Id.GRAB_BAG
+		g.phase = Round.Phase.DISCARD
+		g.set_bench(0,3,2)
+		g.phase = phase
+		var board := Board.new()
+		board.room = {"rev":1,"code":"TEST","members":[{"name":"A"},{"name":"B"},{"name":"C"},{"name":"D"}],
+			"game":JSON.parse_string(JSON.stringify(state.view(2)))}
+		root.add_child(board)
+		board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var moves := []
+		board.play.connect(func(cmd): moves.append(cmd))
+		await process_frame
+		var hand: Control = board.controls.get_children().filter(func(c): return c.has_meta("hand_tile"))[0]
+		await _drag(Vector2(70,800),hand.get_global_rect().get_center())
+		check(moves.size() == 1 and moves.back().op == "bench" and state.move(2,moves.back())
+			and g.powers[2].bench == [-1,-1] and g.hands[2] == [3,5,9] and g.phase == phase,"return onto hand without spending the pending action in phase %s" % phase)
+		check(not state.move(2,{"op":"bench","value":0,"extra":5}),"deposit stays restricted during other effects")
+		board.free()
+
 func _check_dance_and_settlement() -> void:
 	var state := MatchState.new()
 	state.stage = "play"
@@ -342,6 +435,8 @@ func _check_pool_ui() -> void:
 func _run() -> void:
 	_check_motion()
 	_check_bench_controls()
+	await _check_bench_conversion()
+	await _check_bench_return_during_effects()
 	_check_listen_and_hover()
 	_check_five_hands()
 	_check_stacking()

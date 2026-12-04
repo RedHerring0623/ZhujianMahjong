@@ -177,13 +177,13 @@ func move(seat: int, cmd: Dictionary) -> bool:
 		return true
 	if stage != "play":
 		return false
+	if op == "bench":
+		return game.set_bench(value,extra,seat)
 	if game.listening(seat) and game.phase == Round.Phase.DISCARD and game.turn == seat:
 		if op == "skip_win":
 			return game.can_self_win() and game.discard_pickup()
 		if op != "win":
 			return false
-	if op == "bench":
-		return game.set_bench(value,extra,seat)
 	if game.phase == Round.Phase.CLAIM:
 		var choices := game.claims(seat)
 		if op != "claim" or choices.is_empty() or replies.has(seat) or value < -1 or value >= choices.size():
@@ -213,7 +213,7 @@ func move(seat: int, cmd: Dictionary) -> bool:
 			"stargaze":
 				return game.confirm_stargaze(tiles)
 			"convert":
-				return game.convert_to_wildcard(value)
+				return game.convert_to_wildcard(value,extra)
 			"win":
 				if not game.self_win(value): return false
 			"kong":
@@ -275,7 +275,10 @@ func bot_command(seat: int) -> Dictionary:
 		Round.Phase.STARGAZE:
 			return {"op":"stargaze","tiles":range(game.wall_preview().size())}
 		Round.Phase.CONVERT:
-			return {"op":"convert","value":game.bot_discard()}
+			var face := game.bot_discard()
+			var bench: Array = game.powers[seat].bench
+			var slot := bench.find(face) if bench.count(face) == game.hands[seat].count(face) else -1
+			return {"op":"convert","value":face,"extra":slot}
 		Round.Phase.DISCARD:
 			if game.can_self_win(Round.BOT_MIN_FAN):
 				return {"op":"win"}

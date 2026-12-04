@@ -652,6 +652,23 @@ func _table_flow() -> void:
 				var after_draw: Array = table.game.hands[0].duplicate()
 				await _drag(Vector2(137,799),_hand_point(0))
 				check(table.game.bench==[-1,-1] and table.game.hands[0]==after_draw and table.game.rivers[0].is_empty(),"return on own turn does not discard")
+				var g: Round = table.game
+				g.phase = Round.Phase.DISCARD
+				g.augment_pools[0] = [Augments.Id.WORTH_WAITING,Augments.Id.PANDORA]
+				g.hands = [[0,0,1,1,1,9],[],[],[0]]
+				g.wildcard = 33
+				g.turn = 3
+				g.set_bench(0,1)
+				g.set_bench(1,1)
+				g.discard(0)
+				g.resolve({0:{"kind":"pung"}})
+				table._refresh()
+				table._process(3)
+				await _drag(Vector2(70,800),_hand_point(0))
+				check(g.bench == [-1,1] and g.phase == Round.Phase.CONVERT,"return one tile without using first-pung conversion")
+				_mouse(Vector2(136,800),true)
+				_mouse(Vector2(136,800),false)
+				check(g.bench == [-1,33] and g.hands[0] == [1,1,9,33] and g.rivers[0].is_empty() and g.phase == Round.Phase.DISCARD, "click remaining bench slot to convert in place")
 			Augments.Id.LAST_DANCE:
 				table.motion.reset()
 				table.game.active_draws=7

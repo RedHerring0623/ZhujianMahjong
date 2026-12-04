@@ -880,10 +880,20 @@ func _on_meld(seat: int, meld: Dictionary) -> void:
 	meld_discard = true
 	meld_formed.emit(seat, meld)
 
-func convert_to_wildcard(face: int) -> bool:
-	if phase != Phase.CONVERT or not hands[turn].has(face):
+func convert_to_wildcard(face: int, bench_slot := -1) -> bool:
+	if phase != Phase.CONVERT or face < 0 or face >= 34:
 		return false
-	_replace_hand_tile(turn,hands[turn].find(face),wildcard)
+	var slots: Array = powers[turn].bench
+	if bench_slot < -1 or bench_slot >= slots.size() or (bench_slot >= 0 and slots[bench_slot] != face):
+		return false
+	# Equal copies are assigned to occupied slots in slot order, then to the visible hand.
+	var copy := slots.count(face) if bench_slot == -1 else slots.slice(0,bench_slot).count(face)
+	var index := -1
+	for i in range(copy+1):
+		index = hands[turn].find(face,index+1)
+		if index < 0:
+			return false
+	_replace_hand_tile(turn,index,wildcard)
 	hands[turn].sort()
 	powers[turn].converted_after_pung = true
 	phase = Phase.DISCARD
@@ -999,9 +1009,14 @@ func finish_exchange() -> bool:
 	return true
 
 func set_bench(slot: int, face: int, seat := 0) -> bool:
-	if listening(seat) or not has_card(seat, Augments.Id.PANDORA) or phase not in [Phase.DISCARD, Phase.CLAIM] or slot < 0 or slot > 1:
+	if not has_card(seat, Augments.Id.PANDORA) or slot < 0 or slot >= powers[seat].bench.size():
 		return false
-	if face != -1 and (face < 0 or face > 33 or hands[seat].count(face) <= powers[seat].bench.count(face)):
+	if face == -1:
+		powers[seat].bench[slot] = -1
+		return true
+	if listening(seat) or phase not in [Phase.DISCARD, Phase.CLAIM]:
+		return false
+	if face < 0 or face > 33 or hands[seat].count(face) <= powers[seat].bench.count(face):
 		return false
 	powers[seat].bench[slot] = face
 	return true
@@ -1035,8 +1050,13 @@ func _replace_hand_tile(seat: int, index: int, after: int) -> void:
 	var lock_index: int = power.locked_tiles.find(before)
 	if copy < power.locked_tiles.count(before):
 		power.locked_tiles[lock_index] = after
-	if copy < power.bench.count(before):
-		power.bench[power.bench.find(before)] = after
+	var bench_copy := copy
+	for slot in range(power.bench.size()):
+		if power.bench[slot] == before:
+			if bench_copy == 0:
+				power.bench[slot] = after
+				break
+			bench_copy -= 1
 	if seat == turn and phase == Phase.DISCARD:
 		if index == hand.rfind(drawn):
 			drawn = after

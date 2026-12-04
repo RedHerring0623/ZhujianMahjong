@@ -47,6 +47,7 @@ func update_room(value: Dictionary) -> void:
 	var first := g.is_empty()
 	var same_decision: bool = not first and room.game.has("input_rev") and room.game.input_rev == value.game.get("input_rev")
 	var previous_rev := int(room.rev)
+	var bench_changed: bool = room.game.get("bench",[]) != value.game.get("bench",[])
 	room = value
 	if is_instance_valid(settlement) and (room.game.stage == "draft" or settled_round != int(room.game.number)):
 		_close_settlement()
@@ -58,6 +59,8 @@ func update_room(value: Dictionary) -> void:
 			if int(event.rev) > previous_rev and event.board.number == room.game.number:
 				pending_events.append(event)
 	if motion.kind() != Motion.Kind.IDLE:
+		if bench_changed:
+			refresh()
 		return
 	if not pending_events.is_empty():
 		_play_next()
@@ -79,7 +82,7 @@ func _process(delta: float) -> void:
 		settlement.advance(delta)
 	if motion.kind() == Motion.Kind.DEAL and motion.elapsed < Motion.SORT_START:
 		queue_redraw()
-	if motion.advance(delta):
+	if not get_viewport().gui_is_dragging() and motion.advance(delta):
 		_play_next()
 
 func _relative(seat: int) -> int:
@@ -88,15 +91,30 @@ func _relative(seat: int) -> int:
 func _cards(board: Dictionary) -> PackedInt32Array:
 	return PackedInt32Array(board.get("cards",[board.get("card",-1)]))
 
+func _live_bench(board: Dictionary) -> Array:
+	var live: Dictionary = room.game
+	if live.stage == "play" and board.number == live.number:
+		return live.get("bench",[])
+	return []
+
+func _reserved_in_hand(board: Dictionary) -> Array:
+	# Each replay frame has its own tile faces. A withdrawn slot is free immediately.
+	var slots: Array = board.get("bench",[]).duplicate()
+	var live := _live_bench(board)
+	for i in range(mini(slots.size(),live.size())):
+		if live[i] < 0:
+			slots[i] = -1
+	return slots
+
 func _right(board: Dictionary) -> Array:
-	if board.hand.count(board.drawn) <= board.get("bench",[]).count(board.drawn):
+	if board.hand.count(board.drawn) <= _reserved_in_hand(board).count(board.drawn):
 		return []
 	return Layout.right_draws(board.hand, board.drawn, board.get("pair", []), board.get("supplement_for_pair", false),
 		board.drawn != board.wildcard or _cards(board).has(Cards.Id.HEROIC))
 
 func _hand_order(board: Dictionary) -> Array:
 	var order := Layout.hand_order(board.hand, board.wildcard, _right(board))
-	for tile in board.get("bench",[]):
+	for tile in _reserved_in_hand(board):
 		for i in range(order.size()):
 			if board.hand[order[i]] == tile:
 				order.remove_at(i)
@@ -285,7 +303,7 @@ func hint() -> String:
 	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
 	match int(g.phase):
 		Round.Phase.REFORGE: return "点选最多七张手牌，再确认变形"
-		Round.Phase.CONVERT: return "选择一张手牌变为癞子"
+		Round.Phase.CONVERT: return "点击手牌或备战席的牌变为癞子" if _cards(g).has(Cards.Id.PANDORA) else "选择一张手牌变为癞子"
 		Round.Phase.EXCHANGE: return "选择一张摸牌" if g.needs_draw else ("点击要换出的手牌" if pool_slot>=0 else "拖动手牌与换牌区的牌交换，或点击选牌")
 		Round.Phase.STARGAZE: return "观星 · 排列牌墙顶"
 	if not g.get("pair", []).is_empty():
@@ -446,8 +464,9 @@ func _make_hand(interactive: bool) -> void:
 		b.set_meta("hand_tile",true)
 		if interactive and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE:
 			_bind_exchange_drag(b,false,idx)
-		elif interactive and _bench_enabled():
-			b.disabled = false
+		elif _cards(g).has(Cards.Id.PANDORA):
+			if interactive and _bench_enabled():
+				b.disabled = false
 			_bind_bench_drag(b,face,-1)
 
 func _bind_exchange_drag(control: Control, pool: bool, index: int) -> void:
@@ -461,6 +480,8 @@ func _bind_exchange_drag(control: Control, pool: bool, index: int) -> void:
 			control.set_drag_preview(preview)
 			return {"exchange_pool":pool,"index":index}
 	var allowed := func(_pos, payload):
+		if not pool and _is_bench_return(payload):
+			return true
 		if motion.kind() != Motion.Kind.IDLE or g.phase != Round.Phase.EXCHANGE or g.actor != g.seat:
 			return false
 		if not (payload is Dictionary and payload.has_all(["exchange_pool","index"])) or payload.exchange_pool == pool:
@@ -468,6 +489,9 @@ func _bind_exchange_drag(control: Control, pool: bool, index: int) -> void:
 		return not pool if g.needs_draw else index >= 0
 	control.set_drag_forwarding(start,allowed,func(pos,payload):
 		if allowed.call(pos,payload):
+			if _is_bench_return(payload):
+				send("bench",payload.bench_slot,-1)
+				return
 			var pool_index: int = index if pool else payload.index
 			var hand_index: int = payload.index if pool else index
 			send("swap",pool_index,-1 if g.needs_draw else hand_index))
@@ -478,17 +502,19 @@ func _bench_enabled() -> bool:
 func _make_bench() -> void:
 	place(label(controls,"备战席",16,Art.DIM),40,730,134,30)
 	var enabled := _bench_enabled()
-	if enabled:
-		var strip := Control.new()
-		controls.add_child(strip)
-		place(strip,180,745,1205,119)
-		_bind_bench_drag(strip,-1,-1)
-	for i in range(2):
-		var face: int = g.get("bench",[-1,-1])[i]
+	var strip := Control.new()
+	controls.add_child(strip)
+	place(strip,180,745,1205,119)
+	_bind_bench_drag(strip,-1,-1)
+	var slots := _live_bench(g)
+	if slots.is_empty():
+		slots = g.get("bench",[-1,-1])
+	for i in range(slots.size()):
+		var face: int = slots[i]
 		var b := button(controls,"选牌" if bench_slot == i else "＋",bench_click.bind(i))
 		place(b,41+i*66,765,58,81)
-		b.disabled = not enabled
-		b.tooltip_text = "手牌拖入或点选放入。下次主动摸牌前轮转，点槽可取回。"
+		b.disabled = not enabled if face < 0 else not _can_return_bench(i,face)
+		b.tooltip_text = "点击变为癞子，拖回手牌可取回" if _choosing_conversion() and face >= 0 else "手牌拖入或点选放入。点槽或拖回手牌可取回。"
 		if face >= 0:
 			b.text = ""
 			b.draw.connect(func():
@@ -496,12 +522,22 @@ func _make_bench() -> void:
 				Art.face(b,area,face)
 				if face == g.wildcard:
 					Art.wildcard_corner(b,font,area))
-		if enabled:
+		if not b.disabled:
 			_bind_bench_drag(b,face,i)
+
+func _choosing_conversion() -> bool:
+	return g.actor == g.seat and g.phase == Round.Phase.CONVERT and motion.kind() == Motion.Kind.IDLE
+
+func _can_return_bench(slot: int, face: int) -> bool:
+	var slots := _live_bench(g)
+	return slot >= 0 and slot < slots.size() and face >= 0 and slots[slot] == face
+
+func _is_bench_return(payload: Variant) -> bool:
+	return payload is Dictionary and payload.has_all(["bench_slot","face"]) and _can_return_bench(payload.bench_slot,payload.face)
 
 func _bind_bench_drag(control: Control, face: int, slot: int) -> void:
 	var start := Callable()
-	if face >= 0:
+	if face >= 0 and (slot >= 0 or _bench_enabled()):
 		start = func(_pos):
 			var preview := HandTile.new()
 			preview.tile = face
@@ -510,15 +546,23 @@ func _bind_bench_drag(control: Control, face: int, slot: int) -> void:
 			control.set_drag_preview(preview)
 			return {"bench_slot":slot,"face":face}
 	var allowed := func(_pos, payload):
-		return _bench_enabled() and payload is Dictionary and payload.has_all(["bench_slot","face"]) and ((slot < 0) != (payload.bench_slot < 0))
+		if slot < 0:
+			return _is_bench_return(payload)
+		return _bench_enabled() and payload is Dictionary and payload.has_all(["bench_slot","face"]) and payload.bench_slot < 0
 	control.set_drag_forwarding(start,allowed,func(pos,payload):
 		if allowed.call(pos,payload):
 			send("bench",payload.bench_slot if slot < 0 else slot,-1 if slot < 0 else payload.face))
 
 func bench_click(i: int) -> void:
-	if g.bench[i]>=0:
-		send("bench",i,-1)
-	else:
+	var slots := _live_bench(g)
+	if i < 0 or i >= slots.size():
+		return
+	if slots[i] >= 0:
+		if _choosing_conversion():
+			send("convert",int(slots[i]),i)
+		else:
+			send("bench",i,-1)
+	elif _bench_enabled():
 		bench_slot = -1 if bench_slot==i else i
 		refresh()
 
