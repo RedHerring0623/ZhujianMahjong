@@ -12,6 +12,9 @@ const SORT_TIME := 0.50
 
 const THROW_DURATION := 0.49
 const CONTACT := 0.86
+# Leave a short reading beat on the settled tile before either mode advances.
+const DISCARD_HOLD := 0.22
+const OPPONENT_DRAW_HOLD := 0.18
 const LAND_SOUND := preload("res://assets/audio/tile_land.wav")
 
 var landing: AudioStreamPlayer
@@ -40,12 +43,12 @@ func reset() -> void:
 	marker = Rect2()
 	queue_redraw()
 
-func deal(tiles: Array, dealer: int, locks: PackedByteArray, revealed := {}) -> void:
+func deal(tiles: Array, dealer: int, locks: PackedByteArray, revealed := {}, deal_wildcard := wildcard) -> void:
 	# Assign each physical copy a destination, preserving the order of equal faces.
 	var indices := range(tiles.size())
 	indices.sort_custom(func(a: int, b: int):
-		var left: int = -1 if tiles[a] == wildcard else tiles[a]
-		var right: int = -1 if tiles[b] == wildcard else tiles[b]
+		var left: int = -1 if tiles[a] == deal_wildcard else tiles[a]
+		var right: int = -1 if tiles[b] == deal_wildcard else tiles[b]
 		return a < b if left == right else left < right)
 	var slots := range(tiles.size())
 	for i in range(indices.size()):
@@ -54,11 +57,11 @@ func deal(tiles: Array, dealer: int, locks: PackedByteArray, revealed := {}) -> 
 		"tiles": tiles, "slots": slots, "locks": locks, "revealed": revealed})
 
 func draw_tiles(seat: int, values: Array, count: int, indices: Array, right_count: int, locks: PackedByteArray) -> void:
-	queue.append({"kind": Kind.DRAW, "duration": 0.57 if seat == 0 else 0.32, "seat": seat,
+	queue.append({"kind": Kind.DRAW, "duration": 0.57 if seat == 0 else 0.32, "seat": seat, "hold": OPPONENT_DRAW_HOLD if seat != 0 else 0.0,
 		"values": values, "count": count, "indices": indices, "right_count": right_count, "locks": locks})
 
 func discard(tile: int, source: Rect2, target: Rect2, from_player: bool, locked: bool, companion := {}) -> void:
-	queue.append({"kind": Kind.DISCARD, "duration": THROW_DURATION, "tile": tile, "source": source,
+	queue.append({"kind": Kind.DISCARD, "duration": THROW_DURATION, "hold": DISCARD_HOLD, "tile": tile, "source": source,
 		"target": target, "from_player": from_player, "locked": locked, "companion": companion})
 
 func show_meld(seat: int, index: int, caption: String, meld: Dictionary, slot: Rect2) -> void:
@@ -78,7 +81,9 @@ func advance(delta: float) -> bool:
 			landing.play()
 		elapsed += delta
 		queue_redraw()
-		if elapsed >= queue[0].duration:
+		if kind() == Kind.DISCARD and elapsed >= contact_time:
+			marker = discard_landing()
+		if elapsed >= queue[0].duration + queue[0].get("hold", 0.0):
 			queue.pop_front()
 			elapsed = 0
 			return true
@@ -87,10 +92,14 @@ func advance(delta: float) -> bool:
 		queue_redraw()
 	return false
 
+func discard_landing() -> Rect2:
+	var event := queue[0]
+	return event.target if event.companion.is_empty() else event.companion.target
+
 func _draw() -> void:
-	if marker.has_area():
-		_draw_marker()
 	if queue.is_empty():
+		if marker.has_area():
+			_draw_marker()
 		return
 	var event := queue[0]
 	var t := clampf(elapsed / event.duration, 0, 1)
@@ -103,6 +112,8 @@ func _draw() -> void:
 				_draw_throw(event.companion, t)
 		Kind.MELD: _draw_group(event, t)
 		Kind.AUGMENT: _draw_augment(event, t)
+	if marker.has_area():
+		_draw_marker()
 
 func _draw_augment(event: Dictionary, t: float) -> void:
 	var ink: Color = Augments.CARDS[event.id].color

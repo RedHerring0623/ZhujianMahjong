@@ -16,10 +16,9 @@ const Picker = preload("res://ui/win_picker.gd")
 const Stargaze = preload("res://ui/stargaze.gd")
 const CardPanel = preload("res://ui/augment_panel.gd")
 const ACTIONS := {"pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
-const Motion = preload("res://ui/table_motion.gd")
+const Motion = preload("res://ui/table_playback.gd")
 var motion := Motion.new()
 var felt := preload("res://ui/table_felt.gd").new()
-var pending_events := []
 const Settlement = preload("res://ui/settlement.gd")
 var settlement: Settlement
 var settled_round := -1
@@ -48,25 +47,25 @@ func update_room(value: Dictionary) -> void:
 	var same_decision: bool = not first and room.game.has("input_rev") and room.game.input_rev == value.game.get("input_rev")
 	var previous_rev := int(room.rev)
 	var bench_changed: bool = room.game.get("bench",[]) != value.game.get("bench",[])
+	var previous: Dictionary = room.game
 	room = value
 	if is_instance_valid(settlement) and (room.game.stage == "draft" or settled_round != int(room.game.number)):
 		_close_settlement()
 	if room.game.stage == "draft" or (not first and g.number != room.game.number):
 		motion.reset()
-		pending_events.clear()
+	var was_busy := not motion.actions_ready()
 	if not first:
 		for event in room.game.get("events", []):
 			if int(event.rev) > previous_rev and event.board.number == room.game.number:
-				pending_events.append(event)
-	if motion.kind() != Motion.Kind.IDLE:
+				_enqueue_event(event,previous)
+				previous = event.board
+	if was_busy:
 		if bench_changed:
 			refresh()
 		return
-	if not pending_events.is_empty():
-		_play_next()
-		return
-	g = room.game
-	if same_decision and g.stage == "play":
+	if motion.actions_ready() and same_decision and room.game.stage == "play":
+		g = room.game
+		motion.present(g)
 		return
 	_reset_controls()
 
@@ -80,10 +79,8 @@ func _reset_controls() -> void:
 func _process(delta: float) -> void:
 	if is_instance_valid(settlement):
 		settlement.advance(delta)
-	if motion.kind() == Motion.Kind.DEAL and motion.elapsed < Motion.SORT_START:
-		queue_redraw()
 	if not get_viewport().gui_is_dragging() and motion.advance(delta):
-		_play_next()
+		_reset_controls()
 
 func _relative(seat: int) -> int:
 	return posmod(seat-int(g.seat),4)
@@ -121,55 +118,41 @@ func _hand_order(board: Dictionary) -> Array:
 				break
 	return order
 
-func _flags(values: Array) -> PackedByteArray:
-	var locks: Array = g.locks.duplicate()
+func _flags(values: Array, locked: Array) -> PackedByteArray:
+	var locks := locked.duplicate()
 	var flags := PackedByteArray()
 	for face in values:
 		flags.append(int(locks.has(face)))
 		locks.erase(face)
 	return flags
 
-func _play_next() -> void:
-	if pending_events.is_empty():
-		g = room.game
-		_reset_controls()
-		return
-	var previous := g
-	var event: Dictionary = pending_events.pop_front()
-	g = event.board
+func _enqueue_event(event: Dictionary, previous: Dictionary) -> void:
+	var frame: Dictionary = event.board
 	var owner := int(event.owner)
-	var seat := _relative(owner)
-	motion.wildcard = g.wildcard
+	var seat := posmod(owner - int(frame.seat),4)
 	match event.kind:
 		"deal":
 			var revealed := {}
 			for i in range(4):
-				if not g.revealed[i].is_empty():
-					revealed[_relative(i)] = g.revealed[i]
-			motion.deal(g.hand, _relative(g.dealer), _flags(g.hand), revealed)
+				if not frame.revealed[i].is_empty():
+					revealed[posmod(i-int(frame.seat),4)] = frame.revealed[i]
+			motion.deal(frame.hand, posmod(int(frame.dealer)-int(frame.seat),4), _flags(frame.hand,frame.locks), revealed, int(frame.wildcard))
 		"draw":
-			var right := _right(g)
-			var values: Array = g.revealed[owner].duplicate()
+			var right := _right(frame)
+			var values: Array = frame.revealed[owner].duplicate()
 			if seat == 0:
-				values = _hand_order(g).map(func(i): return g.hand[i])
-			var count := values.size() if seat == 0 else int(g.counts[owner])
-			var indices := range(count-int(event.count), count)
-			if not values.is_empty():
-				indices.clear()
-				for tile in event.tiles:
-					for i in range(count-1,-1,-1):
-						if values[i] == tile and not indices.has(i):
-							indices.append(i)
-							break
-			motion.draw_tiles(seat,values,count,indices,right.size(),_flags(values))
+				values = _hand_order(frame).map(func(i): return frame.hand[i])
+			var count := values.size() if seat == 0 else int(frame.counts[owner])
+			var locks := _flags(values,frame.locks) if seat == 0 else PackedByteArray()
+			motion.pickup(seat,values,count,event.get("tiles",[]),int(event.count),right.size(),locks)
 		"discard":
-			var count: int = g.rivers[owner].size()
+			var count: int = frame.rivers[owner].size()
 			var throws := []
 			var used := []
 			for tile in event.tiles:
-				var old_count: int = int(g.counts[owner]) + event.tiles.size()
+				var old_count: int = int(frame.counts[owner]) + event.tiles.size()
 				var source := Layout.back_slot(seat,old_count-1,old_count)
-				var visible: bool = seat == 0 or not g.revealed[owner].is_empty()
+				var visible: bool = seat == 0 or not frame.revealed[owner].is_empty()
 				if visible and previous.stage == "play":
 					var values: Array = previous.hand if seat == 0 else previous.revealed[owner]
 					var right := _right(previous) if seat == 0 else []
@@ -184,13 +167,14 @@ func _play_next() -> void:
 			var first: Dictionary = throws[0]
 			motion.discard(first.tile, first.source, first.target, first.from_player, false, throws[1] if throws.size()==2 else {})
 		"meld":
-			var groups: Array = g.melds[owner]
+			var groups: Array = frame.melds[owner]
 			var meld: Dictionary = groups[int(event.index)]
 			motion.show_meld(seat,event.index,room.members[owner].name+" · "+ACTIONS[meld.kind],meld,Layout.meld_slot(seat,groups,event.index))
 		"augment":
 			var caption := str(event.caption) if seat == 0 else str(room.members[owner].name)+" · "+str(event.caption)
 			motion.show_augment(int(event.id),caption,event.before,event.after)
-	_reset_controls()
+		_: return
+	motion.attach_frame(frame)
 
 func send(op: String, value := -1, extra := -1, tiles := []) -> void:
 	play.emit({"op":op,"value":value,"extra":extra,"tiles":tiles})
@@ -200,13 +184,8 @@ func refresh() -> void:
 	for n in controls.get_children():
 		controls.remove_child(n)
 		n.queue_free()
-	motion.marker = Rect2()
-	var latest := int(g.get("last_river_seat",-1))
-	if g.stage == "play" and latest >= 0 and motion.kind() == Motion.Kind.IDLE:
-		var count: int = g.rivers[latest].size()
-		if count > 0:
-			motion.marker = Layout.river_slot(_relative(latest),count-1,count)
-	motion.queue_redraw()
+	motion.present(room.game)
+	g = motion.shown
 	queue_redraw()
 	match g.stage:
 		"draft": draft_controls()
@@ -265,37 +244,15 @@ func _draw() -> void:
 		if rel != 0:
 			var pos: Vector2 = Layout.SEAT_POS[rel]
 			Art.centered(self,font,Rect2(pos-Vector2(140,17),Vector2(280,34)),title,18,Art.GOLD if g.actor==abs_seat else Art.IVORY)
-			var revealed: Array = g.revealed[abs_seat] if g.has("revealed") else []
-			for i in range(g.counts[abs_seat]):
-				if motion.kind() == Motion.Kind.DEAL or (motion.kind() == Motion.Kind.DRAW and rel == motion.queue[0].seat and i in motion.queue[0].indices):
-					continue
-				if revealed.is_empty():
-					Art.back(self,Layout.back_slot(rel,i,g.counts[abs_seat]))
-				else:
-					Art.public_face(self,Layout.revealed_slot(rel,i,revealed.size()),revealed[i],motion.hovered_face)
 		else:
 			Art.label(self,font,Vector2(55,686),title,20,Art.IVORY)
-		var groups: Array = g.melds[abs_seat]
-		for i in range(groups.size()):
-			if motion.kind() == Motion.Kind.MELD and rel == motion.queue[0].seat and i == motion.queue[0].index:
-				continue
-			var slot := Layout.meld_slot(rel,groups,i)
-			Art.meld_faces(self,slot.position,slot.size,groups[i].tiles,groups[i].kind=="concealed",motion.hovered_face)
-		var river: Array = g.rivers[abs_seat]
-		for i in range(river.size()):
-			if motion.kind() == Motion.Kind.DISCARD and abs_seat == g.last_river_seat and i >= river.size() - (1 if motion.queue[0].companion.is_empty() else 2):
-				continue
-			Art.public_face(self,Layout.river_slot(rel,i,river.size()),river[i],motion.hovered_face)
+	motion.paint_tiles(self)
 	Art.label(self,font,Vector2(75,623),g.last,19,Art.DIM)
 	Art.label(self,font,Vector2(896,623),hint(),21,Art.GOLD,455,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func hint() -> String:
-	match motion.kind():
-		Motion.Kind.DEAL: return "发牌中" if motion.elapsed < Motion.SORT_START else "理牌中"
-		Motion.Kind.DRAW: return "摸牌中"
-		Motion.Kind.DISCARD: return "出牌中"
-		Motion.Kind.MELD: return "亮牌中"
-		Motion.Kind.AUGMENT: return "海克斯生效"
+	if not motion.actions_ready():
+		return motion.caption()
 	if bench_slot >= 0: return "选择放入备战席的手牌"
 	if not g.claims.is_empty(): return "请选择应牌方式"
 	if g.get("listening",false): return "已听牌 · 可自摸或跳过" if g.get("win",false) else "已听牌 · 等待胡牌"
@@ -378,8 +335,8 @@ func _make_items(can_use: bool) -> void:
 func table_controls() -> void:
 	if _cards(g).has(Cards.Id.PANDORA):
 		_make_bench()
-	if motion.kind() != Motion.Kind.IDLE:
-		if motion.kind() != Motion.Kind.DEAL and not (motion.kind() == Motion.Kind.DRAW and motion.queue[0].seat == 0):
+	if not motion.actions_ready():
+		if not motion.animates_hand():
 			_make_hand(false)
 		_make_items(false)
 		return

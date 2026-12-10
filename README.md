@@ -139,4 +139,6 @@ godot --headless --path . --script tests/augment_test.gd
 
 要试玩固定中盘，在仓库根目录运行 `godot --path client --script res://tests/table_midgame.gd`。四家牌河各有 14 张，由你先出牌。在命令末尾加上 `-- --replay` 可自动播放从出牌到再次摸牌的一巡。要录制前后对照，在 `--script` 前加 `--fixed-fps 30 --write-movie midgame.avi`。
 
+本地与联机共用牌桌动画队列。每个步骤携带当前座位可见的牌面，动画播完才开放当前决策的操作。可在仓库根目录运行 `godot --headless --path client --script ../server/test_table_playback.gd`，对照同一巡在本地逐步推进和联机批量回放时的手牌、牌河、末张标记和应牌按钮。
+
 在项目根目录运行 `python3 server/test_online.py` 可验证四账号联机流程。设置 `GODOT` 指向可用的 Godot 可执行文件，在 Linux 上可将 `MAHJONG_PROJECT` 指向启动脚本生成的 `build/server/runtime`。测试使用临时数据库，覆盖邀请码、好友邀请、满员开局、断线续局、前三局累计选卡和五局积分入账。

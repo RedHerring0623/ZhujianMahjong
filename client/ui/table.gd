@@ -8,7 +8,7 @@ const Round = preload("res://game/round.gd")
 const Tiles = preload("res://game/tiles.gd")
 const Art = preload("res://ui/art.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
-const Motion = preload("res://ui/table_motion.gd")
+const Motion = preload("res://ui/table_playback.gd")
 const WinPicker = preload("res://ui/win_picker.gd")
 const Stargaze = preload("res://ui/stargaze.gd")
 const Settlement = preload("res://ui/settlement.gd")
@@ -29,7 +29,6 @@ var motion := Motion.new()
 var felt := preload("res://ui/table_felt.gd").new()
 var rules_open := false
 var fans_open := false
-var delay := 0.0
 var local_claims := []
 var win_options := []
 var win_claim := {"kind":"win"}
@@ -64,9 +63,31 @@ func _connect_round(round_state: Round) -> void:
 	round_state.opening_dealt.connect(_on_deal)
 	round_state.tiles_drawn.connect(_on_draw)
 	round_state.meld_formed.connect(_on_meld)
-	round_state.augment_triggered.connect(func(seat, id, caption, before, after):
-		if seat == 0:
-			motion.show_augment(id, caption, before, after))
+	round_state.augment_triggered.connect(_on_augment)
+
+func _on_augment(seat: int, id: int, caption: String, before: Array, after: Array) -> void:
+	motion.show_augment(id, caption if seat == 0 else SEATS[seat] + " · " + caption,
+		before if seat == 0 else [], after if seat == 0 else [])
+	_capture_frame()
+
+func _view() -> Dictionary:
+	var revealed := [[],[],[],[]]
+	for seat in range(1,4):
+		if game.can_see_hand(0,seat):
+			revealed[seat] = game.hands[seat]
+	return {"stage":"finished" if game.phase == Round.Phase.FINISHED else "play", "seat":0,
+		"actor":game.effect_seat if game.phase in [Round.Phase.EXCHANGE,Round.Phase.REFORGE] else game.turn,
+		"wildcard":game.wildcard, "wall":game.wall.size(), "last":game.last_play,
+		"last_river_seat":game.last_river_seat, "counts":game.hands.map(func(h): return h.size()),
+		"revealed":revealed, "melds":game.melds, "rivers":game.rivers, "flowers":game.flowers}
+
+func _capture_frame() -> void:
+	var view := _view().duplicate(true)
+	var right := _right_draws()
+	view.values = _hand_values(right)
+	view.right_count = right.size()
+	view.locks = _hand_locks(view.values)
+	motion.attach_frame(view)
 
 func _show_tests() -> void:
 	choosing_augment = true
@@ -130,27 +151,24 @@ func _on_deal(tiles: Array) -> void:
 		if game.can_see_hand(0, seat):
 			revealed[seat] = game.hands[seat].duplicate()
 	motion.deal(tiles, game.dealer, _hand_locks(tiles), revealed)
+	_capture_frame()
 
 func _on_draw(seat: int, pickup: Array) -> void:
 	var right := _right_draws()
 	var values := _hand_values(right) if seat == 0 else []
 	if seat != 0 and game.can_see_hand(0, seat):
 		values = game.hands[seat].duplicate()
-		if pickup.size() == 2:
-			for face in pickup:
-				values.erase(face)
-			values.append_array(pickup)
 	var count: int = values.size() if seat == 0 else game.hands[seat].size()
-	var indices := range(count - pickup.size(), count)
-	if pickup.size() == 1 and not values.is_empty():
-		indices[0] = values.rfind(pickup[0])
-	motion.draw_tiles(seat, values, count, indices, right.size(), _hand_locks(values))
+	var locks := _hand_locks(values) if seat == 0 else PackedByteArray()
+	motion.pickup(seat, values, count, pickup, pickup.size(), right.size(), locks)
+	_capture_frame()
 
 func _on_meld(seat: int, meld: Dictionary) -> void:
 	var groups: Array = game.melds[seat]
 	var index := groups.rfind(meld)
 	motion.show_meld(seat, index, SEATS[seat] + " · " + ACTIONS[meld.kind],
 		meld, Layout.meld_slot(seat, groups, index))
+	_capture_frame()
 
 func _process(delta: float) -> void:
 	if choosing_augment or bench_target >= 0 or get_viewport().gui_is_dragging() or rules_open or not win_options.is_empty():
@@ -158,8 +176,6 @@ func _process(delta: float) -> void:
 	if settlement != null and settlement.visible:
 		settlement.advance(delta)
 		return
-	if motion.kind() == Motion.Kind.DEAL and motion.elapsed < Motion.SORT_START and motion.elapsed + delta >= Motion.SORT_START:
-		queue_redraw()
 	if motion.advance(delta):
 		_refresh()
 		return
@@ -177,9 +193,6 @@ func _process(delta: float) -> void:
 			_play_listen_tiles([game.drawn] if game.double_draws.is_empty() else game.double_draws, false)
 		return
 	if game.phase == Round.Phase.CLAIM and not local_claims.is_empty():
-		return
-	delay -= delta
-	if delay > 0:
 		return
 	if game.phase == Round.Phase.CLAIM:
 		_resolve({})
@@ -272,6 +285,7 @@ func _play_discard(tile: int, source: Rect2, locked_copy := false, declare := fa
 	if (game.declare_listen(0,[tile]) if declare else game.discard(tile, -1, locked_copy)):
 		var count: int = game.rivers[game.turn].size()
 		motion.discard(tile, source, Layout.river_slot(game.turn, count - 1, count), game.can_see_hand(0, game.turn), locked_copy)
+		_capture_frame()
 		_refresh()
 
 func _update_pair_submit() -> void:
@@ -298,6 +312,7 @@ func _play_pair(tiles: Array, sources: Array, declare := false) -> void:
 	var companion := {"tile":tiles[1], "source":sources[1], "target":Layout.river_slot(seat,count-1,count),
 		"from_player":visible_hand, "locked":false}
 	motion.discard(tiles[0], sources[0], Layout.river_slot(seat,count-2,count), visible_hand, false, companion)
+	_capture_frame()
 	_refresh()
 
 func _request_win(choice := {"kind":"win"}) -> void:
@@ -366,19 +381,12 @@ func _refresh() -> void:
 	for child in controls.get_children():
 		controls.remove_child(child)
 		child.queue_free()
-	var busy := motion.kind() != Motion.Kind.IDLE
+	motion.present(_view())
+	var busy := not motion.actions_ready()
 	if settlement != null:
 		settlement.visible = not choosing_augment and not rules_open and game.phase == Round.Phase.FINISHED
 	local_claims = [] if busy else game.claims(0)
-	delay = 0.55 if game.phase == Round.Phase.CLAIM else 0.8
 	motion.visible = not choosing_augment and not rules_open and win_options.is_empty()
-	motion.marker = Rect2()
-	var latest := game.last_river_seat
-	if latest >= 0 and motion.kind() != Motion.Kind.DISCARD and game.phase != Round.Phase.FINISHED:
-		var count: int = game.rivers[latest].size()
-		if count > 0:
-			motion.marker = Layout.river_slot(latest, count - 1, count)
-	motion.queue_redraw()
 	queue_redraw()
 	if choosing_augment:
 		var panel := AugmentPanel.new()
@@ -551,17 +559,16 @@ func _hand_locks(values: Array) -> PackedByteArray:
 	return flags
 
 func _make_hand(draggable: bool) -> void:
-	if motion.kind() == Motion.Kind.DEAL or (motion.kind() == Motion.Kind.DRAW and game.turn == 0):
+	if motion.animates_hand():
 		return
 	var right := _right_draws()
 	var values := _hand_values(right)
 	var right_count := right.size()
-	if motion.kind() == Motion.Kind.MELD and game.turn == 0 and game.drawn >= 0:
-		var draw_index := values.rfind(game.drawn)
-		if draw_index >= 0:
-			values.remove_at(draw_index)
-		right_count = 0
 	var locks := _hand_locks(values)
+	if not motion.actions_ready() and motion.shown.has("values"):
+		values = motion.shown.values
+		right_count = motion.shown.right_count
+		locks = motion.shown.locks
 	var recommended := game.recommended_discards(0) if motion.kind() == Motion.Kind.IDLE else []
 	for index in range(values.size()):
 		var slot := Layout.hand_slot(index, values.size(), right_count)
@@ -685,24 +692,15 @@ func _draw() -> void:
 		Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
 		Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)
 	Art.label(self, font, Vector2(920, 51), "%s风圈 · 第 %02d 局     /     %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 318, HORIZONTAL_ALIGNMENT_RIGHT)
-	felt.paint(self,font,game.wall.size(),game.dealer,-1 if game.phase == Round.Phase.FINISHED else game.turn)
+	felt.paint(self,font,motion.shown.wall,game.dealer,-1 if game.phase == Round.Phase.FINISHED else motion.shown.actor)
 	for seat in range(1,4):
 		_draw_opponent(seat, Layout.SEAT_POS[seat])
-	for seat in range(4):
-		_draw_river(seat)
-	if game.phase != Round.Phase.CARRY:
-		_draw_melds(0)
-	Art.label(self, font, Vector2(85, 622), game.last_play, 17, Color("#b0c8b8"))
+	motion.paint_tiles(self,game.phase == Round.Phase.CARRY)
+	Art.label(self, font, Vector2(85, 622), motion.shown.last, 17, Color("#b0c8b8"))
 	var human_turn := game.turn == 0 and game.phase == Round.Phase.DISCARD
 	var status := "等待出牌"
-	if motion.kind() == Motion.Kind.DEAL:
-		status = "理牌中" if motion.elapsed >= Motion.SORT_START else "发牌中"
-	elif motion.kind() == Motion.Kind.DRAW:
-		status = "摸牌中"
-	elif motion.kind() == Motion.Kind.DISCARD:
-		status = "出牌中"
-	elif motion.kind() == Motion.Kind.MELD:
-		status = "亮牌中"
+	if not motion.actions_ready():
+		status = motion.caption()
 	elif game.phase == Round.Phase.FINISHED:
 		status = "本局结束"
 	elif game.phase == Round.Phase.EXCHANGE:
@@ -759,47 +757,9 @@ func _draw_rules_overlay() -> void:
 		_draw_rules()
 
 func _draw_opponent(seat: int, pos: Vector2) -> void:
-	var active := seat == game.turn and game.phase != Round.Phase.FINISHED
-	var text := "%s · %s   %d 花   %d 分" % [SEATS[seat], game.seat_name(seat), game.flowers[seat].size(), game.scores[seat]]
+	var active: bool = seat == motion.shown.actor and game.phase != Round.Phase.FINISHED
+	var text := "%s · %s   %d 花   %d 分" % [SEATS[seat], game.seat_name(seat), motion.shown.flowers[seat].size(), game.scores[seat]]
 	Art.centered(self, font, Rect2(pos - Vector2(118,17), Vector2(236,34)), text, 19, Art.GOLD if active else CREAM)
-	var n: int = game.hands[seat].size()
-	var visible_count := n
-	var flying_indices := []
-	var faces: Array = game.hands[seat]
-	if motion.kind() == Motion.Kind.DEAL:
-		visible_count = 0
-	elif seat == game.turn and game.drawn >= 0 and motion.kind() in [Motion.Kind.MELD, Motion.Kind.DRAW]:
-		if motion.kind() == Motion.Kind.DRAW and not motion.queue[0].values.is_empty():
-			faces = motion.queue[0].values
-			n = faces.size()
-			visible_count = n
-			flying_indices = motion.queue[0].indices
-		else:
-			visible_count -= motion.queue[0].indices.size() if motion.kind() == Motion.Kind.DRAW else 1
-	for i in range(visible_count):
-		if flying_indices.has(i):
-			continue
-		if game.can_see_hand(0, seat):
-			Art.face(self, Layout.revealed_slot(seat, i, n), faces[i])
-		else:
-			Art.back(self, Layout.back_slot(seat, i, n))
-	_draw_melds(seat)
-
-func _draw_melds(seat: int) -> void:
-	var list: Array = game.melds[seat]
-	for index in range(list.size()):
-		if motion.kind() == Motion.Kind.MELD and motion.queue[0].seat == seat and motion.queue[0].index == index:
-			continue
-		var slot := Layout.meld_slot(seat, list, index)
-		var meld: Dictionary = list[index]
-		Art.meld_faces(self, slot.position, slot.size, meld.tiles, meld.kind == "concealed", hovered_face)
-
-func _draw_river(seat: int) -> void:
-	var river: Array = game.rivers[seat]
-	for index in range(river.size()):
-		if motion.kind() == Motion.Kind.DISCARD and seat == game.turn and index >= river.size() - (2 if not motion.queue[0].companion.is_empty() else 1):
-			continue
-		Art.public_face(self, Layout.river_slot(seat, index, river.size()), river[index], hovered_face)
 
 func _draw_rules() -> void:
 	draw_rect(Rect2(0,0,1440,900), Color(0.02,0.06,0.05,0.80))
