@@ -235,7 +235,7 @@ func _draw() -> void:
 	Art.label(self,font,Vector2(620,72),"　".join(progress),16,Art.DIM)
 	Art.face(self,Rect2(1132,24,32,43),g.wildcard)
 	Art.label(self,font,Vector2(1179,58),"癞子 · "+Tiles.title(g.wildcard),20,Art.IVORY)
-	felt.paint(self,font,g.wall,_relative(g.dealer),_relative(g.actor))
+	felt.paint(self,font,g.wall,_relative(g.dealer),motion.active_seat())
 	for abs_seat in range(4):
 		var rel := posmod(abs_seat-int(g.seat),4)
 		var p: Dictionary = room.members[abs_seat]
@@ -243,7 +243,7 @@ func _draw() -> void:
 		var title := "%s  %s  %d 分 · %d 花" % [wind,p.name,g.scores[abs_seat],g.flowers[abs_seat].size()]
 		if rel != 0:
 			var pos: Vector2 = Layout.SEAT_POS[rel]
-			Art.centered(self,font,Rect2(pos-Vector2(140,17),Vector2(280,34)),title,18,Art.GOLD if g.actor==abs_seat else Art.IVORY)
+			Art.centered(self,font,Rect2(pos-Vector2(140,17),Vector2(280,34)),title,18,Art.GOLD if motion.active_seat()==rel else Art.IVORY)
 		else:
 			Art.label(self,font,Vector2(55,686),title,20,Art.IVORY)
 	motion.paint_tiles(self)

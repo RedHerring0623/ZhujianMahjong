@@ -142,6 +142,26 @@ func _run() -> void:
 	check(sample_event(local) == sample_event(net),"pending claim matches through flight and landing")
 	check(snapshot(local) == snapshot(net) and snapshot(net).buttons.has("碰"),"pung and pass unlock together")
 
+	state.events[0].clear()
+	local._resolve({"kind":"pung"})
+	var claim := packet(state,5)
+	net.update_room(claim)
+	var source: Rect2 = local.Layout.river_slot(2,game.rivers[2].size(),game.rivers[2].size()+1)
+	for board in [local,net]:
+		var event: Dictionary = board.motion.queue[0]
+		check(event.get("pung",{}).get("rect",Rect2()) == source and board.motion.active_seat() == 2,"pung starts at the actual supplier's tile")
+		board._process(0.5)
+		if board == net:
+			board.update_room(claim)
+		check(board.motion.active_seat() == 2 and is_equal_approx(board.motion.elapsed,0.5),"supplier stays active during flight; poll does not rewind")
+		board._process(0.16)
+		check(board.motion.active_seat() == 0 and not board.motion.actions_ready(),"compass switches at the join before input opens")
+		board._process(1)
+	check(snapshot(local) == snapshot(net) and snapshot(net).ready,"pung settles and hands control to claimant")
+	var first := Motion.Pung.origin([4,7,4,5],[4,7,5],4,1)
+	check(first.get("index",-1) == 2 and first.get("rect",Rect2()) == local.Layout.river_slot(1,2,4),"claim the earlier tile of a double throw, including repeated faces")
+	check(Motion.Pung.origin([1,2],[3],1,1).is_empty(),"incomplete river history never draws a guessed source")
+
 	net.free()
 	local.free()
 	print("Local / JSON playback parity: %d failures." % failures)

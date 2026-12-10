@@ -1,6 +1,8 @@
 extends Node2D
 
 const Art = preload("res://ui/art.gd")
+const Pung = preload("res://ui/pung_motion.gd")
+const PUNG_SOUND := preload("res://assets/audio/pung_land.wav")
 const Pandora = preload("res://ui/pandora_motion.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const Augments = preload("res://game/augments.gd")
@@ -69,7 +71,7 @@ func discard(tile: int, source: Rect2, target: Rect2, from_player: bool, locked:
 
 func show_meld(seat: int, index: int, caption: String, meld: Dictionary, slot: Rect2) -> void:
 	queue.append({"kind": Kind.MELD, "duration": 0.85, "caption": caption,
-		"seat": seat, "index": index, "slot": slot,
+		"seat": seat, "index": index, "slot": slot, "meld_kind": meld.kind,
 		"tiles": meld.tiles.duplicate(), "concealed": meld.kind == "concealed"})
 
 func show_augment(id: int, caption: String, before: Array, after: Array) -> void:
@@ -83,7 +85,13 @@ func advance(delta: float) -> bool:
 	if not queue.is_empty():
 		var contact_time := THROW_DURATION * CONTACT
 		if landing != null and kind() == Kind.DISCARD and elapsed < contact_time and elapsed + delta >= contact_time:
+			landing.stream = LAND_SOUND
 			landing.play()
+		if queue[0].has("pung"):
+			var join_time: float = queue[0].duration * Pung.LAND
+			if landing != null and elapsed < join_time and elapsed + delta >= join_time:
+				landing.stream = PUNG_SOUND
+				landing.play()
 		elapsed += delta
 		queue_redraw()
 		if kind() == Kind.DISCARD and elapsed >= contact_time:
@@ -253,6 +261,9 @@ func _paint(center: Vector2, size: Vector2, tile: int, flip: float, locked: bool
 			Art.lock_badge(self, font, rect)
 
 func _draw_group(event: Dictionary, t: float) -> void:
+	if event.has("pung"):
+		Pung.paint(self,font,event,t)
+		return
 	var lift := 9 * (1 - smoothstep(0, 0.18, t))
 	var width: float = 42.0 * event.tiles.size() - 1
 	var top := Vector2(720 - width / 2, 358 + lift)

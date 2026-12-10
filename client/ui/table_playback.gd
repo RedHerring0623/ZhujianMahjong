@@ -3,6 +3,18 @@ extends "res://ui/table_motion.gd"
 # Both boards place an observer's snapshot beside each animation in the same FIFO.
 # Only the front snapshot may supply the visible tiles while a batch is playing.
 var shown := {}
+var offered_seat := -1
+var offered_river := []
+
+func reset() -> void:
+	super()
+	offered_seat = -1
+	offered_river.clear()
+
+func _remember_river(view: Dictionary) -> void:
+	offered_seat = int(view.get("last_river_seat",-1))
+	offered_river = view.rivers[offered_seat].duplicate() if offered_seat >= 0 else []
+
 
 # Drawn copies are taken from the rightmost matching slots, including equal pairs.
 func pickup(seat: int, values: Array, count: int, tiles: Array, amount: int, right_count: int, locks: PackedByteArray) -> void:
@@ -16,10 +28,27 @@ func pickup(seat: int, values: Array, count: int, tiles: Array, amount: int, rig
 					break
 	draw_tiles(seat,values,count,indices,right_count,locks)
 
+# Keep the source even if an augment plays between removal and the meld signal.
+# Snapshot at enqueue time, independently of how many HTTP events arrive together.
 func attach_frame(view: Dictionary) -> void:
-	queue.back()["view"] = view
+	var event: Dictionary = queue.back()
+	event.view = view
+	match event.kind:
+		Kind.DISCARD:
+			_remember_river(view)
+		Kind.MELD:
+			if event.meld_kind == "pung" and offered_seat >= 0:
+				var seat := posmod(offered_seat - int(view.seat),4)
+				var source := Pung.origin(offered_river,view.rivers[offered_seat],event.tiles[0],seat)
+				if not source.is_empty() and seat != event.seat:
+					event.pung = source
+			offered_seat = -1
+		Kind.DRAW, Kind.DEAL:
+			offered_seat = -1
 
 func present(live: Dictionary) -> void:
+	if actions_ready():
+		_remember_river(live)
 	shown = live if actions_ready() else queue[0].get("view", live)
 	bench_flips = {}
 	if kind() == Kind.AUGMENT and queue[0].id == Augments.Id.PANDORA and not queue[0].after.is_empty():
@@ -53,6 +82,12 @@ func bench_face(slot: int, live_face: int) -> int:
 func relative(owner: int) -> int:
 	return posmod(owner - int(shown.seat), 4)
 
+# Relative seat indicated by the compass and the seat header.
+func active_seat() -> int:
+	if kind() == Kind.MELD and queue[0].has("pung"):
+		return queue[0].pung.seat if elapsed < queue[0].duration * Pung.LAND else queue[0].seat
+	return relative(int(shown.actor))
+
 func actions_ready() -> bool:
 	return queue.is_empty()
 
@@ -64,12 +99,14 @@ func caption() -> String:
 		Kind.DEAL: return "发牌中" if elapsed < SORT_START else "理牌中"
 		Kind.DRAW: return "摸牌中"
 		Kind.DISCARD: return "出牌中"
-		Kind.MELD: return "亮牌中"
+		Kind.MELD: return queue[0].caption if queue[0].has("pung") else "亮牌中"
 		Kind.AUGMENT: return "海克斯生效"
 	return ""
 
 func advance(delta: float) -> bool:
 	if kind() == Kind.DEAL and elapsed < SORT_START and elapsed + delta >= SORT_START:
+		get_parent().queue_redraw()
+	if kind() == Kind.MELD and queue[0].has("pung"):
 		get_parent().queue_redraw()
 	return super(delta)
 
@@ -102,4 +139,10 @@ func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
 		if kind() == Kind.DISCARD and owner == int(shown.last_river_seat):
 			settled -= 1 if queue[0].companion.is_empty() else 2
 		for i in range(settled):
-			Art.public_face(canvas,Layout.river_slot(seat,i,river.size()),river[i],hovered_face)
+			var rect := Layout.river_slot(seat,i,river.size())
+			if kind() == Kind.MELD and queue[0].has("pung") and queue[0].pung.seat == seat:
+				var source: Dictionary = queue[0].pung
+				var old := Layout.river_slot(seat,i if i < source.index else i + 1,source.count)
+				var slide := smoothstep(0.25,Pung.LAND,elapsed / queue[0].duration)
+				rect = Rect2(old.position.lerp(rect.position,slide),old.size.lerp(rect.size,slide))
+			Art.public_face(canvas,rect,river[i],hovered_face)

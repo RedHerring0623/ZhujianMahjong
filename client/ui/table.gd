@@ -694,7 +694,7 @@ func _draw() -> void:
 		Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
 		Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)
 	Art.label(self, font, Vector2(920, 51), "%s风圈 · 第 %02d 局     /     %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 318, HORIZONTAL_ALIGNMENT_RIGHT)
-	felt.paint(self,font,motion.shown.wall,game.dealer,-1 if game.phase == Round.Phase.FINISHED else motion.shown.actor)
+	felt.paint(self,font,motion.shown.wall,game.dealer,-1 if game.phase == Round.Phase.FINISHED else motion.active_seat())
 	for seat in range(1,4):
 		_draw_opponent(seat, Layout.SEAT_POS[seat])
 	motion.paint_tiles(self,game.phase == Round.Phase.CARRY)
@@ -759,7 +759,7 @@ func _draw_rules_overlay() -> void:
 		_draw_rules()
 
 func _draw_opponent(seat: int, pos: Vector2) -> void:
-	var active: bool = seat == motion.shown.actor and game.phase != Round.Phase.FINISHED
+	var active: bool = seat == motion.active_seat() and game.phase != Round.Phase.FINISHED
 	var text := "%s · %s   %d 花   %d 分" % [SEATS[seat], game.seat_name(seat), motion.shown.flowers[seat].size(), game.scores[seat]]
 	Art.centered(self, font, Rect2(pos - Vector2(118,17), Vector2(236,34)), text, 19, Art.GOLD if active else CREAM)
 
