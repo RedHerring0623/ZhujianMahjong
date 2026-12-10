@@ -41,7 +41,22 @@ func _button(caption: String) -> Button:
 			return node
 	return null
 
+func _test_river_layout() -> void:
+	for seat in range(4):
+		var columns := 12 if seat in [0,2] else 8
+		var bottom := [588, 600, 294, 600]
+		for count in [14, columns * 3, columns * 3 + 1, columns * 5]:
+			var last := Layout.river_slot(seat, count - 1, count)
+			_check(last.end.y + 3 <= bottom[seat], "river stays clear of melds, winds and footer")
+			if count == 14:
+				_check(last.size == Vector2(32,40), "normal midgame keeps the larger face")
+			for i in range(columns, count):
+				var prev := Layout.river_slot(seat, i - columns, count)
+				var slot := Layout.river_slot(seat, i, count)
+				_check(prev.end.y + 3 <= slot.position.y, "next row clears the tile base")
+
 func _run() -> void:
+	_test_river_layout()
 	table = Table.instantiate()
 	root.add_child(table)
 	await process_frame
@@ -94,7 +109,7 @@ func _run() -> void:
 	_check(g.hands[0].size() == 13 and g.rivers[0].size() == 1, "click a hand tile to discard")
 	_check(table.motion.kind() == Motion.Kind.DISCARD and not table.motion.marker.has_area(), "discard flies before marker")
 	table._process(1)
-	_check(table.motion.marker == Layout.river_slot(0,0,1), "arrow marks landed discard")
+	_check(table.motion.marker == Layout.river_slot(0,0,1), "rim marks landed discard")
 	table._process(1)
 	_check(g.phase != Round.Phase.CLAIM, "AI resolves opening discard")
 	table._process(1)
@@ -110,7 +125,7 @@ func _run() -> void:
 	_check(_button("吃 234").get_child_count() == 1 and table._option_tiles({"kind":"chow","first":1}) == [1,2,3], "specific chow faces on the button")
 	_click(_button("吃 234"))
 	_check(g.turn == 0 and g.melds[0].size() == 1 and g.melds[0][0].tiles == [1,2,3], "choose a specific chow")
-	_check(table.motion.kind() == Motion.Kind.MELD and table.motion.queue[0].tiles == [1,2,3] and not table.motion.marker.has_area(), "claimed group shown and arrow cleared")
+	_check(table.motion.kind() == Motion.Kind.MELD and table.motion.queue[0].tiles == [1,2,3] and not table.motion.marker.has_area(), "claimed group shown and marker cleared")
 	table._process(1)
 
 	g.start_hand()

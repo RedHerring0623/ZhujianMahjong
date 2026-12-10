@@ -10,6 +10,11 @@ const DEAL_FLIGHT := 0.26
 const SORT_START := 1.44
 const SORT_TIME := 0.50
 
+const THROW_DURATION := 0.49
+const CONTACT := 0.86
+const LAND_SOUND := preload("res://assets/audio/tile_land.wav")
+
+var landing: AudioStreamPlayer
 var queue: Array[Dictionary] = []
 var elapsed := 0.0
 var marker := Rect2()
@@ -17,6 +22,14 @@ var marker_angle := 0.0
 var wildcard := -1
 var hovered_face := -1
 var font: Font
+
+func _ready() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	landing = AudioStreamPlayer.new()
+	landing.stream = LAND_SOUND
+	landing.volume_db = -7
+	add_child(landing)
 
 func kind() -> Kind:
 	return Kind.IDLE if queue.is_empty() else queue[0].kind
@@ -45,7 +58,7 @@ func draw_tiles(seat: int, values: Array, count: int, indices: Array, right_coun
 		"values": values, "count": count, "indices": indices, "right_count": right_count, "locks": locks})
 
 func discard(tile: int, source: Rect2, target: Rect2, from_player: bool, locked: bool, companion := {}) -> void:
-	queue.append({"kind": Kind.DISCARD, "duration": 0.49, "tile": tile, "source": source,
+	queue.append({"kind": Kind.DISCARD, "duration": THROW_DURATION, "tile": tile, "source": source,
 		"target": target, "from_player": from_player, "locked": locked, "companion": companion})
 
 func show_meld(seat: int, index: int, caption: String, meld: Dictionary, slot: Rect2) -> void:
@@ -60,6 +73,9 @@ func show_augment(id: int, caption: String, before: Array, after: Array) -> void
 # Finish at most one event per frame so the table can swap in its settled tiles.
 func advance(delta: float) -> bool:
 	if not queue.is_empty():
+		var contact_time := THROW_DURATION * CONTACT
+		if landing != null and kind() == Kind.DISCARD and elapsed < contact_time and elapsed + delta >= contact_time:
+			landing.play()
 		elapsed += delta
 		queue_redraw()
 		if elapsed >= queue[0].duration:
@@ -124,18 +140,15 @@ func _draw_augment(event: Dictionary, t: float) -> void:
 			Art.lock_badge(self, font, face)
 
 func _draw_marker() -> void:
-	# Rotate a faceted arrow around its vertical axis so its tip always points at the tile.
-	var tip := Vector2(marker.get_center().x, marker.position.y - 3 + sin(marker_angle) * 1.5)
-	var crown := tip - Vector2(0, 17)
-	var colors := [Color("#ffe5a0"), Art.GOLD, Color("#ae7940"), Color("#f0c16a")]
-	for i in range(4):
-		var a := marker_angle + i * PI / 2
-		var b := a + PI / 2
-		if sin((a + b) / 2) <= 0:
-			continue
-		var left := crown + Vector2(9 * cos(a), 3 * sin(a))
-		var right := crown + Vector2(9 * cos(b), 3 * sin(b))
-		draw_colored_polygon(PackedVector2Array([tip, left, right]), colors[i])
+	# A bright rim and a dark keyline stay visible on both felt and ivory.
+	var rim := marker.grow(1.0)
+	draw_rect(rim, Color("#60431e"), false, 3.0)
+	draw_rect(rim, Color("#ffc25a").lerp(Color("#fff0ad"), 0.5 + 0.5 * sin(marker_angle)), false, 1.8)
+	# The latest discard always has an empty slot to its right (or ends the row).
+	var tip := Vector2(rim.end.x + 2, rim.get_center().y)
+	var wedge := PackedVector2Array([tip, tip + Vector2(9,-6), tip + Vector2(9,6)])
+	draw_colored_polygon(wedge, Color("#ffe09a"))
+	draw_polyline(PackedVector2Array([wedge[0],wedge[1],wedge[2],wedge[0]]), Color("#684921"), 1, true)
 
 func _draw_deal(event: Dictionary) -> void:
 	for seat in range(4):
@@ -194,13 +207,19 @@ func _draw_pickup(event: Dictionary, t: float) -> void:
 			_paint(center, size, event.values[index], smoothstep(0.14, 0.68, t), event.seat == 0 and event.locks[index] != 0)
 
 func _draw_throw(event: Dictionary, t: float) -> void:
-	var rise := smoothstep(0, 0.40, t)
-	var settle := smoothstep(0.40, 1, t)
 	var source: Rect2 = event.source
 	var target: Rect2 = event.target
-	var high := source.get_center().lerp(target.get_center(), 0.55) - Vector2(0, 32)
-	var center := source.get_center().lerp(high, rise).lerp(target.get_center(), settle)
-	var size := source.size.lerp(Vector2(48,67), rise).lerp(target.size, settle)
+	var flight := clampf(t / CONTACT, 0, 1)
+	var travel := smoothstep(0, 1, flight)
+	var lift := sin(flight * PI)
+	var ground := source.get_center().lerp(target.get_center(), travel)
+	var center := ground - Vector2(0, 32 * lift)
+	var size := source.size.lerp(target.size, travel) + Vector2(10, 13) * lift
+	if flight < 1:
+		var footprint := size * Vector2(0.88, 0.74)
+		var shadow := Rect2(ground - footprint / 2 + Vector2(4 * lift, 4), footprint)
+		Art.box(self, shadow.grow(2 * lift), Color(0.02,0.06,0.05,0.10 * lift), 6)
+		Art.box(self, shadow, Color(0.02,0.06,0.05,0.27 - 0.12 * lift), 5)
 	var flip := 1.0 if event.from_player else smoothstep(0, 0.36, t)
 	_paint(center, size, event.tile, flip, event.locked, false)
 

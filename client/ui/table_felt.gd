@@ -38,17 +38,16 @@ func _draw_bamboo(canvas: CanvasItem, origin: Vector2, direction: int) -> void:
 
 func _draw_compass(canvas: CanvasItem, font: Font, wall: int, dealer: int, turn: int) -> void:
 	var center := Vector2(720, 374)
-	canvas.draw_circle(center, 75, Color("#19463b"), true, -1, true)
-	canvas.draw_arc(center, 75, 0, TAU, 120, Color("#78917a"), 1.4, true)
-	canvas.draw_arc(center, 68, 0, TAU, 120, Color("#476e5d"), 1, true)
-	for i in range(48):
-		var v := Vector2.RIGHT.rotated(i * TAU / 48)
-		canvas.draw_line(center + v * 69, center + v * (74 if i % 4 == 0 else 71), Color("#80957b"), 1, true)
-	Art.centered(canvas, font, Rect2(675, 326, 90, 65), str(wall), 47, CREAM)
-	Art.centered(canvas, font, Rect2(665, 386, 110, 31), "牌墙余张", 15, Art.GOLD)
-	var offsets := [Vector2(0, 88), Vector2(89, 0), Vector2(0, -88), Vector2(-89, 0)]
+	canvas.draw_circle(center, 54, Color("#19463b"), true, -1, true)
+	canvas.draw_arc(center, 54, 0, TAU, 96, Color("#688476"), 1.4, true)
+	for i in range(24):
+		var v := Vector2.RIGHT.rotated(i * TAU / 24)
+		canvas.draw_line(center + v * 48, center + v * (53 if i % 6 == 0 else 50), Color("#728e80"), 1, true)
+	Art.centered(canvas, font, Rect2(675, 335, 90, 49), str(wall), 33, CREAM)
+	Art.centered(canvas, font, Rect2(665, 380, 110, 24), "牌墙余张", 14, Art.DIM)
+	var offsets := [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]
 	for seat in range(4):
-		var p: Vector2 = center + offsets[seat]
+		var p: Vector2 = center + offsets[seat] * 67
 		if seat == turn:
 			canvas.draw_circle(p, 13, Art.GOLD, true, -1, true)
 		Art.centered(canvas, font, Rect2(p - Vector2(14,14), Vector2(28,28)), Tiles.WINDS[posmod(seat-dealer,4)], 16, FELT if seat == turn else Art.DIM)

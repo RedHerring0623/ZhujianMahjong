@@ -1,7 +1,7 @@
 extends RefCounted
 
 const SEAT_POS := [Vector2.ZERO, Vector2(1249,315), Vector2(720,132), Vector2(191,315)]
-const RIVER_ORIGIN := [Vector2(553,478), Vector2(901,316), Vector2(553,200), Vector2(317,316)]
+const RIVER_ORIGIN := [Vector2(506,460), Vector2(857,334), Vector2(506,185), Vector2(298,334)]
 const HAND_FACE := Vector2(68, 93)
 const WALL := Vector2(788, 415)
 
@@ -64,9 +64,12 @@ static func revealed_slot(seat: int, index: int, count: int) -> Rect2:
 
 static func river_slot(seat: int, index: int, count: int) -> Rect2:
 	var columns := 12 if seat in [0,2] else 8
-	var step := 34.0 if count <= columns * 3 else 95.0 / ceilf(float(count) / columns)
-	var pos: Vector2 = RIVER_ORIGIN[seat] + Vector2(index % columns * 28, (index / columns) * step)
-	return Rect2(pos, Vector2(25, minf(31, step - 2)))
+	# Reserve the compass winds above/below and the player's melds below the river.
+	var height := 108.0 if seat == 2 else 124.0
+	var rows := maxi(1, ceili(float(count) / columns))
+	var step := minf(44.0, height / rows)
+	var pos: Vector2 = RIVER_ORIGIN[seat] + Vector2(index % columns * 36, (index / columns) * step)
+	return Rect2(pos, Vector2(32, step - 4))
 
 static func meld_slot(seat: int, groups: Array, index: int) -> Rect2:
 	var width := 25.0 if seat == 0 else 23.0
