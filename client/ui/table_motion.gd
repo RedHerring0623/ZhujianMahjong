@@ -1,8 +1,8 @@
 extends Node2D
 
 const Art = preload("res://ui/art.gd")
-const Pung = preload("res://ui/pung_motion.gd")
-const PUNG_SOUND := preload("res://assets/audio/pung_land.wav")
+const Meld = preload("res://ui/meld_motion.gd")
+const MELD_CLACK := preload("res://assets/audio/pung_land.wav")
 const Pandora = preload("res://ui/pandora_motion.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const Augments = preload("res://game/augments.gd")
@@ -85,12 +85,15 @@ func advance(delta: float) -> bool:
 	if not queue.is_empty():
 		var contact_time := THROW_DURATION * CONTACT
 		if landing != null and kind() == Kind.DISCARD and elapsed < contact_time and elapsed + delta >= contact_time:
+			landing.pitch_scale = 1.0
 			landing.stream = LAND_SOUND
 			landing.play()
-		if queue[0].has("pung"):
-			var join_time: float = queue[0].duration * Pung.LAND
+		if kind() == Kind.MELD:
+			var join_time: float = queue[0].duration * Meld.LAND
 			if landing != null and elapsed < join_time and elapsed + delta >= join_time:
-				landing.stream = PUNG_SOUND
+				var style: String = queue[0].meld_kind
+				landing.pitch_scale = 1.12 if style == "chow" else (1.0 if style == "pung" else 0.81)
+				landing.stream = LAND_SOUND if style == "chow" else MELD_CLACK
 				landing.play()
 		elapsed += delta
 		queue_redraw()
@@ -261,8 +264,11 @@ func _paint(center: Vector2, size: Vector2, tile: int, flip: float, locked: bool
 			Art.lock_badge(self, font, rect)
 
 func _draw_group(event: Dictionary, t: float) -> void:
-	if event.has("pung"):
-		Pung.paint(self,font,event,t)
+	if event.meld_kind in ["added","concealed"]:
+		Meld.paint_own_kong(self,font,event,t)
+		return
+	if event.has("claim"):
+		Meld.paint_claim(self,font,event,t)
 		return
 	var lift := 9 * (1 - smoothstep(0, 0.18, t))
 	var width: float = 42.0 * event.tiles.size() - 1

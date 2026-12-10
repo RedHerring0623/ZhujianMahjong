@@ -39,9 +39,9 @@ func _run() -> void:
 		if table.motion.kind() == Motion.Kind.DISCARD and table.motion.elapsed == 0:
 			thrown.append(g.turn)
 			print("Discard: ", g.turn, " / ", g.offered)
-		if table.motion.kind() == Motion.Kind.MELD and table.motion.queue[0].has("pung"):
+		if table.motion.kind() == Motion.Kind.MELD and table.motion.queue[0].meld_kind == "pung" and table.motion.queue[0].has("claim"):
 			var event: Dictionary = table.motion.queue[0]
-			saw_pung = saw_pung or (event.pung.seat == 1 and event.seat == 2)
+			saw_pung = saw_pung or (event.claim.seat == 1 and event.seat == 2)
 		table._process(1.0 / 30.0)
 		await process_frame
 		if frame > 20 and g.turn == 0 and g.phase == Round.Phase.DISCARD and table.motion.kind() == Motion.Kind.IDLE:

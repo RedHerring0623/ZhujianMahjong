@@ -74,10 +74,13 @@ static func public_face(canvas: CanvasItem, rect: Rect2, tile: int, hovered: int
 		canvas.draw_rect(rect, Color(1.0, 0.69, 0.10, 0.27))
 		canvas.draw_rect(rect.grow(-1), Color("#ffc34d"), false, 2.4, true)
 
+static func meld_back(index: int, count: int, concealed: bool) -> bool:
+	return concealed and (index == 0 or index == count - 1)
+
 static func meld_faces(canvas: CanvasItem, pos: Vector2, size: Vector2, tiles: Array, concealed := false, hovered := -1) -> void:
 	for index in range(tiles.size()):
 		var rect := Rect2(pos + Vector2(index * (size.x + 1), 0), size)
-		if concealed and (index == 0 or index == tiles.size() - 1):
+		if meld_back(index,tiles.size(),concealed):
 			back(canvas, rect)
 		else:
 			public_face(canvas, rect, tiles[index], hovered)

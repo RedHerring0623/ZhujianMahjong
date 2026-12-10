@@ -149,7 +149,7 @@ func _run() -> void:
 	var source: Rect2 = local.Layout.river_slot(2,game.rivers[2].size(),game.rivers[2].size()+1)
 	for board in [local,net]:
 		var event: Dictionary = board.motion.queue[0]
-		check(event.get("pung",{}).get("rect",Rect2()) == source and board.motion.active_seat() == 2,"pung starts at the actual supplier's tile")
+		check(event.get("claim",{}).get("rect",Rect2()) == source and board.motion.active_seat() == 2,"pung starts at the actual supplier's tile")
 		board._process(0.5)
 		if board == net:
 			board.update_room(claim)
@@ -158,11 +158,78 @@ func _run() -> void:
 		check(board.motion.active_seat() == 0 and not board.motion.actions_ready(),"compass switches at the join before input opens")
 		board._process(1)
 	check(snapshot(local) == snapshot(net) and snapshot(net).ready,"pung settles and hands control to claimant")
-	var first := Motion.Pung.origin([4,7,4,5],[4,7,5],4,1)
+	var first := Motion.Meld.origin([4,7,4,5],[4,7,5],4,1)
 	check(first.get("index",-1) == 2 and first.get("rect",Rect2()) == local.Layout.river_slot(1,2,4),"claim the earlier tile of a double throw, including repeated faces")
-	check(Motion.Pung.origin([1,2],[3],1,1).is_empty(),"incomplete river history never draws a guessed source")
+	check(Motion.Meld.origin([1,2],[3],1,1).is_empty(),"incomplete river history never draws a guessed source")
 
 	net.free()
 	local.free()
+	for member in range(3):
+		var src := Motion.Meld.claim_origin([4,2+member,7],[4,7],[2,3,4],"chow",3)
+		check(src.get("member",-1) == member and src.index == 1,"double throw lands in matching chow slot")
+	for style in ["chow","kong","concealed","added"]:
+		_check_meld(style)
 	print("Local / JSON playback parity: %d failures." % failures)
 	quit(1 if failures else 0)
+
+func _check_meld(style: String) -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	var local = Table.instantiate()
+	root.add_child(local)
+	local.set_process(false)
+	var g := state.game
+	local.game = g
+	local._connect_round(g)
+	g.rng.seed = 105
+	local._new_hand()
+	local.motion.reset()
+	g.hands = [[2,3,5,6,8,11,12,13,18,19,28,30,33],[],[],[4]]
+	g.turn = 3
+	g.phase = Round.Phase.DISCARD
+	g.drawn = 4
+	g.wildcard = 32
+	g.wall = [20,21,22]
+	if style == "kong": g.hands[0] = [4,4,4,5,6,8,11,12,13,18,19,28,33]
+	if style == "concealed": g.hands[3] = [4,4,4,4,7]
+	if style == "added": g.melds[3] = [{"kind":"pung","tiles":[4,4,4]}]
+	state.events[0].clear()
+	local._refresh()
+	var net := Board.new()
+	net.room = packet(state,1)
+	root.add_child(net)
+	net.set_process(false)
+	if style in ["chow","kong"]:
+		local._play_discard(4,local.Layout.back_slot(3,0,1))
+		local._process(1)
+		g.resolve({0:{"kind":"chow","first":2} if style == "chow" else {"kind":"kong"}})
+	else:
+		check(g.declare_kong({"kind":style,"tile":4}),"legal "+style)
+		if style == "added":
+			check(g.rob_kong and local.motion.actions_ready() and state.events[0].is_empty(),"wait for rob-kong decisions")
+			g.resolve({})
+	local._refresh()
+	var batch := packet(state,2)
+	net.update_room(batch)
+	if style in ["chow","kong"]: net._process(1)
+	for board in [local,net]:
+		if board.motion.kind() != Motion.Kind.MELD:
+			check(false,"missing "+style); continue
+		var e: Dictionary = board.motion.queue[0]
+		check(e.meld_kind == style and not board.motion.actions_ready(),style+" occupies its own playback step")
+		if style in ["chow","kong"]:
+			check(e.claim.member == (2 if style == "chow" else 3) and e.claim.seat == 3,"public tile flies to correct member")
+		elif style == "added":
+			check(not e.has("claim") and e.has("old_slot") and e.view.counts[3] == 0,"fourth copy leaves hand and upgrades original pung")
+		else:
+			check(not e.has("claim") and e.concealed and e.view.revealed[3].is_empty(),"concealed kong never reads an opponent hand")
+		board._process(0.4)
+		if board == net: board.update_room(batch)
+		check(is_equal_approx(board.motion.elapsed,0.4),"poll preserves "+style)
+		board._process(1)
+		if style != "chow":
+			check(board.motion.kind() == Motion.Kind.DRAW,"supplement waits for "+style)
+			board._process(1)
+	check(snapshot(local) == snapshot(net) and local.motion.actions_ready(),"same settled table after "+style)
+	net.free()
+	local.free()

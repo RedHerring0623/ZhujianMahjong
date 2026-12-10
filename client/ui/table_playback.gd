@@ -37,14 +37,50 @@ func attach_frame(view: Dictionary) -> void:
 		Kind.DISCARD:
 			_remember_river(view)
 		Kind.MELD:
-			if event.meld_kind == "pung" and offered_seat >= 0:
+			if event.meld_kind in ["chow","pung","kong"] and offered_seat >= 0:
 				var seat := posmod(offered_seat - int(view.seat),4)
-				var source := Pung.origin(offered_river,view.rivers[offered_seat],event.tiles[0],seat)
+				var source := Meld.claim_origin(offered_river,view.rivers[offered_seat],event.tiles,event.meld_kind,seat)
 				if not source.is_empty() and seat != event.seat:
-					event.pung = source
+					event.claim = source
+			elif event.meld_kind == "added":
+				var owner := posmod(int(event.seat)+int(view.seat),4)
+				var previous: Array = view.melds[owner].duplicate(true)
+				previous[event.index].tiles.pop_back()
+				event.next_in_row = int(event.index)+1 < previous.size() and (int(event.seat) in [0,2] or int(event.index)%2 == 0)
+				event.old_groups = previous
+				event.old_slot = Layout.meld_slot(event.seat,previous,event.index)
+				event.view = _added_view(view,owner,int(event.tiles[3]))
 			offered_seat = -1
 		Kind.DRAW, Kind.DEAL:
 			offered_seat = -1
+
+# The rob-kong decision is over, but the rule signal precedes physical removal
+# of the fourth copy. Never change the stored network or rules snapshot.
+func _added_view(view: Dictionary, owner: int, face: int) -> Dictionary:
+	var frame := view.duplicate(true)
+	frame.counts[owner] = int(frame.counts[owner])-1
+	if owner != int(frame.seat):
+		var revealed: Array = frame.revealed[owner]
+		var index := PackedInt32Array(revealed).find(face)
+		if index >= 0:
+			revealed.remove_at(index)
+	elif frame.has("hand"):
+		var index := PackedInt32Array(frame.hand).find(face)
+		if index >= 0:
+			frame.hand.remove_at(index)
+		var lock := PackedInt32Array(frame.locks).find(face)
+		if lock >= 0:
+			frame.locks.remove_at(lock)
+		if PackedInt32Array(frame.hand).count(face) < PackedInt32Array(frame.bench).count(face):
+			frame.bench[PackedInt32Array(frame.bench).find(face)] = -1
+	elif frame.has("values"):
+		var index := PackedInt32Array(frame.values).find(face)
+		if index >= 0:
+			frame.values.remove_at(index)
+			frame.locks.remove_at(index)
+		elif frame.bench.has(face):
+			frame.bench[frame.bench.find(face)] = -1
+	return frame
 
 func present(live: Dictionary) -> void:
 	if actions_ready():
@@ -84,8 +120,8 @@ func relative(owner: int) -> int:
 
 # Relative seat indicated by the compass and the seat header.
 func active_seat() -> int:
-	if kind() == Kind.MELD and queue[0].has("pung"):
-		return queue[0].pung.seat if elapsed < queue[0].duration * Pung.LAND else queue[0].seat
+	if kind() == Kind.MELD and queue[0].has("claim"):
+		return queue[0].claim.seat if elapsed < queue[0].duration * Meld.LAND else queue[0].seat
 	return relative(int(shown.actor))
 
 func actions_ready() -> bool:
@@ -99,14 +135,14 @@ func caption() -> String:
 		Kind.DEAL: return "发牌中" if elapsed < SORT_START else "理牌中"
 		Kind.DRAW: return "摸牌中"
 		Kind.DISCARD: return "出牌中"
-		Kind.MELD: return queue[0].caption if queue[0].has("pung") else "亮牌中"
+		Kind.MELD: return queue[0].caption
 		Kind.AUGMENT: return "海克斯生效"
 	return ""
 
 func advance(delta: float) -> bool:
 	if kind() == Kind.DEAL and elapsed < SORT_START and elapsed + delta >= SORT_START:
 		get_parent().queue_redraw()
-	if kind() == Kind.MELD and queue[0].has("pung"):
+	if kind() == Kind.MELD and (queue[0].has("claim") or queue[0].has("old_groups")):
 		get_parent().queue_redraw()
 	return super(delta)
 
@@ -133,6 +169,9 @@ func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
 			if kind() == Kind.MELD and seat == queue[0].seat and i == queue[0].index:
 				continue
 			var slot := Layout.meld_slot(seat,groups,i)
+			if kind() == Kind.MELD and seat == queue[0].seat and queue[0].has("old_groups"):
+				var old := Layout.meld_slot(seat,queue[0].old_groups,i)
+				slot.position = old.position.lerp(slot.position,smoothstep(0.12,Meld.LAND,elapsed/queue[0].duration))
 			Art.meld_faces(canvas,slot.position,slot.size,groups[i].tiles,groups[i].kind=="concealed",hovered_face)
 		var river: Array = shown.rivers[owner]
 		var settled := river.size()
@@ -140,9 +179,9 @@ func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
 			settled -= 1 if queue[0].companion.is_empty() else 2
 		for i in range(settled):
 			var rect := Layout.river_slot(seat,i,river.size())
-			if kind() == Kind.MELD and queue[0].has("pung") and queue[0].pung.seat == seat:
-				var source: Dictionary = queue[0].pung
+			if kind() == Kind.MELD and queue[0].has("claim") and queue[0].claim.seat == seat:
+				var source: Dictionary = queue[0].claim
 				var old := Layout.river_slot(seat,i if i < source.index else i + 1,source.count)
-				var slide := smoothstep(0.25,Pung.LAND,elapsed / queue[0].duration)
+				var slide := smoothstep(0.25,Meld.LAND,elapsed / queue[0].duration)
 				rect = Rect2(old.position.lerp(rect.position,slide),old.size.lerp(rect.size,slide))
 			Art.public_face(canvas,rect,river[i],hovered_face)
