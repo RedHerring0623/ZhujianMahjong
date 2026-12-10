@@ -77,7 +77,7 @@ func _view() -> Dictionary:
 			revealed[seat] = game.hands[seat]
 	return {"stage":"finished" if game.phase == Round.Phase.FINISHED else "play", "seat":0,
 		"actor":game.effect_seat if game.phase in [Round.Phase.EXCHANGE,Round.Phase.REFORGE] else game.turn,
-		"wildcard":game.wildcard, "wall":game.wall.size(), "last":game.last_play,
+		"bench":game.bench, "wildcard":game.wildcard, "wall":game.wall.size(), "last":game.last_play,
 		"last_river_seat":game.last_river_seat, "counts":game.hands.map(func(h): return h.size()),
 		"revealed":revealed, "melds":game.melds, "rivers":game.rivers, "flowers":game.flowers}
 
@@ -275,7 +275,7 @@ func _play_listen_tiles(tiles: Array, declare: bool) -> void:
 			sources.append(Layout.hand_slot(i,values.size(),_right_draws().size()))
 			values[i] = -1
 		else:
-			sources.append(Rect2(41+66*maxi(0,game.bench.find(tile)),765,58,81))
+			sources.append(Layout.bench_slot(maxi(0,game.bench.find(tile))))
 	if tiles.size() == 1:
 		_play_discard(tiles[0],sources[0],false,declare)
 	else:
@@ -632,15 +632,17 @@ func _bench_click(slot: int) -> void:
 func _make_bench(can_store: bool) -> void:
 	for i in range(2):
 		var face: int = game.bench[i]
-		var b := _button("选牌" if i == bench_target else "＋",Rect2(41+i*66,765,58,81),_bench_click.bind(i))
+		var b := _button("选牌" if i == bench_target else "＋",Layout.bench_slot(i),_bench_click.bind(i))
 		b.disabled = face < 0 and not can_store
 		b.tooltip_text = "点击变为癞子，拖回手牌可取回" if game.phase == Round.Phase.CONVERT and game.turn == 0 and motion.kind() == Motion.Kind.IDLE and face >= 0 else "手牌可拖入或拖回，只有留在栏内的牌会变形。"
-		if face >= 0:
+		var shown_face := motion.bench_face(i,face)
+		if shown_face >= 0:
 			b.text = ""
+		if shown_face >= 0 and not motion.bench_flips.has(i):
 			b.draw.connect(func():
-				var rect := Rect2(3,3,52,70)
-				Art.face(b,rect,face)
-				if face == game.wildcard:
+				var rect := Layout.BENCH_FACE
+				Art.face(b,rect,shown_face)
+				if shown_face == game.wildcard:
 					Art.wildcard_corner(b,font,rect))
 		if not b.disabled:
 			tray.bind_tile(b,AugmentTray.Area.BENCH,face,i)
@@ -723,7 +725,7 @@ func _draw() -> void:
 		status = "等待应牌"
 	Art.label(self, font, Vector2(1120, 622), status, 18, Art.GOLD, 234, HORIZONTAL_ALIGNMENT_RIGHT)
 	Art.label(self, heading, Vector2(55, 725), "我的手牌", 30, CREAM)
-	if game.has_card(0,Augments.Id.PANDORA):
+	if game.has_card(0,Augments.Id.PANDORA) and motion.bench_flips.is_empty():
 		Art.label(self,font,Vector2(43,755),"备战席",15,Art.DIM)
 	if game.augment == Augments.Id.LAST_DANCE and game.phase != Round.Phase.EXCHANGE:
 		Art.label(self,font,Vector2(640,722),"已停摸 · 仍可应牌" if game.dance_finished else "最后一舞  %d / 8" % game.active_draws,17,Art.GOLD)

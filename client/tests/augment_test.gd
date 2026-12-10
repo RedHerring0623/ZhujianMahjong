@@ -647,7 +647,13 @@ func _table_flow() -> void:
 				table.game._draw(0)
 				check(table.motion.kind()==Motion.Kind.AUGMENT and table.motion.queue[0].after.size()==1,"only occupied bench slot rerolls")
 				table._refresh()
+				var rotation: Dictionary = table.motion.queue[0]
+				check(table.motion.bench_flips == {1:Vector2i(rotation.before[0],rotation.after[0])},"only the second occupied slot flips in place")
+				check(rotation.duration == 1.35,"rotation keeps the existing playback duration")
+				check(Motion.Pandora.changes([7,7],[3,3],[7,7]) == {0:Vector2i(3,7),1:Vector2i(3,7)},"equal physical copies retain their slots")
+				check(Motion.Pandora.changes([9,7],[9,3],[9,7]) == {1:Vector2i(3,7)},"unchanged slot stays still")
 				table._process(3)
+				check(table.motion.bench_flips.is_empty(),"highlight clears before pickup")
 				table._process(3)
 				var after_draw: Array = table.game.hands[0].duplicate()
 				await _drag(Vector2(137,799),_hand_point(0))

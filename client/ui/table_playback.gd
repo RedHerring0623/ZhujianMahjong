@@ -21,6 +21,15 @@ func attach_frame(view: Dictionary) -> void:
 
 func present(live: Dictionary) -> void:
 	shown = live if actions_ready() else queue[0].get("view", live)
+	bench_flips = {}
+	if kind() == Kind.AUGMENT and queue[0].id == Augments.Id.PANDORA and not queue[0].after.is_empty():
+		var bench: Array = shown.get("bench",[])
+		bench_flips = Pandora.changes(bench,queue[0].before,queue[0].after)
+		# Returning a tile stays available even during an earlier animation.
+		var current: Array = live.get("bench",bench)
+		for slot in bench_flips.keys():
+			if slot >= current.size() or int(current[slot]) < 0:
+				bench_flips.erase(slot)
 	marker = Rect2()
 	if shown.get("stage") == "play":
 		wildcard = int(shown.wildcard)
@@ -33,6 +42,13 @@ func present(live: Dictionary) -> void:
 			if count > 0:
 				marker = Layout.river_slot(relative(owner), count - 1, count)
 	queue_redraw()
+
+# Show the tile from this step while the button still operates on the live slot.
+func bench_face(slot: int, live_face: int) -> int:
+	if live_face < 0:
+		return -1
+	var bench: Array = shown.get("bench",[])
+	return int(bench[slot]) if slot < bench.size() else live_face
 
 func relative(owner: int) -> int:
 	return posmod(owner - int(shown.seat), 4)

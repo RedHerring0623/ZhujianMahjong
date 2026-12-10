@@ -1,6 +1,7 @@
 extends Node2D
 
 const Art = preload("res://ui/art.gd")
+const Pandora = preload("res://ui/pandora_motion.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const Augments = preload("res://game/augments.gd")
 
@@ -17,6 +18,7 @@ const DISCARD_HOLD := 0.22
 const OPPONENT_DRAW_HOLD := 0.18
 const LAND_SOUND := preload("res://assets/audio/tile_land.wav")
 
+var bench_flips := {}
 var landing: AudioStreamPlayer
 var queue: Array[Dictionary] = []
 var elapsed := 0.0
@@ -38,6 +40,7 @@ func kind() -> Kind:
 	return Kind.IDLE if queue.is_empty() else queue[0].kind
 
 func reset() -> void:
+	bench_flips.clear()
 	queue.clear()
 	elapsed = 0
 	marker = Rect2()
@@ -70,6 +73,8 @@ func show_meld(seat: int, index: int, caption: String, meld: Dictionary, slot: R
 		"tiles": meld.tiles.duplicate(), "concealed": meld.kind == "concealed"})
 
 func show_augment(id: int, caption: String, before: Array, after: Array) -> void:
+	if id == Augments.Id.PANDORA and after.is_empty() and caption.ends_with("备战席 · 轮转"):
+		caption = caption.trim_suffix("备战席 · 轮转") + Augments.CARDS[id].title + " · 轮转"
 	queue.append({"kind": Kind.AUGMENT, "duration": 1.35, "id": id, "caption": caption,
 		"before": before.duplicate(), "after": after.duplicate()})
 
@@ -124,6 +129,9 @@ func _draw_augment(event: Dictionary, t: float) -> void:
 		Art.box(self,banner,Color("#112e2d"),12,ink)
 		Art.centered(self,font,banner,event.caption,22,ink)
 		return
+	if event.id == Augments.Id.PANDORA:
+		Pandora.paint(self,font,bench_flips,wildcard,t)
+		return
 	var area := Layout.augment_tray(count)
 	Art.box(self, area, Color("#112e2d"), 16, ink)
 	Art.centered(self, font, Rect2(area.position, Vector2(area.size.x, 48)), event.caption, 22, ink)
@@ -141,8 +149,6 @@ func _draw_augment(event: Dictionary, t: float) -> void:
 			size.x *= maxf(0.06,absf(cos(PI * u)))
 			if u < 0.5:
 				tile = event.before[i]
-			if event.id == Augments.Id.PANDORA:
-				target.y -= 16 * sin(u * PI)
 		var face := Rect2(target - size / 2, size)
 		Art.face(self, face, tile)
 		if tile == wildcard and size.x > 24:

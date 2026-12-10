@@ -103,6 +103,33 @@ func _check_bench_controls() -> void:
 	var event: Dictionary = state.events[2].back()
 	check(event.kind=="augment" and event.before==[3] and event.after==[g.powers[2].bench[0]] and event.after!=event.before,"owner sees actual bench rotation")
 	check(event.board.bench == g.powers[2].bench and state.events[0].back().after.is_empty(),"bench playback is private")
+	var peer := Board.new()
+	peer.room = board.room.duplicate(true)
+	peer.room.game = JSON.parse_string(JSON.stringify(state.view(0)))
+	root.add_child(peer)
+	for seat in [0,2]:
+		var ui := board if seat == 2 else peer
+		var next := ui.room.duplicate(true)
+		next.rev += 1
+		state.events[seat].back().rev = next.rev
+		next.game = JSON.parse_string(JSON.stringify(state.view(seat)))
+		ui.update_room(next)
+		if seat == 2:
+			check(ui.motion.bench_flips == {0:Vector2i(3,event.after[0])},"JSON rotation uses the owner's physical slot")
+			ui._process(0.4)
+			ui.update_room(next)
+			check(is_equal_approx(ui.motion.elapsed,0.4),"poll does not restart the flip")
+			g.set_bench(0,-1,2)
+			var removed := next.duplicate(true)
+			removed.rev += 1
+			removed.game = JSON.parse_string(JSON.stringify(state.view(2)))
+			ui.update_room(removed)
+			check(ui.motion.bench_flips.is_empty(),"withdrawal during the flip clears the visual")
+		else:
+			check(ui.motion.kind() == Board.Motion.Kind.AUGMENT and ui.motion.bench_flips.is_empty()
+				and ui.motion.queue[0].before.is_empty() and ui.motion.queue[0].after.is_empty()
+				and Cards.CARDS[Cards.Id.PANDORA].title in ui.motion.queue[0].caption,"peer sees only the public ability notice")
+	peer.free()
 	board.free()
 
 func _check_five_hands() -> void:

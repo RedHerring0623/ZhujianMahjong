@@ -172,7 +172,7 @@ func _enqueue_event(event: Dictionary, previous: Dictionary) -> void:
 			motion.show_meld(seat,event.index,room.members[owner].name+" · "+ACTIONS[meld.kind],meld,Layout.meld_slot(seat,groups,event.index))
 		"augment":
 			var caption := str(event.caption) if seat == 0 else str(room.members[owner].name)+" · "+str(event.caption)
-			motion.show_augment(int(event.id),caption,event.before,event.after)
+			motion.show_augment(int(event.id),caption,event.before if seat == 0 else [],event.after if seat == 0 else [])
 		_: return
 	motion.attach_frame(frame)
 
@@ -457,7 +457,8 @@ func _bench_enabled() -> bool:
 	return _cards(g).has(Cards.Id.PANDORA) and not g.get("listening",false) and not picking_win and motion.kind() == Motion.Kind.IDLE and int(g.phase) in [Round.Phase.DISCARD,Round.Phase.CLAIM]
 
 func _make_bench() -> void:
-	place(label(controls,"备战席",16,Art.DIM),40,730,134,30)
+	if motion.bench_flips.is_empty():
+		place(label(controls,"备战席",16,Art.DIM),40,730,134,30)
 	var enabled := _bench_enabled()
 	var strip := Control.new()
 	controls.add_child(strip)
@@ -469,15 +470,19 @@ func _make_bench() -> void:
 	for i in range(slots.size()):
 		var face: int = slots[i]
 		var b := button(controls,"选牌" if bench_slot == i else "＋",bench_click.bind(i))
-		place(b,41+i*66,765,58,81)
+		var bounds := Layout.bench_slot(i)
+		b.position = bounds.position
+		b.size = bounds.size
 		b.disabled = not enabled if face < 0 else not _can_return_bench(i,face)
 		b.tooltip_text = "点击变为癞子，拖回手牌可取回" if _choosing_conversion() and face >= 0 else "手牌拖入或点选放入。点槽或拖回手牌可取回。"
-		if face >= 0:
+		var shown_face := motion.bench_face(i,face)
+		if shown_face >= 0:
 			b.text = ""
+		if shown_face >= 0 and not motion.bench_flips.has(i):
 			b.draw.connect(func():
-				var area := Rect2(3,3,52,70)
-				Art.face(b,area,face)
-				if face == g.wildcard:
+				var area := Layout.BENCH_FACE
+				Art.face(b,area,shown_face)
+				if shown_face == g.wildcard:
 					Art.wildcard_corner(b,font,area))
 		if not b.disabled:
 			_bind_bench_drag(b,face,i)

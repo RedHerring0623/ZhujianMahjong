@@ -5,6 +5,11 @@ const RIVER_ORIGIN := [Vector2(506,460), Vector2(857,334), Vector2(506,185), Vec
 const HAND_FACE := Vector2(68, 93)
 const WALL := Vector2(788, 415)
 
+const BENCH_FACE := Rect2(3,3,52,70)
+
+static func bench_slot(index: int) -> Rect2:
+	return Rect2(41 + 66 * index,765,58,81)
+
 static func augment_tray(slots: int) -> Rect2:
 	var width := maxf(295, slots * 48 + 56)
 	return Rect2(720 - width / 2, 292, width, 146)
