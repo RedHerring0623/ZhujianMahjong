@@ -211,6 +211,7 @@ class OnlineMatch(unittest.TestCase):
         with self.rejected():
             self.api(0,"add_bot",code=key,rev=room["rev"])
         room = self.api(0,"start",code=key,rev=room["rev"])["room"]
+        checked_legacy_picks = False
         for step in range(500):
             g = room["game"]
             if g["stage"] == "finished":
@@ -222,6 +223,16 @@ class OnlineMatch(unittest.TestCase):
                 self.assertEqual(g["ready"],3)
                 action = {"op":"next"}
             else:
+                if not checked_legacy_picks:
+                    with service.database(True) as db:
+                        views = json.loads(db.execute("SELECT views FROM rooms WHERE code=?", (key,)).fetchone()[0])
+                        for view in views:
+                            view.pop("seat_cards")
+                        db.execute("UPDATE rooms SET views=? WHERE code=?", (json.dumps(views), key))
+                    restored = self.api(0,"state")["room"]["game"]
+                    self.assertEqual(restored["seat_cards"], [v["cards"] for v in views])
+                    self.assertTrue(all(restored["seat_cards"]))
+                    checked_legacy_picks = True
                 if g.get("listen_discards"):
                     action = {"op":"listen","tiles":g["listen_discards"][0]}
                 elif g.get("listening") and g["phase"] == 0 and g["turn"] == g["seat"]:

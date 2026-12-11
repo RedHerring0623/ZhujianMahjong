@@ -240,15 +240,18 @@ func _seat_title(owner: int) -> String:
 
 func _update_badges() -> void:
 	var pools: Array = g.get("seat_cards",[])
+	if pools.is_empty() and g.number == room.game.number:
+		pools = room.game.get("seat_cards",[])
 	for owner in range(badges.size()):
 		var badge := badges[owner]
 		var own := owner == int(g.seat)
-		badge.visible = g.stage == "play" and not picking_win and (own or pools.size() == 4)
+		badge.visible = g.stage == "play" and not picking_win
 		if not badge.visible:
 			continue
 		badge.tooltip_text = "%s的海克斯" % room.members[owner].name
 		badge.accessibility_name = badge.tooltip_text
-		badge.cards = _cards(g) if own else PackedInt32Array(pools[owner])
+		badge.cards_available = own or owner < pools.size()
+		badge.cards = _cards(g) if own else PackedInt32Array(pools[owner] if badge.cards_available else [])
 		badge.progress.clear()
 		if own:
 			place(badge,620,20,52,52)

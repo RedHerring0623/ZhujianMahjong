@@ -149,7 +149,12 @@ def dashboard(db, uid):
         info["host_seat"] = room_host(db,room["code"])["seat"]
         info["can_end_match"] = room["status"] == "playing" and room["seat"] == info["host_seat"]
         if room["views"]:
-            info["game"] = json.loads(room["views"])[room["seat"]]
+            views = json.loads(room["views"])
+            game = views[room["seat"]]
+            if game["stage"] == "play" and "seat_cards" not in game:
+                # Older saved views carry the same public picks on each owner's board.
+                game["seat_cards"] = [v["cards"] if "cards" in v else [v["card"]] for v in views]
+            info["game"] = game
     return {"user":user,"friends":friends,"challenges":challenges,"room":info}
 
 

@@ -505,6 +505,16 @@ func _check_pool_ui() -> void:
 		move.position = badge.get_global_rect().get_center()
 		root.push_input(move,true)
 		check(root.gui_get_hovered_control() == badge,"seat badge receives hover")
+		if owner == 0 or owner == 2:
+			await create_timer(1.0).timeout
+			var windows := root.get_embedded_subwindows()
+			check(windows.size() == 1,"hover opens a tooltip window")
+			if windows.size() == 1:
+				var lists := windows[0].find_children("*","VBoxContainer",true,false)
+				check(not lists.is_empty(),"tooltip contains the card list")
+				if not lists.is_empty():
+					var list: VBoxContainer = lists[0]
+					check(is_equal_approx(list.size.y,list.get_child(2).get_rect().end.y),"tooltip ends at the third slot after wrapping")
 		var slots: VBoxContainer = badge._make_custom_tooltip(badge.tooltip_text)
 		check(slots.get_child_count() == 3,"each seat has three vertical slots")
 		var owned := state.game.cards_for(owner)
@@ -531,6 +541,10 @@ func _check_pool_ui() -> void:
 	update.game = JSON.parse_string(JSON.stringify(state.view(0)))
 	board.update_room(update)
 	check(is_instance_valid(board.item_bar) and board.item_bar.toggle.disabled,"show owned items on another seat's turn")
+	board.room.game.erase("seat_cards")
+	board.refresh()
+	for owner in range(1,4):
+		check(board.badges[owner].visible and not board.badges[owner].cards_available,"missing legacy picks keep opponent badges visible")
 	board.free()
 
 func _run() -> void:
@@ -543,7 +557,7 @@ func _run() -> void:
 	_check_listen_and_hover()
 	_check_five_hands()
 	_check_stacking()
-	_check_pool_ui()
+	await _check_pool_ui()
 	await _check_dance_and_settlement()
 	_check_item_move()
 	_check_oracle()

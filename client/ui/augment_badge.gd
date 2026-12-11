@@ -4,9 +4,11 @@ const Cards = preload("res://game/augments.gd")
 const CardPanel = preload("res://ui/augment_panel.gd")
 const Art = preload("res://ui/art.gd")
 const SLOT_WIDTH := 320
+const SLOT_PADDING := 12
 
 var cards := PackedInt32Array()
 var progress := {}
+var cards_available := true
 var font: Font
 
 func _ready() -> void:
@@ -16,6 +18,8 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP
 
 func _make_custom_tooltip(_text: String) -> Object:
+	if not cards_available:
+		return _label("服务端未提供该玩家的海克斯选择",16,Art.IVORY)
 	var slots := VBoxContainer.new()
 	slots.add_theme_constant_override("separation", 6)
 	for i in range(3):
@@ -23,7 +27,7 @@ func _make_custom_tooltip(_text: String) -> Object:
 		var style := StyleBoxFlat.new()
 		style.set_corner_radius_all(8)
 		style.set_border_width_all(1)
-		style.set_content_margin_all(12)
+		style.set_content_margin_all(SLOT_PADDING)
 		style.bg_color = Color("#102c24")
 		style.border_color = Art.LINE
 		slot.add_theme_stylebox_override("panel",style)
@@ -45,6 +49,8 @@ func _make_custom_tooltip(_text: String) -> Object:
 		header.add_child(icon)
 		header.add_child(_label(Cards.CARDS[card].title,18,Cards.CARDS[card].color))
 		var rule := _label(Cards.rule(card),16,Art.IVORY)
+		# PopupPanel measures the label before its containers run their first layout.
+		rule.size.x = SLOT_WIDTH - 2 * SLOT_PADDING
 		rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(rule)
 		if progress.has(card):
