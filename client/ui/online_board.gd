@@ -598,14 +598,26 @@ func _show_settlement() -> void:
 	if result.winner >= 0:
 		result.hands[result.winner] = last.hand
 		result.melds[result.winner] = data.melds
-		var events: Array = g.get("events",[])
-		if not events.is_empty():
-			var frame: Dictionary = events.back().board
-			if int(frame.number) == result.number:
-				result.rivers = frame.get("rivers",result.rivers)
+		if data.has("rivers"):
+			result.rivers = data.rivers
+			result.winning_river_index = int(data.get("winning_river_index",-1))
+		else:
+			# Older servers expose the public river before the winning copy was claimed.
+			var events: Array = g.get("events",[])
+			if not events.is_empty():
+				var frame: Dictionary = events.back().board
+				if int(frame.number) == result.number:
+					result.rivers = frame.rivers.duplicate(true)
+					if result.turn != result.winner and not result.rob_kong and int(frame.last_river_seat) == result.turn:
+						var river: Array = result.rivers[result.turn]
+						var index := PackedInt32Array(river).rfind(result.winning_tile)
+						if index >= 0:
+							result.winning_river_index = index
+							river.remove_at(index)
 	settled_round = g.number
 	settlement = Settlement.new()
 	settlement.game = result
+	settlement.viewer_seat = int(g.seat)
 	settlement.seat_titles = room.members.map(func(member): return member.name)
 	settlement.font = font
 	settlement.heading = heading

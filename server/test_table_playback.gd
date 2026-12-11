@@ -171,6 +171,7 @@ func _run() -> void:
 		_check_meld(style)
 	_check_win_cinematics()
 	_check_combined_limit()
+	_check_claim_anchor()
 	# Let the audio mixer retire stopped film cues before shutting down the tree.
 	await create_timer(0.35).timeout
 	print("Local / JSON playback parity: %d failures." % failures)
@@ -257,6 +258,12 @@ func _check_win_cinematics() -> void:
 	board.set_process(false)
 	var result = board.settlement
 	check(result.intro.visible and result.game.winning_tile == 6, "JSON result supplies the winning tile")
+	var intro = result.intro
+	var anchor: Vector2 = intro.landing_slot.get_center()
+	check(intro.tile_position(0) != anchor and intro.tile_position(intro.LAND).is_equal_approx(anchor), "self draw travels from hand to its own river")
+	check(intro.tile_position(intro.LIFT).is_equal_approx(anchor), "tile remains at landing through beam ignition")
+	var airborne: Vector2 = intro.tile_position(intro.LIFT + 0.5)
+	check(is_equal_approx(airborne.x,anchor.x) and airborne.y < anchor.y, "physical tile ascends above the same slot")
 	var index: int = result.names.find("连七对")
 	check(index >= 0 and result.opening_fans == PackedStringArray(["连七对"]), "88-fan pattern replaces the standard opening")
 	check(not result.has_feature("连七对") and not result.has_feature("七对"), "opening and absorbed fan do not replay in breakdown")
@@ -297,4 +304,33 @@ func _check_combined_limit() -> void:
 		check(intro.groups.size() == 6 and intro.groups[5] == [33], "full reveal includes four kongs, concealed tile and winning copy")
 		board._process(result.first_fan - result.elapsed + 0.1)
 		check(not intro.visible and result.fan_scroll.visible, "natural finish returns to the fan breakdown")
+	board.free()
+
+func _check_claim_anchor() -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	var game := state.game
+	game.start_hand()
+	game.wildcard = 33
+	game.turn = 3
+	game.hands[0] = [0,0,1,1,2,2,3,3,4,4,5,5,6]
+	game.rivers[3] = [6,1,8,20,6,7]
+	game.offered_pair = [6,7]
+	game.offered = 6
+	game.phase = Round.Phase.CLAIM
+	game.resolve({0:{"kind":"win","tile":6}})
+	check(game.winning_river_index == 4 and game.rivers[3] == [6,1,8,20,7], "first of two discards retains original slot")
+	state.advance()
+	var restored := MatchState.new()
+	restored.restore(state.save())
+	var room := packet(restored,2)
+	room.game = JSON.parse_string(JSON.stringify(restored.view(1)))
+	var board := Board.new()
+	board.room = room
+	root.add_child(board)
+	board.set_process(false)
+	var intro = board.settlement.intro
+	var anchor: Vector2 = preload("res://ui/table_layout.gd").river_slot(2,4,6).get_center()
+	check(intro.tile_position(0).is_equal_approx(anchor) and intro.tile_position(intro.LIFT).is_equal_approx(anchor), "reconnected seat sees discard shake and launch in the original slot")
+	board.settlement.finish()
 	board.free()

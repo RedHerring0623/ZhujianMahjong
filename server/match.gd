@@ -3,7 +3,7 @@ extends RefCounted
 const Round = preload("res://game/round.gd")
 const Cards = preload("res://game/augments.gd")
 const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_scores","dealer","number",
-	"turn","phase","drawn","offered","rob_kong","kong_draw","opening_draw","winner","winning_tile",
+	"turn","phase","drawn","offered","rob_kong","kong_draw","opening_draw","winner","winning_tile","winning_river_index",
 	"wildcard","winning_score","result","payment","last_play","last_river_seat","powers","opening_queue",
 	"effect_seat","effect_card","augment_pools","meld_discard","multiplayer_names","double_draws","offered_pair","supplement_for_pair"]
 var game := Round.new()
@@ -316,6 +316,7 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 		v.ready = replies.size()
 		v.confirmed = replies.has(seat)
 		v.settlement = {"turn":g.turn,"dealer":g.dealer,"rob_kong":g.rob_kong,"wildcard":g.wildcard,
+			"rivers":g.rivers,"winning_river_index":g.winning_river_index,
 			"opening_scores":g.opening_scores,"melds":[] if g.winner < 0 else g.melds[g.winner],
 			"score":g.winning_score.duplicate()}
 		v.settlement.score.erase("options")

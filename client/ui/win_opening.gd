@@ -39,6 +39,9 @@ func draw_background(canvas: Node2D) -> void:
 	Art.box(canvas, Rect2(52,100,1336,550), Color("#163f35"), 17, Color("#446854"))
 	Art.label(canvas, brush, Vector2(66,60), "竹间麻将", 33, Art.IVORY)
 	Art.label(canvas, font, Vector2(1090,54), "%s风圈　·　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number], 19, Art.GOLD)
+	_draw_table_tiles(canvas)
+
+func _draw_table_tiles(canvas: Node2D) -> void:
 	for seat in range(4):
 		var river: Array = game.rivers[seat]
 		for i in range(river.size()):

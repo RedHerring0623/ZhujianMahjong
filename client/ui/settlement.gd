@@ -19,6 +19,7 @@ const FAN_FLY := 0.76
 const FAN_LAND := 1.02
 const POP_CENTER := Vector2(1183,506)
 
+var viewer_seat := 0
 var seat_titles := SEATS.duplicate()
 var game: Round
 var font: Font
@@ -54,6 +55,7 @@ func _ready() -> void:
 		else:
 			var limit := LimitOpening.new()
 			limit.patterns = opening_fans
+			limit.viewer_seat = viewer_seat
 			intro = limit
 			first_fan = limit.end_time() + 0.18
 		_prepare_tiles()

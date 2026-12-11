@@ -43,6 +43,7 @@ var supplement_for_pair := false
 var offered_pair: Array = []
 var rob_kong := false
 var winner := -1
+var winning_river_index := -1
 var winning_tile := -1
 var result := ""
 var wildcard := -1
@@ -139,6 +140,7 @@ func _deal_four(carried: Array) -> void:
 	dealer = number % 4
 	number += 1
 	winner = -1
+	winning_river_index = -1
 	winning_tile = -1
 	opening_scores = scores.duplicate()
 	result = ""
@@ -828,7 +830,8 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 		if rob_kong:
 			_remove_tile(turn, offered)
 		else:
-			rivers[turn].remove_at(rivers[turn].rfind(offered))
+			winning_river_index = rivers[turn].rfind(offered)
+			rivers[turn].remove_at(winning_river_index)
 		hands[claimant].append(offered)
 		hands[claimant].sort()
 		_finish_win(claimant, turn, score)
