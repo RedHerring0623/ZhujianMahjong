@@ -46,6 +46,7 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC"])
 	heading.font_names = PackedStringArray(["STZhongsong", "SimSun", "Noto Serif CJK SC"])
+	add_child(motion.marker_layer)
 	add_child(controls)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	controls.mouse_filter = MOUSE_FILTER_IGNORE

@@ -193,19 +193,7 @@ func _deal_four(carried: Array) -> void:
 				flowers[seat].append(tile)
 				hands[seat].erase(tile)
 				hands[seat].append(_take_tile(seat, true))
-		var changes := {}
-		for i in range(hands[seat].size()):
-			var before: int = hands[seat][i]
-			var card := _replacement_card(seat,before)
-			if card == Augments.Id.NONE:
-				continue
-			var after := _replace_suit(seat,before)
-			hands[seat][i] = after
-			if not changes.has(card):
-				changes[card] = [card,[],[]]
-			changes[card][1].append(before)
-			changes[card][2].append(after)
-		opening_events[seat].append_array(changes.values())
+		opening_events[seat].append_array(_replace_hand_suits(seat, range(hands[seat].size())))
 	turn = dealer
 	last_play = seat_name(dealer) + "坐庄"
 	opening_dealt.emit(hands[0].duplicate())
@@ -275,6 +263,21 @@ func _take_growth(seat: int, index: int, guided := false) -> int:
 		if counts[face / 9] == most:
 			faces.append(face)
 	return faces[rng.randi_range(0, faces.size()-1)]
+
+func _replace_hand_suits(seat: int, indices: Array) -> Array:
+	var changes := {}
+	for i in indices:
+		var before: int = hands[seat][i]
+		var card := _replacement_card(seat,before)
+		if card == Augments.Id.NONE:
+			continue
+		var after := _replace_suit(seat,before)
+		_replace_hand_tile(seat,i,after)
+		if not changes.has(card):
+			changes[card] = [card,[],[]]
+		changes[card][1].append(before)
+		changes[card][2].append(after)
+	return changes.values()
 
 func _replacement_card(seat: int, face: int) -> int:
 	for card in cards_for(seat):
@@ -955,16 +958,21 @@ func reforge(selected: Array) -> bool:
 	if phase != Phase.REFORGE or selected.size() > 7 or not _contains_tiles(hands[effect_seat], selected):
 		return false
 	var replacements := []
+	var indices := []
 	var remaining := hands[effect_seat].duplicate() as Array
 	for face in selected:
 		var index := remaining.find(face)
 		remaining[index] = -1
+		indices.append(index)
 		var after := _different_tile(face)
 		_replace_hand_tile(effect_seat,index,after)
 		replacements.append(after)
-	hands[effect_seat].sort()
 	if not selected.is_empty():
 		augment_triggered.emit(effect_seat, effect_card, "变形重组 · %d 张" % selected.size(), selected.duplicate(), replacements)
+	var changes := _replace_hand_suits(effect_seat, indices)
+	hands[effect_seat].sort()
+	for change in changes:
+		augment_triggered.emit(effect_seat,change[0],Augments.CARDS[change[0]].title,change[1],change[2])
 	_next_opening_effect()
 	return true
 

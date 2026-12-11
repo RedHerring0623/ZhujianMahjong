@@ -220,6 +220,35 @@ func _reforge() -> void:
 	g.start_hand()
 	check(g.reforge([]) and g.turn==1 and g.hands[0].size()==13,"nondealer may pass before dealer draws")
 
+	for card in [Augments.Id.SWAP_CHARACTERS,Augments.Id.SWAP_DOTS,Augments.Id.SWAP_BAMBOO]:
+		var combo := Round.new()
+		combo.augment_pools[1] = [Augments.Id.REFORGE,card]
+		combo.rng.seed = 5
+		combo.start_hand()
+		var hand: Array = combo.hands[1].duplicate()
+		var events := []
+		combo.augment_triggered.connect(func(seat,id,_caption,old,result):
+			if seat == 1:
+				events.append([id,old,result]))
+		var selected := hand.slice(0,7)
+		check(combo.reforge(selected), "reforge with a suit replacement")
+		check(events.size() == 2 and events[0][0] == Augments.Id.REFORGE and events[1][0] == card, "reforge plays before the matching suit replacement")
+		if events.size() != 2:
+			continue
+		for face in selected:
+			hand.erase(face)
+		hand.append_array(events[0][2])
+		for face in events[1][1]:
+			hand.erase(face)
+			check(face / 9 == Augments.REPLACED_SUITS[card], "only the matching suit triggers")
+		for face in events[1][2]:
+			check(face != combo.wildcard, "replacement excludes the wildcard")
+		hand.append_array(events[1][2])
+		hand.sort()
+		check(combo.hands[1] == hand, "final hand matches both animations")
+		for face in hand:
+			check(face / 9 != Augments.REPLACED_SUITS[card], "no matching suit after reforge")
+
 func _dance() -> void:
 	var g := Round.new()
 	g.augment = Augments.Id.LAST_DANCE

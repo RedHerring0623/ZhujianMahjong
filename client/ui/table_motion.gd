@@ -24,13 +24,19 @@ var bench_flips := {}
 var landing: AudioStreamPlayer
 var queue: Array[Dictionary] = []
 var elapsed := 0.0
-var marker := Rect2()
+var marker_layer := Node2D.new()
+var marker := Rect2():
+	set(value):
+		marker = value
+		marker_layer.queue_redraw()
 var marker_angle := 0.0
 var wildcard := -1
 var hovered_face := -1
 var font: Font
 
 func _ready() -> void:
+	marker_layer.draw.connect(_draw_marker)
+	visibility_changed.connect(func(): marker_layer.visible = visible)
 	if DisplayServer.get_name() == "headless":
 		return
 	landing = AudioStreamPlayer.new()
@@ -105,7 +111,7 @@ func advance(delta: float) -> bool:
 			return true
 	if marker.has_area():
 		marker_angle = fmod(marker_angle + delta * 4.4, TAU)
-		queue_redraw()
+		marker_layer.queue_redraw()
 	return false
 
 func discard_landing() -> Rect2:
@@ -114,8 +120,6 @@ func discard_landing() -> Rect2:
 
 func _draw() -> void:
 	if queue.is_empty():
-		if marker.has_area():
-			_draw_marker()
 		return
 	var event := queue[0]
 	var t := clampf(elapsed / event.duration, 0, 1)
@@ -128,8 +132,6 @@ func _draw() -> void:
 				_draw_throw(event.companion, t)
 		Kind.MELD: _draw_group(event, t)
 		Kind.AUGMENT: _draw_augment(event, t)
-	if marker.has_area():
-		_draw_marker()
 
 func _draw_augment(event: Dictionary, t: float) -> void:
 	var ink: Color = Augments.CARDS[event.id].color
@@ -168,15 +170,17 @@ func _draw_augment(event: Dictionary, t: float) -> void:
 			Art.lock_badge(self, font, face)
 
 func _draw_marker() -> void:
+	if not marker.has_area():
+		return
 	# A bright rim and a dark keyline stay visible on both felt and ivory.
 	var rim := marker.grow(1.0)
-	draw_rect(rim, Color("#60431e"), false, 3.0)
-	draw_rect(rim, Color("#ffc25a").lerp(Color("#fff0ad"), 0.5 + 0.5 * sin(marker_angle)), false, 1.8)
+	marker_layer.draw_rect(rim, Color("#60431e"), false, 3.0)
+	marker_layer.draw_rect(rim, Color("#ffc25a").lerp(Color("#fff0ad"), 0.5 + 0.5 * sin(marker_angle)), false, 1.8)
 	# The latest discard always has an empty slot to its right (or ends the row).
 	var tip := Vector2(rim.end.x + 2, rim.get_center().y)
 	var wedge := PackedVector2Array([tip, tip + Vector2(9,-6), tip + Vector2(9,6)])
-	draw_colored_polygon(wedge, Color("#ffe09a"))
-	draw_polyline(PackedVector2Array([wedge[0],wedge[1],wedge[2],wedge[0]]), Color("#684921"), 1, true)
+	marker_layer.draw_colored_polygon(wedge, Color("#ffe09a"))
+	marker_layer.draw_polyline(PackedVector2Array([wedge[0],wedge[1],wedge[2],wedge[0]]), Color("#684921"), 1, true)
 
 func _draw_deal(event: Dictionary) -> void:
 	for seat in range(4):

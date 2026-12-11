@@ -181,7 +181,7 @@ func _prepare_fans() -> void:
 	amounts.merge(game.winning_score.get("included", {}))
 	names = amounts.keys()
 	names.sort_custom(func(a: String, b: String):
-		return a < b if amounts[a] == amounts[b] else amounts[a] < amounts[b])
+		return a < b if amounts[a] == amounts[b] else amounts[a] > amounts[b])
 	_stage(first_fan, Vector2(80,399), _draw_fan_panel)
 	fan_scroll = ScrollContainer.new()
 	fan_scroll.position = Vector2(104,461)

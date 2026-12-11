@@ -110,6 +110,7 @@ func _run() -> void:
 	_check(table.motion.kind() == Motion.Kind.DISCARD and not table.motion.marker.has_area(), "discard flies before marker")
 	table._process(1)
 	_check(table.motion.marker == Layout.river_slot(0,0,1), "rim marks landed discard")
+	_check(table.controls.is_greater_than(table.motion.marker_layer), "table popups draw above the discard marker")
 	table._process(1)
 	_check(g.phase != Round.Phase.CLAIM, "AI resolves opening discard")
 	table._process(1)
@@ -180,19 +181,19 @@ func _run() -> void:
 	_check(result.intro.visible and not result.fan_scroll.visible and _button("开始下一局") == null, "win sweep opens before the fan list")
 	table._process(result.first_fan + 0.1)
 	_check(not result.intro.visible and result.fan_scroll.visible and result.elapsed < result.total_at, "fans appear before the total")
-	var previous := 0
+	var previous: int = result.amounts[result.names[0]]
 	for name_text in result.names:
 		var amount: int = result.amounts[name_text]
-		_check(amount >= previous, "fan reveal in ascending subtotal order")
+		_check(amount <= previous, "fan reveal in descending subtotal order")
 		previous = amount
 	var pung: int = result.names.find("碰碰和")
 	var four: int = result.names.find("四暗刻")
-	_check(pung >= 0 and four == pung + 1, "all pungs pops before four concealed pungs")
+	_check(four >= 0 and pung > four, "four concealed pungs plays before all pungs")
 	_check(g.winning_score.included.get("碰碰和") == 6 and not g.winning_score.details.has("碰碰和"), "absorbed six fan are display-only")
+	table._process(result.fan_starts[four] + 0.4 - result.elapsed)
+	_check(result.feature.visible and result.feature.key == "四暗刻" and result.active_fan == four, "four concealed pungs opens its own illustration")
 	table._process(result.fan_starts[pung] + 0.4 - result.elapsed)
 	_check(result.pop.visible and result.active_fan == pung, "only the all-pungs card is presented")
-	table._process(result.FAN_STEP)
-	_check(result.feature.visible and result.feature.key == "四暗刻" and result.active_fan == four, "four concealed pungs opens its own illustration")
 	_click(_button("玩法说明"))
 	var elapsed: float = result.elapsed
 	table._process(5)
