@@ -12,8 +12,8 @@ enum Tier { SILVER, GOLD, PRISMATIC }
 
 # Card order is also the order in the test selector.
 const CARDS := {
-	Id.DRAGONS: {"tier":Tier.GOLD, "title":"大三元！", "rule":"起手自带中、发、白和本局癞子，各占一个起手位。", "color":Color("#ffbc85")},
-	Id.LAST_DANCE: {"tier":Tier.PRISMATIC, "title":"最后一舞", "rule":"第八次主动摸牌时展开最多二十张。拖一张进手牌，再自由拖换，可自摸。此后跳过主动摸牌，仍可应牌。", "color":Color("#adbeff")},
+	Id.DRAGONS: {"tier":Tier.PRISMATIC, "title":"大三元！", "rule":"起手自带中、发、白和本局癞子，各占一个起手位。", "color":Color("#ffbc85")},
+	Id.LAST_DANCE: {"tier":Tier.GOLD, "title":"最后一舞", "rule":"第八次主动摸牌时展开最多二十张。拖一张进手牌，再自由拖换，可自摸。此后跳过主动摸牌，仍可应牌。", "color":Color("#adbeff")},
 	Id.REFORGE: {"tier":Tier.SILVER, "title":"变形重组器", "rule":"起手发牌后，可将最多七张手牌拖入变形区，各自随机变成一张其他的牌。每盘一次。", "color":Color("#f3cf7b")},
 	Id.PANDORA: {"tier":Tier.PRISMATIC, "title":"潘朵拉的备战席", "rule":"手牌可拖入备战席，也可拖回。每次主动摸牌前，留在栏内的牌各变一次，照常参与吃碰杠胡。", "color":Color("#86e0cc")},
 	Id.ONES: {"tier":Tier.SILVER, "title":"别再错过", "rule":"每盘起手自带一万、一筒、一条各一张。", "color":Color("#e5cf86")},

@@ -38,6 +38,7 @@ const ICONS := {
 const Choice = preload("res://ui/augment_choice.gd")
 const Felt = preload("res://ui/table_felt.gd")
 const PAGE_SIZE := 3
+const CARD_GAP := 38
 var felt := Felt.new()
 var selecting := false
 var submitted := false
@@ -107,14 +108,17 @@ func _build_choices() -> void:
 		status.text = "测试模式"
 	var ids := offers if online else Augments.CARDS.keys()
 	var page_count := ceili(float(ids.size()) / PAGE_SIZE)
-	for slot in range(mini(PAGE_SIZE, ids.size() - page * PAGE_SIZE)):
+	var count := mini(PAGE_SIZE, ids.size() - page * PAGE_SIZE)
+	var stride := Choice.FACE_SIZE.x + CARD_GAP
+	var first_x := (size.x - count * stride + CARD_GAP) / 2
+	for slot in range(count):
 		var id := int(ids[page * PAGE_SIZE + slot])
 		var choice := Choice.new()
 		choice.card_id = id
 		choice.tier = Augments.CARDS[id].tier
 		choice.font = font
 		choice.emblem = ICONS[id]
-		choice.position = Vector2((1440 - Choice.FACE_SIZE.x) / 2, 140 + slot * 221)
+		choice.position = Vector2(first_x + slot * stride, (size.y - Choice.FACE_SIZE.y) / 2)
 		choice.pressed.connect(_choose.bind(choice))
 		add_child(choice)
 	if online:

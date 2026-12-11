@@ -47,6 +47,13 @@ func _check_draft_selection() -> void:
 	var panel := board.draft_panel
 	var choices := panel.get_children().filter(func(node): return node is Board.CardPanel.Choice)
 	check(choices.size() == 3, "three card faces")
+	for i in range(choices.size()):
+		var face: Rect2 = choices[i].get_rect()
+		check(face.size.y > face.size.x, "each draft card is portrait")
+		check(face.get_center().y == panel.size.y / 2, "cards share the screen's vertical center")
+		if i > 0:
+			check(face.position.x > choices[i-1].get_rect().end.x, "offers run from left to right")
+	check(choices[1].get_rect().get_center().x == panel.size.x / 2, "middle offer is centered")
 	var commands := []
 	board.play.connect(func(action): commands.append(action))
 	choices[1].pressed.emit()

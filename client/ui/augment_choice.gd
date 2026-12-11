@@ -2,8 +2,9 @@ extends Button
 
 const Art = preload("res://ui/art.gd")
 const Cards = preload("res://game/augments.gd")
-const FACE_SIZE := Vector2(480, 206)
-const RULE_BOUNDS := Rect2(110, 102, 342, 88)
+const FACE_SIZE := Vector2(352, 520)
+const RULE_BOUNDS := Rect2(40, 300, 272, 126)
+const FRAME_SCALE := 0.38
 const FRAMES := [
 	preload("res://assets/augments/frames/silver.webp"),
 	preload("res://assets/augments/frames/gold.webp"),
@@ -16,6 +17,7 @@ var card_id: int
 var tier: int
 var emblem: Texture2D
 var font: Font
+var frame := StyleBoxTexture.new()
 var highlight := 0.0:
 	set(value):
 		highlight = value
@@ -30,6 +32,11 @@ var motion: Tween
 func _ready() -> void:
 	size = FACE_SIZE
 	pivot_offset = size / 2
+	frame.texture = FRAMES[tier]
+	frame.set_texture_margin(SIDE_LEFT, 250)
+	frame.set_texture_margin(SIDE_RIGHT, 250)
+	frame.set_texture_margin(SIDE_TOP, 145)
+	frame.set_texture_margin(SIDE_BOTTOM, 145)
 	tooltip_text = Cards.CARDS[card_id].title
 	accessibility_name = "%s · %s" % [TIERS[tier], tooltip_text]
 	accessibility_description = Cards.rule(card_id)
@@ -45,15 +52,18 @@ func _ready() -> void:
 
 func _draw() -> void:
 	var tint: Color = TINTS[tier]
+	# Rotate the bamboo rails and nine-slice the frame to preserve the corner leaves.
+	draw_set_transform(Vector2(size.x, 0), PI / 2, Vector2.ONE * FRAME_SCALE)
+	draw_style_box(frame, Rect2(Vector2.ZERO, Vector2(size.y, size.x) / FRAME_SCALE))
+	draw_set_transform(Vector2.ZERO)
+	Art.centered(self, font, Rect2(0, 35, size.x, 34), TIERS[tier], 18, tint)
+	var badge := Rect2(size.x / 2 - 58, 85, 116, 116)
 	if highlight > 0.0:
-		Art.box(self, Rect2(Vector2.ZERO, size).grow(4), Color(tint, highlight * 0.16), 12, Color(tint, highlight * 0.72))
-	draw_texture_rect(FRAMES[tier], Rect2(Vector2.ZERO, size), false)
-	var badge := Rect2(33, 25, 64, 64)
+		Art.box(self, badge.grow(4), Color(tint, highlight * 0.16), 12, Color(tint, highlight * 0.72))
 	Art.box(self, badge, Color("#102c24"), 9, Color(tint, 0.5))
-	draw_texture_rect(emblem, badge.grow(-6), false)
-	Art.label(self, font, Vector2(113, 45), TIERS[tier], 15, tint)
-	Art.label(self, font, Vector2(111, 79), Cards.CARDS[card_id].title, 27, Art.IVORY)
-	draw_line(Vector2(38, 100), Vector2(size.x - 41, 100), Color(tint, 0.27), 1)
+	draw_texture_rect(emblem, badge.grow(-10), false)
+	Art.centered(self, font, Rect2(15, 215, size.x - 30, 51), Cards.CARDS[card_id].title, 30, Art.IVORY)
+	draw_line(Vector2(51, 282), Vector2(size.x - 51, 282), Color(tint, 0.45), 1)
 	var baseline := RULE_BOUNDS.position + Vector2(0, font.get_ascent(rule_size))
 	draw_multiline_string(font, baseline, accessibility_description, HORIZONTAL_ALIGNMENT_LEFT, RULE_BOUNDS.size.x, rule_size, -1, Art.IVORY)
 	if sweep > 0.0:
