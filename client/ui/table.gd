@@ -398,7 +398,7 @@ func _refresh() -> void:
 		panel.closed.connect(func(): choosing_augment = false; _refresh())
 		controls.add_child(panel)
 		if normal_game != null:
-			_button("返回普通牌局",Rect2(839,691,214,50),_leave_tests)
+			_button("返回普通牌局",Rect2(1160,48,210,44),_leave_tests)
 		return
 	if not win_options.is_empty():
 		var picker := WinPicker.new()

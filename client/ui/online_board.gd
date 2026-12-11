@@ -22,6 +22,7 @@ var felt := preload("res://ui/table_felt.gd").new()
 const Settlement = preload("res://ui/settlement.gd")
 var settlement: Settlement
 var settled_round := -1
+var draft_panel: CardPanel
 var room := {}
 var g: Dictionary
 var selected := []
@@ -49,6 +50,10 @@ func update_room(value: Dictionary) -> void:
 	var bench_changed: bool = room.game.get("bench",[]) != value.game.get("bench",[])
 	var previous: Dictionary = room.game
 	room = value
+	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree() and room.game.stage == "draft" and draft_panel.hand_number == int(room.game.number) and draft_panel.offers == room.game.offers:
+		g = room.game
+		draft_panel.update_ready(int(g.ready))
+		return
 	if is_instance_valid(settlement) and (room.game.stage == "draft" or settled_round != int(room.game.number)):
 		_close_settlement()
 	if room.game.stage == "draft" or (not first and g.number != room.game.number):
@@ -267,8 +272,14 @@ func hint() -> String:
 		return "点选两张手牌，一起打出" if g.get("supplement_for_pair", false) else "摸入%s、%s · 选两张打出" % [Tiles.title(g.pair[0]), Tiles.title(g.pair[1])]
 	return "轮到你出牌"
 
+# A fresh state poll after a move is authoritative, including when a request failed.
+func retry_unconfirmed_pick() -> void:
+	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree() and draft_panel.submitted:
+		refresh()
+
 func draft_controls() -> void:
 	var panel := CardPanel.new()
+	draft_panel = panel
 	panel.online = true
 	panel.offers = g.offers
 	panel.ready_count = g.ready

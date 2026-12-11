@@ -19,13 +19,13 @@ func paint(canvas: CanvasItem, font: Font, wall: int, dealer: int, turn: int) ->
 	Art.box(canvas, Rect2(43, 95, 1354, 562), FELT, 22, Color("#77917a"))
 	Art.box(canvas, Rect2(53, 105, 1334, 542), FELT, 18, Color("#386357"))
 	canvas.draw_texture_rect(table_light, Rect2(60,110,1320,530), false)
-	_draw_bamboo(canvas, Vector2(88,238), 1)
-	_draw_bamboo(canvas, Vector2(1352,513), -1)
+	draw_bamboo(canvas, Vector2(88,238), 1)
+	draw_bamboo(canvas, Vector2(1352,513), -1)
 	for point in [Vector2(77,128), Vector2(1363,128), Vector2(77,625), Vector2(1363,625)]:
 		canvas.draw_circle(point, 2.5, Art.GOLD, true, -1, true)
 	_draw_compass(canvas,font,wall,dealer,turn)
 
-func _draw_bamboo(canvas: CanvasItem, origin: Vector2, direction: int) -> void:
+func draw_bamboo(canvas: CanvasItem, origin: Vector2, direction: int) -> void:
 	var ink := Color("#376455")
 	for i in range(3):
 		var base := origin + Vector2(i * 11, i * 2) * direction

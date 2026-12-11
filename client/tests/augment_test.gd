@@ -603,6 +603,16 @@ func _hand_buttons() -> Array:
 func _hand_point(index: int) -> Vector2:
 	return _hand_buttons()[index].get_global_rect().get_center()
 
+func _pick_test_card(id: int) -> void:
+	var panel = _panel()
+	var card: Button = _button(panel, Augments.CARDS[id].title)
+	while card == null and not _button(panel, "下一页").disabled:
+		_click(_button(panel, "下一页"))
+		card = _button(panel, Augments.CARDS[id].title)
+	_click(card)
+	check(panel.selecting and card.disabled, "choice locked during confirmation")
+	await panel.chosen
+
 func _table_flow() -> void:
 	table=preload("res://table.tscn").instantiate()
 	root.add_child(table)
@@ -613,7 +623,7 @@ func _table_flow() -> void:
 		_click(_button(table.controls,"测试模式" if table.normal_game==null else "重选海克斯"))
 		var picker=_panel()
 		check(picker!=null,"test selector opens")
-		_click(_button(picker,Augments.CARDS[id].title))
+		await _pick_test_card(id)
 		check(table.game.augment==id,"start selected test")
 		match id:
 			Augments.Id.DRAGONS:
@@ -727,12 +737,7 @@ func _new_card_controls() -> void:
 		if id < Augments.Id.ONES:
 			continue
 		_click(_button(table.controls,"测试模式" if table.normal_game == null else "重选海克斯"))
-		var panel = _panel()
-		var card: Button = _button(panel, Augments.CARDS[id].title)
-		while card == null and not _button(panel, "下一页").disabled:
-			_click(_button(panel, "下一页"))
-			card = _button(panel, Augments.CARDS[id].title)
-		_click(card)
+		await _pick_test_card(id)
 		var g: Round = table.game
 		check(g.augment == id, "new card reachable from paginated selector")
 		if Augments.SUITS.has(id):

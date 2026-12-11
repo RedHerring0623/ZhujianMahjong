@@ -38,6 +38,38 @@ func _check_item_move() -> void:
 	restored.restore(state.save())
 	check(restored.game.item_wait(1,Cards.Id.CHEF) == 4 and restored.game.item_wait(2,Cards.Id.CHEF) == 4,"used legacy spatulas recharge for both primary and additional cards")
 
+func _check_draft_selection() -> void:
+	var state := MatchState.new()
+	state.start(["甲","乙","丙","丁"])
+	var board := Board.new()
+	board.room = {"rev":1, "code":"TEST", "game":JSON.parse_string(JSON.stringify(state.view(0)))}
+	root.add_child(board)
+	var panel := board.draft_panel
+	var choices := panel.get_children().filter(func(node): return node is Board.CardPanel.Choice)
+	check(choices.size() == 3, "three card faces")
+	var commands := []
+	board.play.connect(func(action): commands.append(action))
+	choices[1].pressed.emit()
+	choices[0].pressed.emit()
+	state.move(1, {"op":"pick","value":state.offers[1][0]})
+	var next_room := board.room.duplicate(true)
+	next_room.rev = 2
+	next_room.game = JSON.parse_string(JSON.stringify(state.view(0)))
+	board.update_room(next_room)
+	board.update_room(next_room)
+	check(board.draft_panel == panel and panel.selecting and panel.ready_count == 1, "other seats keep current confirmation animation")
+	await panel.chosen
+	check(commands.size() == 1 and commands[0].value == int(state.offers[0][1]), "send the selected JSON offer once")
+	board.retry_unconfirmed_pick()
+	check(not board.draft_panel.selecting, "failed pick can be retried")
+	state.move(0, commands[0])
+	next_room = next_room.duplicate(true)
+	next_room.rev = 3
+	next_room.game = JSON.parse_string(JSON.stringify(state.view(0)))
+	board.update_room(next_room)
+	check(board.draft_panel.offers.is_empty(), "confirmed seat waits for other players")
+	board.free()
+
 func _check_motion() -> void:
 	var state := MatchState.new()
 	state.start(["甲","乙","丙","丁"])
@@ -460,6 +492,7 @@ func _check_pool_ui() -> void:
 	board.free()
 
 func _run() -> void:
+	await _check_draft_selection()
 	_check_motion()
 	_check_bench_controls()
 	await _check_bench_conversion()

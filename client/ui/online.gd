@@ -122,6 +122,8 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 			render()
 			if previous is Dictionary and previous.get("status") == "playing" and room_returned_to_waiting(previous.code):
 				notice.text = "房主已提前结束对局，已完成的局已结算。"
+		if route == "state" and is_instance_valid(board):
+			board.retry_unconfirmed_pick()
 
 func room_returned_to_waiting(code: String) -> bool:
 	var room = data.get("room")
