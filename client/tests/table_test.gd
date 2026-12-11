@@ -166,6 +166,7 @@ func _run() -> void:
 	var catalog := preload("res://ui/fan_cinematic.gd").SCENES
 	var paintings := {}
 	for row in McrCalculator.catalog():
+		_check(preload("res://ui/limit_opening.gd").FILMS.has(row.name) == (int(row.value) == 88), "limit opening follows the base value of " + str(row.name))
 		if int(row.value) >= 12:
 			_check(catalog.has(row.name), "missing high fan art for " + str(row.name))
 	for name_text in catalog:
@@ -177,7 +178,7 @@ func _run() -> void:
 	var result = table.settlement
 	_check(g.winning_tile == 30 and result._hand_groups()[0].size() == 13, "one self-drawn tile displayed separately")
 	_check(result.intro.visible and not result.fan_scroll.visible and _button("开始下一局") == null, "win sweep opens before the fan list")
-	table._process(result.FIRST_FAN + 0.1)
+	table._process(result.first_fan + 0.1)
 	_check(not result.intro.visible and result.fan_scroll.visible and result.elapsed < result.total_at, "fans appear before the total")
 	var previous := 0
 	for name_text in result.names:

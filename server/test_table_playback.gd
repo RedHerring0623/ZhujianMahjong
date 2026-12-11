@@ -170,6 +170,9 @@ func _run() -> void:
 	for style in ["chow","kong","concealed","added"]:
 		_check_meld(style)
 	_check_win_cinematics()
+	_check_combined_limit()
+	# Let the audio mixer retire stopped film cues before shutting down the tree.
+	await create_timer(0.35).timeout
 	print("Local / JSON playback parity: %d failures." % failures)
 	quit(1 if failures else 0)
 
@@ -255,11 +258,43 @@ func _check_win_cinematics() -> void:
 	var result = board.settlement
 	check(result.intro.visible and result.game.winning_tile == 6, "JSON result supplies the winning tile")
 	var index: int = result.names.find("连七对")
-	check(index >= 0 and result.has_feature("连七对") and not result.has_feature("七对"), "only scored patterns receive a cinematic")
-	if index >= 0:
-		board._process(result.fan_starts[index] + 0.5)
-		board.update_room(room)
-		check(result.feature.key == "连七对" and result.feature.visible and board.settlement == result, "duplicate poll preserves feature playback")
+	check(index >= 0 and result.opening_fans == PackedStringArray(["连七对"]), "88-fan pattern replaces the standard opening")
+	check(not result.has_feature("连七对") and not result.has_feature("七对"), "opening and absorbed fan do not replay in breakdown")
+	board._process(result.intro.FILM_AT + 0.5)
+	var film = result.intro.player.stream
+	board.update_room(room)
+	check(result.intro.film_index == 0 and film != null and result.intro.player.stream == film and board.settlement == result, "duplicate poll retains full-screen film")
 	result.finish()
-	check(result.finished() and not result.intro.visible and not result.feature.visible, "skip goes directly to the fan breakdown")
+	check(result.finished() and result.intro.player.stream == null and not result.intro.visible and not result.feature.visible, "skip goes directly to the fan breakdown")
+	board.free()
+
+func _check_combined_limit() -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	var game := state.game
+	game.start_hand()
+	game.turn = 0
+	game.phase = Round.Phase.DISCARD
+	game.wildcard = 0
+	game.drawn = 33
+	game.hands[0] = [33,33]
+	for wind in range(27,31):
+		game.melds[0].append({"kind":"kong","tiles":[wind,wind,wind,wind]})
+	check(game.self_win(), "four wind kongs win")
+	state.advance()
+	var board := Board.new()
+	board.room = packet(state,1)
+	root.add_child(board)
+	board.set_process(false)
+	var result = board.settlement
+	var intro = result.intro
+	check(result.opening_fans == PackedStringArray(["大四喜","四杠"]), "both scored limits own a film")
+	if result.opening_fans.size() == 2:
+		board._process(intro.FILM_AT + 0.25)
+		var first = intro.player.stream
+		board._process(intro.FILM_TIME)
+		check(intro.film_index == 1 and intro.player.stream != first, "second film follows without repeating ascent")
+		check(intro.groups.size() == 6 and intro.groups[5] == [33], "full reveal includes four kongs, concealed tile and winning copy")
+		board._process(result.first_fan - result.elapsed + 0.1)
+		check(not intro.visible and result.fan_scroll.visible, "natural finish returns to the fan breakdown")
 	board.free()

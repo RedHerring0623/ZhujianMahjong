@@ -11,7 +11,8 @@ const PANEL := Color("#163b32")
 const FADE := 0.28
 const WinSweep = preload("res://ui/win_sweep.gd")
 const FanCinematic = preload("res://ui/fan_cinematic.gd")
-const FIRST_FAN := WinSweep.DURATION + 0.18
+const LimitOpening = preload("res://ui/limit_opening.gd")
+const WinOpening = preload("res://ui/win_opening.gd")
 const FEATURE_TIME := 2.25
 const FAN_STEP := 1.12
 const FAN_FLY := 0.76
@@ -29,7 +30,9 @@ var names: Array = []
 var amounts := {}
 var fan_slots: Array[Control] = []
 var brush := SystemFont.new()
-var intro: WinSweep
+var intro: WinOpening
+var opening_fans := PackedStringArray()
+var first_fan := WinSweep.DURATION + 0.18
 var feature: FanCinematic
 var fan_starts := PackedFloat64Array()
 var pop: Node2D
@@ -43,9 +46,18 @@ func _ready() -> void:
 	if game.winner >= 0:
 		brush.font_names = PackedStringArray(["KaiTi", "STKaiti", "Kaiti SC", "Noto Serif CJK SC"])
 		brush.fallbacks = [heading]
+		for key in LimitOpening.FILMS:
+			if game.winning_score.details.has(key):
+				opening_fans.append(key)
+		if opening_fans.is_empty():
+			intro = WinSweep.new()
+		else:
+			var limit := LimitOpening.new()
+			limit.patterns = opening_fans
+			intro = limit
+			first_fan = limit.end_time() + 0.18
 		_prepare_tiles()
 		_prepare_fans()
-		intro = WinSweep.new()
 		intro.game = game
 		intro.winner_title = seat_titles[game.winner]
 		intro.font = font
@@ -81,7 +93,7 @@ func advance(delta: float) -> void:
 	if intro and intro.visible:
 		intro.seek(elapsed)
 	if fan_scroll:
-		fan_scroll.visible = elapsed >= FIRST_FAN
+		fan_scroll.visible = elapsed >= first_fan
 		_animate_fan()
 	for item in reveals:
 		var layer: Node2D = item.layer
@@ -168,7 +180,7 @@ func _prepare_fans() -> void:
 	names = amounts.keys()
 	names.sort_custom(func(a: String, b: String):
 		return a < b if amounts[a] == amounts[b] else amounts[a] < amounts[b])
-	_stage(FIRST_FAN, Vector2(80,399), _draw_fan_panel)
+	_stage(first_fan, Vector2(80,399), _draw_fan_panel)
 	fan_scroll = ScrollContainer.new()
 	fan_scroll.position = Vector2(104,461)
 	fan_scroll.size = Vector2(865,134)
@@ -185,7 +197,7 @@ func _prepare_fans() -> void:
 	feature.brush = brush
 	feature.hide()
 	add_child(feature)
-	var at := FIRST_FAN
+	var at := first_fan
 	for i in range(names.size()):
 		fan_starts.append(at)
 		if has_feature(names[i]):
@@ -205,7 +217,7 @@ func _prepare_fans() -> void:
 	pop.draw.connect(_draw_pop)
 
 func has_feature(key: String) -> bool:
-	return game.winning_score.details.has(key) and FanCinematic.SCENES.has(key)
+	return game.winning_score.details.has(key) and not opening_fans.has(key) and FanCinematic.SCENES.has(key)
 
 func _animate_fan() -> void:
 	var index := fan_starts.bsearch(elapsed,false) - 1

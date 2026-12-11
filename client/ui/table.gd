@@ -174,7 +174,10 @@ func _process(delta: float) -> void:
 	if choosing_augment or bench_target >= 0 or get_viewport().gui_is_dragging() or rules_open or not win_options.is_empty():
 		return
 	if settlement != null and settlement.visible:
+		var in_limit_opening := not settlement.opening_fans.is_empty() and settlement.intro.visible
 		settlement.advance(delta)
+		if in_limit_opening and not settlement.intro.visible and not settlement.finished():
+			_refresh()
 		return
 	if motion.advance(delta):
 		_refresh()
@@ -419,18 +422,21 @@ func _refresh() -> void:
 			_button("完整番表", Rect2(515, 643, 190, 48), _toggle_fans)
 			_button("返回牌桌", Rect2(735, 643, 190, 48), _toggle_rules, true)
 		return
+	if game.phase == Round.Phase.FINISHED and not busy and settlement == null:
+		settlement = Settlement.new()
+		settlement.game = game
+		settlement.font = font
+		settlement.heading = heading
+		add_child(settlement)
+		move_child(settlement, controls.get_index())
+		settlement.completed.connect(_refresh)
+	if settlement != null and not settlement.opening_fans.is_empty() and settlement.intro.visible:
+		_button("跳过动画", Rect2(1158,812,200,50), settlement.finish)
+		return
 	_button("主菜单",Rect2(1268,863,115,34),func(): get_tree().change_scene_to_file("res://menu.tscn"))
 	_button("玩法说明", Rect2(1266, 24, 122, 41), _toggle_rules)
 	_button("测试模式" if normal_game == null else "重选海克斯", Rect2(754,24,145,41), _show_tests)
 	if game.phase == Round.Phase.FINISHED and not busy:
-		if settlement == null:
-			settlement = Settlement.new()
-			settlement.game = game
-			settlement.font = font
-			settlement.heading = heading
-			add_child(settlement)
-			move_child(settlement, controls.get_index())
-			settlement.completed.connect(_refresh)
 		if settlement.payment_visible:
 			_button("开始下一局", Rect2(1158,812,200,50), _continue_hand, true)
 		elif settlement.finished():
