@@ -598,6 +598,11 @@ func _show_settlement() -> void:
 	if result.winner >= 0:
 		result.hands[result.winner] = last.hand
 		result.melds[result.winner] = data.melds
+		var events: Array = g.get("events",[])
+		if not events.is_empty():
+			var frame: Dictionary = events.back().board
+			if int(frame.number) == result.number:
+				result.rivers = frame.get("rivers",result.rivers)
 	settled_round = g.number
 	settlement = Settlement.new()
 	settlement.game = result

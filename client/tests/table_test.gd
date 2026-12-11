@@ -163,13 +163,22 @@ func _run() -> void:
 	g.hands[0] = [0,0,0,3,3,3,10,10,10,25,25,25,30,30]
 	table._refresh()
 	_click(_button("自摸胡牌"))
+	var catalog := preload("res://ui/fan_cinematic.gd").SCENES
+	var paintings := {}
+	for row in McrCalculator.catalog():
+		if int(row.value) >= 12:
+			_check(catalog.has(row.name), "missing high fan art for " + str(row.name))
+	for name_text in catalog:
+		var index: int = catalog[name_text][0]
+		_check(index >= 0 and index < 45 and not paintings.has(index), "distinct art for " + name_text)
+		paintings[index] = true
 	var points: int = g.scores[0]
 	_check(g.phase == Round.Phase.FINISHED and points == (8 + g.winning_score.fan) * 3, "self-win from table")
 	var result = table.settlement
 	_check(g.winning_tile == 30 and result._hand_groups()[0].size() == 13, "one self-drawn tile displayed separately")
-	_check(not result.fan_scroll.visible and _button("开始下一局") == null, "settlement opens on tiles alone")
-	table._process(1.10)
-	_check(result.fan_scroll.visible and result.elapsed < result.total_at, "fans appear before the total")
+	_check(result.intro.visible and not result.fan_scroll.visible and _button("开始下一局") == null, "win sweep opens before the fan list")
+	table._process(result.FIRST_FAN + 0.1)
+	_check(not result.intro.visible and result.fan_scroll.visible and result.elapsed < result.total_at, "fans appear before the total")
 	var previous := 0
 	for name_text in result.names:
 		var amount: int = result.amounts[name_text]
@@ -179,10 +188,10 @@ func _run() -> void:
 	var four: int = result.names.find("四暗刻")
 	_check(pung >= 0 and four == pung + 1, "all pungs pops before four concealed pungs")
 	_check(g.winning_score.included.get("碰碰和") == 6 and not g.winning_score.details.has("碰碰和"), "absorbed six fan are display-only")
-	table._process(result.FIRST_FAN + pung * result.FAN_STEP + 0.4 - result.elapsed)
+	table._process(result.fan_starts[pung] + 0.4 - result.elapsed)
 	_check(result.pop.visible and result.active_fan == pung, "only the all-pungs card is presented")
 	table._process(result.FAN_STEP)
-	_check(result.pop.visible and result.active_fan == four, "next card presents four concealed pungs")
+	_check(result.feature.visible and result.feature.key == "四暗刻" and result.active_fan == four, "four concealed pungs opens its own illustration")
 	_click(_button("玩法说明"))
 	var elapsed: float = result.elapsed
 	table._process(5)

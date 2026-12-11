@@ -9,7 +9,10 @@ const SEATS := ["你", "右家", "对家", "左家"]
 const PAPER := Color("#f3eddc")
 const PANEL := Color("#163b32")
 const FADE := 0.28
-const FIRST_FAN := 0.98
+const WinSweep = preload("res://ui/win_sweep.gd")
+const FanCinematic = preload("res://ui/fan_cinematic.gd")
+const FIRST_FAN := WinSweep.DURATION + 0.18
+const FEATURE_TIME := 2.25
 const FAN_STEP := 1.12
 const FAN_FLY := 0.76
 const FAN_LAND := 1.02
@@ -25,6 +28,10 @@ var reveals := []
 var names: Array = []
 var amounts := {}
 var fan_slots: Array[Control] = []
+var brush := SystemFont.new()
+var intro: WinSweep
+var feature: FanCinematic
+var fan_starts := PackedFloat64Array()
 var pop: Node2D
 var active_fan := -1
 var total_at := 0.0
@@ -34,9 +41,17 @@ var fan_scroll: ScrollContainer
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if game.winner >= 0:
+		brush.font_names = PackedStringArray(["KaiTi", "STKaiti", "Kaiti SC", "Noto Serif CJK SC"])
+		brush.fallbacks = [heading]
 		_prepare_tiles()
 		_prepare_fans()
-		total_at = FIRST_FAN + names.size() * FAN_STEP + 0.18
+		intro = WinSweep.new()
+		intro.game = game
+		intro.winner_title = seat_titles[game.winner]
+		intro.font = font
+		intro.brush = brush
+		add_child(intro)
+		total_at = fan_starts[-1] + 0.18
 		_stage(total_at, Vector2(1007,399), _draw_total)
 	duration = total_at + FADE
 
@@ -63,6 +78,8 @@ func advance(delta: float) -> void:
 	if finished():
 		return
 	elapsed = minf(duration, elapsed + delta)
+	if intro and intro.visible:
+		intro.seek(elapsed)
 	if fan_scroll:
 		fan_scroll.visible = elapsed >= FIRST_FAN
 		_animate_fan()
@@ -163,28 +180,54 @@ func _prepare_fans() -> void:
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 4)
 	fan_scroll.add_child(grid)
+	feature = FanCinematic.new()
+	feature.font = font
+	feature.brush = brush
+	feature.hide()
+	add_child(feature)
+	var at := FIRST_FAN
 	for i in range(names.size()):
+		fan_starts.append(at)
+		if has_feature(names[i]):
+			at += FEATURE_TIME
 		var slot := Control.new()
 		slot.custom_minimum_size = Vector2(269,41)
 		slot.mouse_filter = Control.MOUSE_FILTER_PASS
 		grid.add_child(slot)
 		fan_slots.append(slot)
-		_stage(FIRST_FAN + i * FAN_STEP + FAN_LAND - 0.09, Vector2.ZERO, _draw_fan.bind(names[i]), slot)
+		_stage(at + FAN_LAND - 0.09, Vector2.ZERO, _draw_fan.bind(names[i]), slot)
+		at += FAN_STEP
+	fan_starts.append(at)
 	pop = Node2D.new()
 	pop.hide()
 	pop.z_index = 1
 	add_child(pop)
 	pop.draw.connect(_draw_pop)
 
+func has_feature(key: String) -> bool:
+	return game.winning_score.details.has(key) and FanCinematic.SCENES.has(key)
+
 func _animate_fan() -> void:
-	var since := elapsed - FIRST_FAN
-	var index := floori(since / FAN_STEP)
-	var age := since - index * FAN_STEP
+	var index := fan_starts.bsearch(elapsed,false) - 1
+	var age := 0.0
+	if index >= 0 and index < names.size():
+		age = elapsed - fan_starts[index]
+		var key: String = names[index]
+		if has_feature(key):
+			if age < FEATURE_TIME:
+				pop.hide()
+				if active_fan != index:
+					active_fan = index
+					fan_scroll.ensure_control_visible(fan_slots[index])
+				feature.play_at(key,amounts[key],age / FEATURE_TIME)
+				return
+			age -= FEATURE_TIME
+	feature.hide()
 	if index < 0 or index >= names.size() or age >= FAN_LAND:
 		active_fan = -1
 		pop.hide()
 		return
-	if active_fan != index:
+	if active_fan != index or not pop.visible:
 		active_fan = index
 		fan_scroll.ensure_control_visible(fan_slots[index])
 		pop.queue_redraw()

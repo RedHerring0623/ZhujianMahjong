@@ -169,6 +169,7 @@ func _run() -> void:
 		check(src.get("member",-1) == member and src.index == 1,"double throw lands in matching chow slot")
 	for style in ["chow","kong","concealed","added"]:
 		_check_meld(style)
+	_check_win_cinematics()
 	print("Local / JSON playback parity: %d failures." % failures)
 	quit(1 if failures else 0)
 
@@ -233,3 +234,32 @@ func _check_meld(style: String) -> void:
 	check(snapshot(local) == snapshot(net) and local.motion.actions_ready(),"same settled table after "+style)
 	net.free()
 	local.free()
+
+func _check_win_cinematics() -> void:
+	var state := MatchState.new()
+	state.stage = "play"
+	var game := state.game
+	game.start_hand()
+	game.turn = 0
+	game.phase = Round.Phase.DISCARD
+	game.wildcard = 33
+	game.drawn = 6
+	game.hands[0] = [0,0,1,1,2,2,3,3,4,4,5,5,6,6]
+	check(game.self_win(), "seven shifted pairs fixture wins")
+	state.advance()
+	var room := packet(state,1)
+	var board := Board.new()
+	board.room = room
+	root.add_child(board)
+	board.set_process(false)
+	var result = board.settlement
+	check(result.intro.visible and result.game.winning_tile == 6, "JSON result supplies the winning tile")
+	var index: int = result.names.find("连七对")
+	check(index >= 0 and result.has_feature("连七对") and not result.has_feature("七对"), "only scored patterns receive a cinematic")
+	if index >= 0:
+		board._process(result.fan_starts[index] + 0.5)
+		board.update_room(room)
+		check(result.feature.key == "连七对" and result.feature.visible and board.settlement == result, "duplicate poll preserves feature playback")
+	result.finish()
+	check(result.finished() and not result.intro.visible and not result.feature.visible, "skip goes directly to the fan breakdown")
+	board.free()
