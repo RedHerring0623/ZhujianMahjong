@@ -14,6 +14,8 @@ const Layout = preload("res://ui/table_layout.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
 const Picker = preload("res://ui/win_picker.gd")
 const Stargaze = preload("res://ui/stargaze.gd")
+const AugmentBadge = preload("res://ui/augment_badge.gd")
+var badges: Array[AugmentBadge] = []
 const CardPanel = preload("res://ui/augment_panel.gd")
 const ACTIONS := {"pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
 const Motion = preload("res://ui/table_playback.gd")
@@ -35,6 +37,12 @@ var claim_index := -1
 func _ready() -> void:
 	super()
 	add_child(motion.marker_layer)
+	for owner in range(4):
+		var badge := AugmentBadge.new()
+		badge.font = font
+		add_child(badge)
+		badges.append(badge)
+	controls.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(controls)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(motion)
@@ -72,6 +80,7 @@ func update_room(value: Dictionary) -> void:
 	if motion.actions_ready() and same_decision and room.game.stage == "play":
 		g = room.game
 		motion.present(g)
+		_update_badges()
 		return
 	_reset_controls()
 
@@ -192,6 +201,7 @@ func refresh() -> void:
 		n.queue_free()
 	motion.present(room.game)
 	g = motion.shown
+	_update_badges()
 	queue_redraw()
 	match g.stage:
 		"draft": draft_controls()
@@ -224,29 +234,43 @@ func _update_hover() -> void:
 		motion.queue_redraw()
 		queue_redraw()
 
+func _seat_title(owner: int) -> String:
+	var wind: String = Tiles.WINDS[posmod(owner-int(g.dealer),4)]
+	return "%s  %s  %d 分 · %d 花" % [wind,room.members[owner].name,g.scores[owner],g.flowers[owner].size()]
+
+func _update_badges() -> void:
+	var pools: Array = g.get("seat_cards",[])
+	for owner in range(badges.size()):
+		var badge := badges[owner]
+		var own := owner == int(g.seat)
+		badge.visible = g.stage == "play" and not picking_win and (own or pools.size() == 4)
+		if not badge.visible:
+			continue
+		badge.tooltip_text = "%s的海克斯" % room.members[owner].name
+		badge.accessibility_name = badge.tooltip_text
+		badge.cards = _cards(g) if own else PackedInt32Array(pools[owner])
+		badge.progress.clear()
+		if own:
+			place(badge,620,20,52,52)
+			badge.progress[Cards.Id.LAST_DANCE] = "已停摸" if g.get("dance_finished",false) else "最后一舞 %d / 8 摸" % g.get("active_draws",0)
+			for card in [Cards.Id.SOLO,Cards.Id.GLUTTON]:
+				badge.progress[card] = "累计 +%d 番" % g.get("bonus",0)
+		else:
+			var pos: Vector2 = Layout.SEAT_POS[_relative(owner)]
+			var width := minf(280,font.get_string_size(_seat_title(owner),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x)
+			place(badge,pos.x-width/2-37,pos.y-16,32,32)
+
 func _draw() -> void:
 	if g.is_empty(): return
 	Art.label(self,heading,Vector2(56,68),"竹间麻将",38,Art.IVORY)
 	Art.label(self,font,Vector2(265,64),"房间 %s    /    第 %d / %d 局" % [room.code,g.number,g.get("total_hands",3)],22,Art.DIM)
 	if g.stage != "play": return
-	var titles := PackedStringArray()
-	for card in _cards(g):
-		titles.append(Cards.CARDS[card].title)
-	Art.label(self,font,Vector2(620,45),"已选海克斯　" + " · ".join(titles),18,Art.GOLD,505)
-	var progress := PackedStringArray()
-	if _cards(g).has(Cards.Id.LAST_DANCE):
-		progress.append("已停摸" if g.get("dance_finished",false) else "最后一舞 %d / 8 摸" % g.get("active_draws",0))
-	if _cards(g).has(Cards.Id.SOLO) or _cards(g).has(Cards.Id.GLUTTON):
-		progress.append("累计 +%d 番" % g.get("bonus",0))
-	Art.label(self,font,Vector2(620,72),"　".join(progress),16,Art.DIM)
 	Art.face(self,Rect2(1132,24,32,43),g.wildcard)
 	Art.label(self,font,Vector2(1179,58),"癞子 · "+Tiles.title(g.wildcard),20,Art.IVORY)
 	felt.paint(self,font,g.wall,_relative(g.dealer),motion.active_seat())
 	for abs_seat in range(4):
 		var rel := posmod(abs_seat-int(g.seat),4)
-		var p: Dictionary = room.members[abs_seat]
-		var wind: String = Tiles.WINDS[posmod(abs_seat-int(g.dealer),4)]
-		var title := "%s  %s  %d 分 · %d 花" % [wind,p.name,g.scores[abs_seat],g.flowers[abs_seat].size()]
+		var title := _seat_title(abs_seat)
 		if rel != 0:
 			var pos: Vector2 = Layout.SEAT_POS[rel]
 			Art.centered(self,font,Rect2(pos-Vector2(140,17),Vector2(280,34)),title,18,Art.GOLD if motion.active_seat()==rel else Art.IVORY)
@@ -352,13 +376,6 @@ func table_controls() -> void:
 			_make_hand(false)
 		_make_items(false)
 		return
-	var card_info := Control.new()
-	var rules := PackedStringArray()
-	for card in _cards(g):
-		rules.append(Cards.CARDS[card].title + "　" + Cards.rule(card))
-	card_info.tooltip_text = "\n".join(rules)
-	controls.add_child(card_info)
-	place(card_info,615,12,510,62)
 	if not room.game.has("events"):
 		place(label(controls,"此服务器未提供回合动画，请更新联机服务端。",17,Art.GOLD),270,710,770,36)
 	if picking_win:

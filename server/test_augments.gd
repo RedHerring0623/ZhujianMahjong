@@ -491,12 +491,32 @@ func _check_pool_ui() -> void:
 	var state := MatchState.new()
 	state.stage = "play"
 	state.game.augment_pools[0] = [Cards.Id.PANDORA,Cards.Id.FORGE,Cards.Id.COPY]
+	state.game.augment_pools[2] = [Cards.Id.SWAP_DOTS]
 	state.game.augment = Cards.Id.PANDORA
 	state.game.start_hand()
 	var board := Board.new()
 	board.room = {"rev":1,"code":"TEST","members":[{"name":"A"},{"name":"B"},{"name":"C"},{"name":"D"}],
 		"game":JSON.parse_string(JSON.stringify(state.view(0)))}
 	root.add_child(board)
+	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for owner in range(4):
+		var badge := board.badges[owner]
+		var move := InputEventMouseMotion.new()
+		move.position = badge.get_global_rect().get_center()
+		root.push_input(move,true)
+		check(root.gui_get_hovered_control() == badge,"seat badge receives hover")
+		var row: HBoxContainer = badge._make_custom_tooltip(badge.tooltip_text)
+		check(row.get_child_count() == 3,"each seat has three horizontal slots")
+		var owned := state.game.cards_for(owner)
+		for i in range(3):
+			var slot := row.get_child(i)
+			if i >= owned.size():
+				check(slot.get_child_count() == 0,"unselected slot stays empty")
+			else:
+				var labels := slot.find_children("*","Label",true,false)
+				var icons := slot.find_children("*","TextureRect",true,false)
+				check(labels[0].text == Cards.CARDS[owned[i]].title and labels[1].text == Cards.rule(owned[i]) and icons[0].texture == Board.CardPanel.ICONS[owned[i]],"JSON seat selections keep their order, icons and rules")
+		row.free()
 	check(board._bench_enabled() and board.item_bar.card == Cards.Id.FORGE,"bench and item controls coexist in JSON view")
 	var selector: OptionButton = board.controls.find_children("*","OptionButton",true,false)[0]
 	selector.item_selected.emit(1)

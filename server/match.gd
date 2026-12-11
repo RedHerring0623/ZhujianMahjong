@@ -61,14 +61,16 @@ func _board(seat: int) -> Dictionary:
 	var actor := game.effect_seat if game.phase in [Round.Phase.EXCHANGE, Round.Phase.REFORGE] else game.turn
 	var own_draw := game.phase == Round.Phase.DISCARD and game.turn == seat
 	var revealed := [[], [], [], []]
+	var seat_cards := []
 	for owner in range(4):
+		seat_cards.append(game.cards_for(owner))
 		if owner != seat and game.can_see_hand(seat, owner):
 			revealed[owner] = game.hands[owner]
 	var waits := {}
 	for card in game.cards_for(seat):
 		if Cards.ITEMS.has(card):
 			waits[str(card)] = game.item_wait(seat,card)
-	return {"listening":game.listening(seat),"item_waits":waits,"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
+	return {"seat_cards":seat_cards,"listening":game.listening(seat),"item_waits":waits,"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
 		"hand":game.hands[seat],"counts":game.hands.map(func(h): return h.size()),
 		"rivers":game.rivers,"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
 		"wildcard":game.wildcard,"wall":game.wall.size(),"last":game.last_play,
