@@ -38,6 +38,28 @@ func _check_item_move() -> void:
 	restored.restore(state.save())
 	check(restored.game.item_wait(1,Cards.Id.CHEF) == 4 and restored.game.item_wait(2,Cards.Id.CHEF) == 4,"used legacy spatulas recharge for both primary and additional cards")
 
+func _check_online_draft_layout() -> void:
+	var state := MatchState.new()
+	state.start(["甲","乙","丙","丁"])
+	for seat in range(1, 4):
+		state.move(seat, {"op":"pick", "value":state.offers[seat][0]})
+	var online := preload("res://online.tscn").instantiate()
+	root.add_child(online)
+	online.data = JSON.parse_string(JSON.stringify({"room":{"rev":4, "code":"TEST", "game":state.view(0)}}))
+	online.render()
+	var panel: Board.CardPanel = online.board.draft_panel
+	var choices := panel.get_children().filter(func(node): return node is Board.CardPanel.Choice)
+	check(panel.size == online.size and panel.size.x > 0, "draft fills the online scene")
+	for i in range(choices.size()):
+		var face: Rect2 = choices[i].get_rect()
+		check(face.size.y > face.size.x, "each draft card is portrait")
+		check(face.get_center().y == panel.size.y / 2, "cards share the screen's vertical center")
+		if i > 0:
+			check(face.position.x > choices[i-1].get_rect().end.x, "offers run from left to right")
+		check(Rect2(Vector2.ZERO, panel.size).encloses(face), "entire offer is visible on entering the room")
+	check(choices[1].get_rect().get_center().x == panel.size.x / 2, "middle offer is centered")
+	online.free()
+
 func _check_draft_selection() -> void:
 	var state := MatchState.new()
 	state.start(["甲","乙","丙","丁"])
@@ -47,13 +69,6 @@ func _check_draft_selection() -> void:
 	var panel := board.draft_panel
 	var choices := panel.get_children().filter(func(node): return node is Board.CardPanel.Choice)
 	check(choices.size() == 3, "three card faces")
-	for i in range(choices.size()):
-		var face: Rect2 = choices[i].get_rect()
-		check(face.size.y > face.size.x, "each draft card is portrait")
-		check(face.get_center().y == panel.size.y / 2, "cards share the screen's vertical center")
-		if i > 0:
-			check(face.position.x > choices[i-1].get_rect().end.x, "offers run from left to right")
-	check(choices[1].get_rect().get_center().x == panel.size.x / 2, "middle offer is centered")
 	var commands := []
 	board.play.connect(func(action): commands.append(action))
 	choices[1].pressed.emit()
@@ -499,6 +514,7 @@ func _check_pool_ui() -> void:
 	board.free()
 
 func _run() -> void:
+	_check_online_draft_layout()
 	await _check_draft_selection()
 	_check_motion()
 	_check_bench_controls()

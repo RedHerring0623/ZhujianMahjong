@@ -110,7 +110,6 @@ func _build_choices() -> void:
 	var page_count := ceili(float(ids.size()) / PAGE_SIZE)
 	var count := mini(PAGE_SIZE, ids.size() - page * PAGE_SIZE)
 	var stride := Choice.FACE_SIZE.x + CARD_GAP
-	var first_x := (size.x - count * stride + CARD_GAP) / 2
 	for slot in range(count):
 		var id := int(ids[page * PAGE_SIZE + slot])
 		var choice := Choice.new()
@@ -118,9 +117,10 @@ func _build_choices() -> void:
 		choice.tier = Augments.CARDS[id].tier
 		choice.font = font
 		choice.emblem = ICONS[id]
-		choice.position = Vector2(first_x + slot * stride, (size.y - Choice.FACE_SIZE.y) / 2)
 		choice.pressed.connect(_choose.bind(choice))
 		add_child(choice)
+		choice.set_anchors_and_offsets_preset(PRESET_CENTER, PRESET_MODE_KEEP_SIZE)
+		choice.position.x += (slot - (count - 1) * 0.5) * stride
 	if online:
 		if offers.is_empty():
 			_label("已选好，等待其他玩家…", Vector2(400, 392), Vector2(640, 90), 28, Art.IVORY)
