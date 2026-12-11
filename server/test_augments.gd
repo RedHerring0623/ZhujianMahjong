@@ -505,18 +505,18 @@ func _check_pool_ui() -> void:
 		move.position = badge.get_global_rect().get_center()
 		root.push_input(move,true)
 		check(root.gui_get_hovered_control() == badge,"seat badge receives hover")
-		var row: HBoxContainer = badge._make_custom_tooltip(badge.tooltip_text)
-		check(row.get_child_count() == 3,"each seat has three horizontal slots")
+		var slots: VBoxContainer = badge._make_custom_tooltip(badge.tooltip_text)
+		check(slots.get_child_count() == 3,"each seat has three vertical slots")
 		var owned := state.game.cards_for(owner)
 		for i in range(3):
-			var slot := row.get_child(i)
+			var slot := slots.get_child(i)
 			if i >= owned.size():
 				check(slot.get_child_count() == 0,"unselected slot stays empty")
 			else:
 				var labels := slot.find_children("*","Label",true,false)
 				var icons := slot.find_children("*","TextureRect",true,false)
 				check(labels[0].text == Cards.CARDS[owned[i]].title and labels[1].text == Cards.rule(owned[i]) and icons[0].texture == Board.CardPanel.ICONS[owned[i]],"JSON seat selections keep their order, icons and rules")
-		row.free()
+		slots.free()
 	check(board._bench_enabled() and board.item_bar.card == Cards.Id.FORGE,"bench and item controls coexist in JSON view")
 	var selector: OptionButton = board.controls.find_children("*","OptionButton",true,false)[0]
 	selector.item_selected.emit(1)

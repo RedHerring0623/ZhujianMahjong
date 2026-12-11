@@ -3,7 +3,7 @@ extends TextureRect
 const Cards = preload("res://game/augments.gd")
 const CardPanel = preload("res://ui/augment_panel.gd")
 const Art = preload("res://ui/art.gd")
-const SLOT_WIDTH := 228
+const SLOT_WIDTH := 320
 
 var cards := PackedInt32Array()
 var progress := {}
@@ -16,8 +16,8 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP
 
 func _make_custom_tooltip(_text: String) -> Object:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	var slots := VBoxContainer.new()
+	slots.add_theme_constant_override("separation", 6)
 	for i in range(3):
 		var slot := PanelContainer.new()
 		var style := StyleBoxFlat.new()
@@ -28,7 +28,7 @@ func _make_custom_tooltip(_text: String) -> Object:
 		style.border_color = Art.LINE
 		slot.add_theme_stylebox_override("panel",style)
 		slot.custom_minimum_size = Vector2(SLOT_WIDTH,96)
-		row.add_child(slot)
+		slots.add_child(slot)
 		if i >= cards.size() or not Cards.CARDS.has(cards[i]):
 			continue
 		var card := cards[i]
@@ -49,7 +49,7 @@ func _make_custom_tooltip(_text: String) -> Object:
 		column.add_child(rule)
 		if progress.has(card):
 			column.add_child(_label(progress[card],15,Art.GOLD))
-	return row
+	return slots
 
 func _label(value: String, pt: int, color: Color) -> Label:
 	var label := Label.new()
