@@ -11,7 +11,6 @@ const FRAMES := [
 	preload("res://assets/augments/frames/prismatic.webp"),
 ]
 const TINTS := [Color("#d0dbd9"), Color("#efcd82"), Color("#dec9ff")]
-const TIERS := ["白银", "黄金", "炫彩"]
 
 var card_id: int
 var tier: int
@@ -38,7 +37,7 @@ func _ready() -> void:
 	frame.set_texture_margin(SIDE_TOP, 145)
 	frame.set_texture_margin(SIDE_BOTTOM, 145)
 	tooltip_text = Cards.CARDS[card_id].title
-	accessibility_name = "%s · %s" % [TIERS[tier], tooltip_text]
+	accessibility_name = tooltip_text
 	accessibility_description = Cards.rule(card_id)
 	while rule_size > 15 and font.get_multiline_string_size(accessibility_description, HORIZONTAL_ALIGNMENT_LEFT, RULE_BOUNDS.size.x, rule_size).y > RULE_BOUNDS.size.y:
 		rule_size -= 1
@@ -56,7 +55,6 @@ func _draw() -> void:
 	draw_set_transform(Vector2(size.x, 0), PI / 2, Vector2.ONE * FRAME_SCALE)
 	draw_style_box(frame, Rect2(Vector2.ZERO, Vector2(size.y, size.x) / FRAME_SCALE))
 	draw_set_transform(Vector2.ZERO)
-	Art.centered(self, font, Rect2(0, 35, size.x, 34), TIERS[tier], 18, tint)
 	var badge := Rect2(size.x / 2 - 58, 85, 116, 116)
 	if highlight > 0.0:
 		Art.box(self, badge.grow(4), Color(tint, highlight * 0.16), 12, Color(tint, highlight * 0.72))
