@@ -55,6 +55,20 @@ def mix(name, destination):
     if name == "lotus":
         drip = np.sin(2 * math.pi * (470 * time + 4560 * time**2))
         add(start, 0.31 * drip * (1 - np.exp(-time * 1200)) * np.exp(-time * 20))
+    if name == "pillars":
+        # Four bronze drum strokes travel left to right with the pillars.
+        for j in range(4):
+            hit = (7 + j * 12) / 24
+            air = np.convolve(
+                rng.standard_normal(len(time)), np.hanning(31) / 15, "same"
+            )
+            drum = np.sin(2 * math.pi * (72 * time + 1.65 * (1 - np.exp(-time * 42))))
+            wavelet = (
+                (0.34 * drum + air * 0.57)
+                * (1 - np.exp(-time * 102))
+                * np.exp(-4.8 * time)
+            )
+            add(hit, wavelet, j * 0.42 - 0.63)
     for at in [start, 2.33]:
         bass = np.sin(2 * math.pi * (55 * time + 3 * (1 - np.exp(-time * 18))))
         add(at, 0.36 * bass * np.exp(-3.8 * time) * (1 - np.exp(-time * 67)))
@@ -63,6 +77,8 @@ def mix(name, destination):
     notes = MELODIES[name]
     for j, note in enumerate(notes):
         at = start + 0.12 + 2.04 * j / (len(notes) - 1)
+        if name == "pillars":
+            at = (11 + 12 * j) / 24
         bell(at, note, 0.205 * (0.87**j), 0.52 * math.sin(j * 2.12))
     bell(2.39, 62, 0.22, 0.18, 1.76)
     bell(2.43, 69, 0.15, -0.16, 1.63)

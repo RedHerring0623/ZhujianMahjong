@@ -14,12 +14,13 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from heaven import orphans, winds
 from lotus import lotus
+from palace import pillars
 from stage import Stage
 from studio import setup
 
 LENGTH = 102
 FPS = 24
-SCENES = {"lotus": lotus, "winds": winds, "orphans": orphans}
+SCENES = {"lotus": lotus, "winds": winds, "orphans": orphans, "pillars": pillars}
 
 
 def main():
