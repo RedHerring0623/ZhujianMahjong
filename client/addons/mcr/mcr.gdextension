@@ -4,6 +4,9 @@ compatibility_minimum = "4.4"
 
 [libraries]
 windows.x86_64 = "res://addons/mcr/bin/mahjong_mcr.dll"
+android.arm64 = "res://addons/mcr/bin/libmahjong_mcr.arm64.so"
+android.arm32 = "res://addons/mcr/bin/libmahjong_mcr.arm32.so"
+android.x86_64 = "res://addons/mcr/bin/libmahjong_mcr.x86_64.so"
 linux.x86_64 = "res://addons/mcr/bin/mahjong_mcr.so"
 linux.arm64 = "res://addons/mcr/bin/mahjong_mcr.so"
 macos = "res://addons/mcr/bin/mahjong_mcr.dylib"

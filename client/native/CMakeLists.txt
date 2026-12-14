@@ -21,3 +21,9 @@ endif()
 set(MAHJONG_EXTENSION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../addons/mcr/bin" CACHE PATH "Output directory for the native scorer")
 set_target_properties(mahjong_mcr PROPERTIES PREFIX "" RUNTIME_OUTPUT_DIRECTORY "${MAHJONG_EXTENSION_DIR}"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${MAHJONG_EXTENSION_DIR}" LIBRARY_OUTPUT_DIRECTORY "${MAHJONG_EXTENSION_DIR}")
+if(ANDROID)
+    # Android loads GDExtensions by basename. Keep each ABI distinct in the staged project.
+    get_target_property(GODOT_ARCH godot-cpp::template_release GODOTCPP_ARCH)
+    set_target_properties(mahjong_mcr PROPERTIES PREFIX "lib" OUTPUT_NAME "mahjong_mcr.${GODOT_ARCH}")
+    target_link_options(mahjong_mcr PRIVATE -Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL -s)
+endif()

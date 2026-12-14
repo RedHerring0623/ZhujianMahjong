@@ -9,3 +9,7 @@
 __pycache__/
 /client/build/
 /client/override.cfg
+/.android-signing/
+*.jks
+*.keystore
+*.p12

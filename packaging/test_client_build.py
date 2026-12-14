@@ -1,0 +1,115 @@
+"""Run with python packaging/test_client_build.py (no editor, network or real credentials)."""
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from client_build import run_godot, server_url, stage_project, write_presets
+
+
+class ClientBuildTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cfg = Path(tmp.name) / "override.cfg"
+
+    def test_valid_addresses(self):
+        for value in ["http://192.168.1.2:8080", "https://example.org", "https://[2001:db8::1]:65535"]:
+            with self.subTest(value=value):
+                self.cfg.write_text(f'[online]\nserver_url="{value}/" ; 测试\n', encoding="utf-8-sig")
+                self.assertEqual(server_url(self.cfg), value)
+
+    def test_rejects_missing_or_ambiguous_address(self):
+        with self.assertRaisesRegex(RuntimeError, "override.cfg"):
+            server_url(self.cfg)
+        for value in ["", "http://", "server:8080", "ftp://example.org", "http://user:p@server",
+                      "http://999.0.0.1", "http://example.org:0", "http://example.org:65536",
+                      "https://example.org/api", "https://example.org/?x=1", "http://a b", 123]:
+            with self.subTest(value=value):
+                self.cfg.write_text(f'[online]\nserver_url={json.dumps(value)}\n', encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, "server_url"):
+                    server_url(self.cfg)
+        for config in ["[other]\nserver_url=\"https://example.org\"", "[online]\nserver_url=invalid",
+                       "[DEFAULT]\nserver_url=\"https://example.org\"\n[online]",
+                       "[online]\nserver_url=\"https://foo\"\nserver_url=\"https://bar\""]:
+            self.cfg.write_text(config, encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "server_url"):
+                server_url(self.cfg)
+
+    def test_only_address_is_embedded(self):
+        self.cfg.write_text('[online]\nserver_url="https://example.org:443/"\n[private]\nother="secret"',
+                            encoding="utf-8")
+        project = self.cfg.parent / "game"
+        stage_project(project, server_url(self.cfg), [])
+        settings = (project / "project.godot").read_text(encoding="utf-8")
+        self.assertIn('[online]\nserver_url="https://example.org:443"', settings)
+        self.assertNotIn("secret", settings)
+        self.assertFalse((project / "override.cfg").exists())
+
+    def test_template_is_only_assigned_to_the_requested_platform(self):
+        for index in (0, 1):
+            write_presets(self.cfg.parent, index, Path("templates/release"))
+            settings = (self.cfg.parent / "export_presets.cfg").read_text(encoding="utf-8")
+            self.assertEqual(settings.count("custom_template/release"), 1)
+            self.assertIn(f'[preset.{index}.options]\ncustom_template/release="templates/release"', settings)
+
+    @patch("builtins.print")
+    @patch("client_build.subprocess.run")
+    def test_godot_must_complete_without_script_errors(self, command, _output):
+        for result in ["SCRIPT ERROR: broken\n0 failures.", "partial", "\x1b[31mERROR:\x1b[0m import failed\n0 failures."]:
+            command.return_value = subprocess.CompletedProcess([], 0, result)
+            with self.assertRaisesRegex(RuntimeError, "Godot"):
+                run_godot("godot", self.cfg.parent, "--script", "test.gd", expect="0 failures.")
+        command.return_value = subprocess.CompletedProcess([], 0, "0 failures.")
+        run_godot("godot", self.cfg.parent, "--script", "test.gd", expect="0 failures.")
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows APK builder")
+class AndroidBuildTest(unittest.TestCase):
+    def setUp(self):
+        import build_android
+        self.build = build_android
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def test_apk_endpoint_is_exact_and_local_files_are_excluded(self):
+        apk = self.folder / "test.apk"
+        endpoint = "http://example.org:8080"
+        value = endpoint.encode()
+        self.assertEqual(len(value), 23)
+        record = struct.pack("<I",17) + b"online/server_url" + struct.pack("<III",32,4,23) + value + b"\x00"
+        with zipfile.ZipFile(apk, "w") as package:
+            package.writestr("assets/project.binary", record)
+        with self.assertRaisesRegex(RuntimeError, "缺少"):
+            self.build.verify_contents(apk, endpoint)
+        with zipfile.ZipFile(apk, "a") as package:
+            for abi, arch in self.build.ABIS.items():
+                package.writestr(f"lib/{abi}/libgodot_android.so", b"")
+                package.writestr(f"lib/{abi}/libmahjong_mcr.{arch}.so", b"")
+        self.build.verify_contents(apk, endpoint)
+        for wrong in ["http://example.org", "http://example.org:80", "http://example.org:8081"]:
+            with self.assertRaisesRegex(RuntimeError, "联机地址"):
+                self.build.verify_contents(apk, wrong)
+        with zipfile.ZipFile(apk, "a") as package:
+            package.writestr("assets/override.cfg", b"")
+        with self.assertRaisesRegex(RuntimeError, "本机文件"):
+            self.build.verify_contents(apk, endpoint)
+
+    def test_missing_key_never_silently_replaces_existing_signature(self):
+        with patch.object(self.build, "SIGNING", self.folder), patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "备份"):
+                self.build.signing_key(None)
+            os.environ[self.build.KEY_ENV+"USER"] = "test"
+            with self.assertRaisesRegex(RuntimeError, "同时设置"):
+                self.build.signing_key(None)
+
+
+if __name__ == "__main__":
+    unittest.main()

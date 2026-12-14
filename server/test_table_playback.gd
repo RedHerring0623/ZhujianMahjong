@@ -8,6 +8,7 @@ const Board = preload("res://ui/online_board.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
 const Round = preload("res://game/round.gd")
 const Motion = preload("res://ui/table_playback.gd")
+const Phone = preload("res://ui/phone.gd")
 const MEMBERS := [{"name":"我"},{"name":"右家"},{"name":"对家"},{"name":"左家"}]
 var failures := 0
 
@@ -77,7 +78,18 @@ func _run() -> void:
 	var starting_room := net.room
 	var baseline := snapshot(local)
 	check(baseline == snapshot(net),"same midgame and playable hand")
-	local._discard(local.controls.get_children().filter(func(c): return c is HandTile).back())
+	var draw: HandTile = local.controls.get_children().filter(func(c): return c is HandTile).back()
+	if Phone.active:
+		var submitted := []
+		net.play.connect(func(action): submitted.append(action))
+		var remote: HandTile = net.controls.get_children().filter(func(c): return c is HandTile).back()
+		draw.pressed.emit()
+		remote.pressed.emit()
+		net.update_room(packet(state,1))
+		check(draw.armed and remote.armed and submitted.is_empty() and game.turn==0,"tap selects a copy across a duplicate JSON poll")
+		remote.pressed.emit()
+		check(submitted.size()==1 and submitted[0].op=="discard" and submitted[0].value==draw.tile,"second tap submits one discard")
+	draw.pressed.emit()
 	var first_throw := packet(state,2)
 	var steps := []
 	for i in range(70):

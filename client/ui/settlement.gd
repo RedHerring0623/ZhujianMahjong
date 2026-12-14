@@ -6,6 +6,7 @@ const Round = preload("res://game/round.gd")
 const Tiles = preload("res://game/tiles.gd")
 const Art = preload("res://ui/art.gd")
 const Ink = preload("res://ui/ink.gd")
+const Phone = preload("res://ui/phone.gd")
 const SEATS := ["你", "右家", "对家", "左家"]
 const PAPER := Color("#f3eddc")
 const PANEL := Color("#0a2429ed")
@@ -42,6 +43,9 @@ var active_fan := -1
 var total_at := 0.0
 var payment_visible := false
 var fan_scroll: ScrollContainer
+
+static func next_button() -> Rect2:
+	return Rect2(1120+Phone.extra,788,264,79) if Phone.active else Rect2(1158,812,200,50)
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -161,7 +165,7 @@ func _prepare_tiles() -> void:
 		_stage(0.35, Vector2(112,345), _draw_note.bind(note))
 
 func _draw_tiles(layer: Node2D, title: String, groups: Array, wild: bool) -> void:
-	Art.label(layer, font, Vector2.ZERO, title, 20, Art.GOLD)
+	Art.label(layer,font,Vector2.ZERO,title,26 if Phone.active else 20,Art.GOLD)
 	var x := 0.0
 	for group in groups:
 		for face in group:
@@ -175,7 +179,7 @@ func _draw_tiles(layer: Node2D, title: String, groups: Array, wild: bool) -> voi
 		Art.label(layer, font, Vector2(0,63), "无副露", 21, Art.DIM)
 
 func _draw_note(layer: Node2D, note: String) -> void:
-	Art.label(layer, font, Vector2.ZERO, note, 17, Art.DIM)
+	Art.label(layer,font,Vector2.ZERO,note,24 if Phone.active else 17,Art.DIM)
 
 func _prepare_fans() -> void:
 	amounts = game.winning_score.details.duplicate()
@@ -186,12 +190,12 @@ func _prepare_fans() -> void:
 	_stage(first_fan, Vector2(80,399), _draw_fan_panel)
 	fan_scroll = ScrollContainer.new()
 	fan_scroll.position = Vector2(104,461)
-	fan_scroll.size = Vector2(865,134)
+	fan_scroll.size = Vector2(865,205 if Phone.active else 134)
 	fan_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	fan_scroll.hide()
 	add_child(fan_scroll)
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.columns = 2 if Phone.active else 3
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 4)
 	fan_scroll.add_child(grid)
@@ -206,7 +210,7 @@ func _prepare_fans() -> void:
 		if has_feature(names[i]):
 			at += FEATURE_TIME
 		var slot := Control.new()
-		slot.custom_minimum_size = Vector2(269,41)
+		slot.custom_minimum_size = Vector2(412,59) if Phone.active else Vector2(269,41)
 		slot.mouse_filter = Control.MOUSE_FILTER_PASS
 		grid.add_child(slot)
 		fan_slots.append(slot)
@@ -249,7 +253,7 @@ func _animate_fan() -> void:
 	var entry := clampf(age / 0.30, 0, 1)
 	var bounce: float = Tween.interpolate_value(0.56, 0.44, entry, 1.0, Tween.TRANS_BACK, Tween.EASE_OUT)
 	var travel := smoothstep(FAN_FLY, FAN_LAND, age)
-	var destination := fan_slots[index].get_global_rect().get_center() - global_position
+	var destination := get_global_transform().affine_inverse()*fan_slots[index].get_global_rect().get_center()
 	pop.position = POP_CENTER.lerp(destination, travel) + Vector2(0, (1-entry)*23 - sin(travel*PI)*18)
 	pop.scale = Vector2.ONE * lerpf(bounce, 0.45, travel)
 	pop.modulate.a = smoothstep(0,0.10,age) * (1 - smoothstep(0.60,1.0,travel))
@@ -271,26 +275,32 @@ func _draw_pop() -> void:
 	Art.centered(pop, font, Rect2(-150,20,300,39), _fan_value(key), 23, Art.GOLD)
 
 func _draw_fan_panel(layer: Node2D) -> void:
-	Ink.panel(layer,Rect2(0,0,910,217),PANEL)
-	Art.label(layer, heading, Vector2(25,41), "番型明细", 25, PAPER)
+	Ink.panel(layer,Rect2(0,0,910,290 if Phone.active else 217),PANEL)
+	Art.label(layer,heading,Vector2(25,43),"番型明细",30 if Phone.active else 25,PAPER)
 	if not game.winning_score.get("included", {}).is_empty():
-		Art.label(layer, font, Vector2(395,39), "已包含的番型不重复加番", 16, Art.DIM, 488, HORIZONTAL_ALIGNMENT_RIGHT)
+		Art.label(layer,font,Vector2(395,39),"已包含的番型不重复加番",22 if Phone.active else 16,Art.DIM,488,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _draw_fan(layer: Node2D, key: String) -> void:
-	Art.label(layer, font, Vector2(7,27), _display_name(key), 19, PAPER)
 	var ink := Art.GOLD if game.winning_score.details.has(key) else Art.DIM
+	if Phone.active:
+		Art.label(layer,font,Vector2(7,40),_display_name(key),26,PAPER,216)
+		Art.label(layer,font,Vector2(225,40),_fan_value(key),23,ink,181,HORIZONTAL_ALIGNMENT_RIGHT)
+		layer.draw_line(Vector2(6,56),Vector2(406,56),Art.LINE,1)
+		return
+	Art.label(layer, font, Vector2(7,27), _display_name(key), 19, PAPER)
 	Art.label(layer, font, Vector2(127,27), _fan_value(key), 17, ink, 134, HORIZONTAL_ALIGNMENT_RIGHT)
 	layer.draw_line(Vector2(6,39), Vector2(261,39), Art.LINE, 1)
 
 func _draw_total(layer: Node2D) -> void:
-	Ink.panel(layer,Rect2(0,0,353,217),Color("#112e30ef"),Ink.GOLD)
-	Ink.rule(layer,Vector2(176,182),117,Ink.LINE)
-	Art.label(layer, heading, Vector2(28,45), "总番数", 26, PAPER)
-	Art.centered(layer, heading, Rect2(10,61,333,124), "%d 番" % game.winning_score.fan, 58, Art.GOLD)
+	var h := 290 if Phone.active else 217
+	Ink.panel(layer,Rect2(0,0,353,h),Color("#112e30ef"),Ink.GOLD)
+	Ink.rule(layer,Vector2(176,h-35),117,Ink.LINE)
+	Art.label(layer,heading,Vector2(28,45),"总番数",30 if Phone.active else 26,PAPER)
+	Art.centered(layer,heading,Rect2(10,61,333,h-93),"%d 番" % game.winning_score.fan,58,Art.GOLD)
 
 func _draw_payment(layer: Node2D) -> void:
 	var note := game.payment if game.winner >= 0 else "流局 · 四家各计 0 分"
-	Art.centered(layer,font,Rect2(0,-68,1280,42),note,22,Ink.PAPER)
+	Art.centered(layer,font,Rect2(0,-68,1280,42),note,27 if Phone.active else 22,Ink.PAPER)
 	for seat in range(4):
 		var x := seat*325.0
 		var change: int = game.scores[seat] - game.opening_scores[seat]
@@ -302,17 +312,17 @@ func _draw_payment(layer: Node2D) -> void:
 		layer.draw_circle(Vector2(x+152,55),28,Ink.CINNABAR if winner else Ink.INK,true,-1,true)
 		layer.draw_circle(Vector2(x+152,55),28,ink,false,1.5,true)
 		Art.centered(layer,heading,Rect2(x,23,305,64),wind,35,Ink.PAPER)
-		Art.centered(layer,font,Rect2(x+10,95,285,37),seat_titles[seat],23,Ink.PAPER)
+		Art.centered(layer,font,Rect2(x+10,95,285,37),seat_titles[seat],28 if Phone.active else 23,Ink.PAPER)
 		Ink.rule(layer,Vector2(x+152,145),117,Color(ink,0.6))
 		Art.centered(layer,heading,Rect2(x,158,305,78),value,56,Ink.GOLD if change > 0 else PAPER)
-		Art.centered(layer,font,Rect2(x,252,305,40),"累计 %d 分" % game.scores[seat],19,Art.DIM)
+		Art.centered(layer,font,Rect2(x,252,305,40),"累计 %d 分" % game.scores[seat],25 if Phone.active else 19,Art.DIM)
 
 func _draw() -> void:
-	draw_texture_rect(Ink.LAKE,Rect2(Vector2.ZERO,size),false,Color(0.64,0.83,0.93))
-	draw_rect(Rect2(Vector2.ZERO,size),Color("#00152651"))
+	draw_texture_rect(Ink.LAKE,Phone.screen,false,Color(0.64,0.83,0.93))
+	draw_rect(Phone.screen,Color("#00152651"))
 	Ink.stroke(self,Rect2(34,12,331,62))
 	Ink.rule(self,Vector2(720,752),290,Ink.LINE)
-	Art.label(self, font, Vector2(82,56), "%s风圈　/　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number], 20, Art.GOLD)
+	Art.label(self,font,Vector2(82,56),"%s风圈　/　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number],26 if Phone.active else 20,Art.GOLD)
 	if payment_visible:
 		Art.label(self, heading, Vector2(80,120), "本局分数结算", 42, PAPER)
 		return
@@ -322,11 +332,11 @@ func _draw() -> void:
 		var method := "自摸"
 		if game.winner != game.turn:
 			method = ("抢杠胡 · " + seat_titles[game.turn] + "补杠") if game.rob_kong else ("点胡 · " + seat_titles[game.turn] + "打出")
-		Art.label(self, font, Vector2(700,112), method, 20, Art.GOLD, 658, HORIZONTAL_ALIGNMENT_RIGHT)
+		Art.label(self,font,Vector2(700,120),method,26 if Phone.active else 20,Art.GOLD,658,HORIZONTAL_ALIGNMENT_RIGHT)
 		Ink.panel(self,Rect2(80,151,1280,223),PANEL)
 		draw_line(Vector2(1155,180), Vector2(1155,320), Art.LINE, 1)
 	if game.winner < 0:
 		Ink.stroke(self,Rect2(400,326,640,144))
 		Art.centered(self,heading,Rect2(400,326,640,144),title,50,PAPER)
 	else:
-		Art.label(self,heading,Vector2(80,120),title,42,PAPER)
+		Art.label(self,heading,Vector2(80,120),title,42,PAPER,609)

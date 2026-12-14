@@ -5,6 +5,7 @@ signal closed
 
 const Augments = preload("res://game/augments.gd")
 const Art = preload("res://ui/art.gd")
+const Phone = preload("res://ui/phone.gd")
 const ICONS := {
 	Augments.Id.DRAGONS: preload("res://assets/augments/dragons.png"),
 	Augments.Id.LAST_DANCE: preload("res://assets/augments/dance.png"),
@@ -58,10 +59,10 @@ func _ready() -> void:
 	_build_choices()
 
 func _draw() -> void:
-	var bounds := Rect2(Vector2.ZERO, size)
+	var bounds := Phone.screen if Phone.active else Rect2(Vector2.ZERO, size)
 	draw_texture_rect(Ink.LAKE,bounds,false,Color(0.72,0.91,1.0))
 	draw_rect(bounds,Color("#02142362"))
-	Ink.rule(self,Vector2(720,69),295,Ink.LINE,138)
+	Ink.rule(self,Vector2(720,42 if Phone.active else 69),295,Ink.LINE,138)
 
 func _label(value: String, pos: Vector2, extent: Vector2, font_size: int, ink: Color) -> Label:
 	var node := Label.new()
@@ -84,7 +85,7 @@ func _button(caption: String, rect: Rect2, action: Callable, ink := Art.GOLD) ->
 	b.position = rect.position
 	b.size = rect.size
 	b.add_theme_font_override("font", font)
-	b.add_theme_font_size_override("font_size", 20)
+	b.add_theme_font_size_override("font_size",27 if Phone.active else 20)
 	for state in ["normal","hover","pressed","focus","disabled"]:
 		b.add_theme_stylebox_override(state,Ink.skin(state))
 	b.add_theme_color_override("font_color",ink)
@@ -94,8 +95,12 @@ func _button(caption: String, rect: Rect2, action: Callable, ink := Art.GOLD) ->
 	return b
 
 func _build_choices() -> void:
-	_label("选择海克斯", Vector2(570, 42), Vector2(300, 54), 39, Ink.PAPER)
-	status = _label("", Vector2(270, 94), Vector2(900, 30), 17, Art.DIM)
+	if Phone.active:
+		_label("选择海克斯",Vector2(570,12),Vector2(300,59),43,Ink.PAPER)
+		status = _label("",Vector2(211,72),Vector2(1018,41),25,Art.IVORY)
+	else:
+		_label("选择海克斯", Vector2(570, 42), Vector2(300, 54), 39, Ink.PAPER)
+		status = _label("", Vector2(270, 94), Vector2(900, 30), 17, Art.DIM)
 	if online:
 		update_ready(ready_count)
 	else:
@@ -103,12 +108,14 @@ func _build_choices() -> void:
 	var ids := offers if online else Augments.CARDS.keys()
 	var page_count := ceili(float(ids.size()) / PAGE_SIZE)
 	var count := mini(PAGE_SIZE, ids.size() - page * PAGE_SIZE)
-	var stride := Choice.FACE_SIZE.x + CARD_GAP
+	var zoom := minf(1.22,(Phone.bounds().size.x-102)/(Choice.FACE_SIZE.x*3+2*CARD_GAP)) if Phone.active else 1.0
+	var stride := (Choice.FACE_SIZE.x + CARD_GAP)*zoom
 	for slot in range(count):
 		var id := int(ids[page * PAGE_SIZE + slot])
 		var choice := Choice.new()
 		choice.card_id = id
 		choice.tier = Augments.CARDS[id].tier
+		choice.resting_scale = Vector2.ONE*zoom
 		choice.font = font
 		choice.pressed.connect(_choose.bind(choice))
 		add_child(choice)
@@ -117,6 +124,12 @@ func _build_choices() -> void:
 	if online:
 		if offers.is_empty():
 			_label("已选好，等待其他玩家…", Vector2(400, 392), Vector2(640, 90), 28, Art.IVORY)
+		return
+	if Phone.active:
+		_button("上一页",Rect2(428,794,191,78),_change_page.bind(-1)).disabled = page == 0
+		_label("%d / %d" % [page+1,page_count],Vector2(627,794),Vector2(186,78),27,Art.IVORY)
+		_button("下一页",Rect2(821,794,191,78),_change_page.bind(1)).disabled = page+1 == page_count
+		_button("返回",Rect2(37-Phone.extra,21,160,75),func(): closed.emit())
 		return
 	_button("上一页", Rect2(526, 812, 104, 44), _change_page.bind(-1)).disabled = page == 0
 	_label("%d / %d" % [page + 1, page_count], Vector2(656, 812), Vector2(128, 44), 18, Art.DIM)

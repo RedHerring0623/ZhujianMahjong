@@ -2,6 +2,8 @@ config_version=5
 
 [application]
 config/name="竹间 · 四人麻将"
+config/icon="res://assets/ink/mahjong.svg"
+config/quit_on_go_back.android=false
 run/main_scene="res://menu.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 
@@ -12,8 +14,14 @@ window/size/window_width_override=1152
 window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
+window/stretch/aspect.android="expand"
+window/handheld/orientation=4
+
+[input_devices]
+pointing/emulate_mouse_from_touch=true
 
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.035, 0.083, 0.08, 1)

@@ -2,6 +2,9 @@ extends "res://ui/menu_style.gd"
 
 const TITLE := preload("res://assets/ink/title.png")
 const MenuEntry = preload("res://ui/menu_entry.gd")
+var title_art := Sprite2D.new()
+var gallery: Control
+var menu_offset := Vector2.ZERO
 var stamp := 1.0:
 	set(value):
 		stamp = value
@@ -17,9 +20,26 @@ func _ready() -> void:
 	_entry("联机对战",MenuEntry.Mode.ONLINE,func(): get_tree().change_scene_to_file("res://online.tscn"))
 	_entry("测试海克斯",MenuEntry.Mode.TRIAL,_solo.bind(true))
 	_entry("番型鉴赏",MenuEntry.Mode.GALLERY,_gallery)
+	Phone.mount(self,_layout_phone,_back)
+
+func _layout_phone() -> void:
+	menu_offset = Vector2(30-Phone.extra*0.43,-55)
+	title_art.position = Vector2(69,142)+menu_offset
+	for entry in get_children():
+		if entry is MenuEntry:
+			entry.position = Vector2(81,339+entry.mode*120)+Vector2(menu_offset.x,0)
+			entry.scale = Vector2.ONE*1.28
+	if is_instance_valid(gallery):
+		gallery.layout_phone()
+
+func _back() -> void:
+	if is_instance_valid(gallery):
+		gallery._close()
+	else:
+		Phone.dialog(self,"退出竹间麻将","要退出游戏吗？",[["退出",get_tree().quit]],"继续游戏")
 
 func _title(landscape: Summit) -> void:
-	var title := Sprite2D.new()
+	var title := title_art
 	title.texture = TITLE
 	title.centered = false
 	title.position = Vector2(69,142)
@@ -50,12 +70,15 @@ func _entry(caption: String, mode: MenuEntry.Mode, callback: Callable) -> void:
 
 func _gallery() -> void:
 	for child in get_children():
-		child.hide()
+		if child is CanvasItem:
+			child.hide()
 	var viewer := preload("res://ui/film_gallery.gd").new()
+	gallery = viewer
 	add_child(viewer)
 	viewer.closed.connect(func():
+		gallery = null
 		for child in get_children():
-			if child != viewer:
+			if child is CanvasItem and child != viewer:
 				child.show()
 	)
 
@@ -64,13 +87,14 @@ func _solo(testing: bool) -> void:
 	get_tree().change_scene_to_file("res://table.tscn")
 
 func _draw() -> void:
+	draw_set_transform(menu_offset)
 	Ink.rule(self,Vector2(327,343),200,Color("#a6783c"),145)
 	Art.centered(self,heading,Rect2(155,319,344,48),"国标麻将 · 海克斯对局",24,Ink.INK)
 	if stamp <= 0.0:
 		return
 	var seal := Rect2(564,227,32,56)
 	var scale_factor := lerpf(1.5,1.0,stamp)
-	draw_set_transform(seal.get_center()*(1.0-scale_factor),0,Vector2.ONE*scale_factor)
+	draw_set_transform(menu_offset+seal.get_center()*(1.0-scale_factor),0,Vector2.ONE*scale_factor)
 	Art.box(self,seal,Color(Ink.CINNABAR,stamp),4)
 	draw_rect(seal.grow(-3),Color(Color("#f8e0b0"),stamp),false,1)
 	Art.centered(self,heading,Rect2(564,231,32,24),"竹",21,Color(Ink.PAPER,stamp))

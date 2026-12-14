@@ -1,0 +1,426 @@
+extends SceneTree
+
+const Phone = preload("res://ui/phone.gd")
+const Menu = preload("res://menu.tscn")
+const Online = preload("res://online.tscn")
+const Table = preload("res://table.tscn")
+const Layout = preload("res://ui/table_layout.gd")
+const HandTile = preload("res://ui/hand_tile.gd")
+const Round = preload("res://game/round.gd")
+const Cards = preload("res://game/augments.gd")
+const Stargaze = preload("res://ui/stargaze.gd")
+const Choice = preload("res://ui/augment_choice.gd")
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		printerr("FAIL: ",message)
+
+func _settle() -> void:
+	for i in range(4):
+		await process_frame
+
+func _button(parent: Node, caption: String) -> Button:
+	for node in parent.find_children("*","Button",true,false):
+		if node.text == caption:
+			return node
+	return null
+
+func _tap(target: Control) -> void:
+	check(target!=null,"missing touch target")
+	if target:
+		_tap_at(target.get_global_rect().get_center())
+
+func _tap_at(point: Vector2) -> void:
+	for down in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.position = point
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		root.push_input(event,true)
+
+func _tiles(board) -> Array:
+	return board.controls.get_children().filter(func(c): return c is HandTile)
+
+func _controls_fit(page: Control) -> void:
+	var area := Phone.bounds().grow(2)
+	var local := page.get_global_transform().affine_inverse()
+	for item in page.find_children("*","Control",true,false):
+		if not (item is BaseButton or item is LineEdit) or not item.is_visible_in_tree():
+			continue
+		if item.get_parent() is LineEdit:
+			continue
+		var rect: Rect2 = local*item.get_global_transform()*Rect2(Vector2.ZERO,item.size)
+		check(area.encloses(rect),"control outside safe area: %s %s, %s" % [item,rect,area])
+		check(rect.size.y>=70,"undersized control: %s %s" % [item,rect])
+
+func _capture(label: String) -> void:
+	if DisplayServer.get_name() == "headless" or not OS.get_cmdline_user_args().has("--captures"):
+		return
+	await RenderingServer.frame_post_draw
+	var folder := ProjectSettings.globalize_path("res://../build/mobile-qa/")
+	DirAccess.make_dir_recursive_absolute(folder)
+	root.get_texture().get_image().save_png(folder+label+"-%d.png" % root.size.x)
+
+func _pages() -> void:
+	set_meta("title_shown",true)
+	var menu := Menu.instantiate()
+	root.add_child(menu)
+	await _settle()
+	_controls_fit(menu)
+	await _capture("menu")
+	_button(menu,"番型鉴赏").pressed.emit()
+	await _settle()
+	_controls_fit(menu)
+	check(menu.gallery.cards.size()==7,"all seven films available")
+	await _capture("gallery")
+	menu._back()
+	await _settle()
+	check(menu.gallery==null and _button(menu,"人机对战").visible,"return from gallery")
+	menu.free()
+	var online := Online.instantiate()
+	root.add_child(online)
+	online.interval.stop()
+	await _settle()
+	_controls_fit(online)
+	check(online.find_children("*","CheckBox",true,false).is_empty(),"no Windows credential store on a phone")
+	await _capture("login")
+	_button(online,"使用邀请码注册").pressed.emit()
+	await _settle()
+	var fields := online.find_children("*","LineEdit",true,false)
+	check(fields.size()==3 and fields[1].secret,"registration and password input")
+	_controls_fit(online)
+	await _capture("register")
+	online._back()
+	check(not online.registering,"back to login")
+	online.data = {"user":{"name":"青竹","points":-120},"friends":[{"name":"看竹","points":320,
+		"accepted":false,"outgoing":false}],"room":null,"challenges":[]}
+	online.render()
+	await _settle()
+	_controls_fit(online)
+	check(online.find_children("*","LineEdit",true,false)[0].virtual_keyboard_type == LineEdit.KEYBOARD_TYPE_NUMBER,"numeric room code")
+	await _capture("lobby")
+	online.data.room = {"code":"123456","seat":0,"host_seat":0,"members":[]}
+	for i in range(4):
+		online.data.room.members.append({"name":"青竹" if i==0 else "人机 %d" % i,"seat":i,"is_bot":i>0,"points":-120})
+	online.render()
+	await _settle()
+	_controls_fit(online)
+	check(not _button(online,"开始五局对战").disabled,"start with three bots")
+	await _capture("room")
+	online._back()
+	await _settle()
+	check(online.has_node("PhoneDialog"),"back from a room needs confirmation")
+	_button(online,"留在房间").pressed.emit()
+	check(not online.has_node("PhoneDialog"),"cancel preserves the room")
+	await _online_table(online)
+	online.free()
+	await process_frame
+
+func _online_table(online) -> void:
+	var cards := [Cards.Id.PANDORA,Cards.Id.CHEF,Cards.Id.COPY]
+	var game := {"stage":"play","number":3,"total_hands":5,"seat":0,"dealer":2,"actor":0,"events":[],
+		"phase":Round.Phase.DISCARD,"hand":[1,2,9,10,11,18,19,20,27,27,27,31,31,28],"bench":[-1,-1],
+		"locks":[],"claims":[],"kongs":[],"cards":cards,"seat_cards":[cards,cards,cards,cards],
+		"wall":31,"drawn":28,"wildcard":33,"scores":[115,-115,0,0],"last":"人机 3 打出七万",
+		"counts":[14,13,13,13],"revealed":[[],[],range(13),[]],"flowers":[[],[],[],[]],
+		"rivers":[range(12),range(13),range(14),range(15)],"melds":[[],[],[],[]],
+		"last_river_seat":3,"win":false,"meld_discard":false,"listen_discards":[[28]]}
+	online.data.room.merge({"game":game,"rev":1,"can_end_match":true})
+	online.data = JSON.parse_string(JSON.stringify(online.data))
+	online.render()
+	await _settle()
+	var board = online.board
+	_controls_fit(online)
+	await _capture("online-table")
+	_tap(board.badges[2])
+	await _settle()
+	check(board.has_node("PhoneDialog"),"tap a badge to inspect the public cards")
+	await _capture("badges")
+	online._back()
+	check(not board.has_node("PhoneDialog"),"return to the same table")
+	_tap(board.item_bar.toggle)
+	_tap(_tiles(board)[2])
+	await _settle()
+	_controls_fit(online)
+	check(board.item_bar.suits.visible,"choose a suit by touch")
+	check(not board.controls.get_node("Actions").visible and board.item_bar.position.y>628,"suit picker replaces actions below the rivers")
+	await _capture("items")
+	online._back()
+	await _settle()
+	_tap(_button(board,"切换道具"))
+	await _settle()
+	check(board.selected_item==Cards.Id.COPY,"cycle items without opening a desktop dropdown")
+	_tap(_tiles(board)[2])
+	online.render()
+	check(_tiles(board)[2].armed,"a repeated poll preserves the selected copy")
+	online.token = "test-session"
+	online.pending = "state"
+	online._response(HTTPRequest.RESULT_CANT_CONNECT,0,PackedStringArray(),PackedByteArray())
+	await _settle()
+	var banner: Rect2 = online.notice.get_rect()
+	check(online.notice.text.contains("重连") and banner.end.y<=90 and banner.end.x<board.badges[0].position.x,
+		"reconnect message fits between the wildcard and the badge, away from the hand")
+	await _capture("reconnect")
+	online.pending = "state"
+	online._response(HTTPRequest.RESULT_SUCCESS,200,PackedStringArray(),JSON.stringify(online.data).to_utf8_buffer())
+	check(online.notice.text.is_empty() and _tiles(board)[2].armed,"reconnected poll keeps the selected tile")
+	online.token = ""
+	online._back()
+	_tap(online.end_button)
+	await _settle()
+	_tap(_button(online,"提前结束对局"))
+	check(_button(online,"结束对局")!=null,"host must confirm before ending")
+	_tap(_button(online,"继续对局"))
+	check(online.board==board and not online.has_node("PhoneDialog"),"cancelling keeps the original board")
+	var room: Dictionary = online.data.room.duplicate(true)
+	room.rev = 2
+	room.game = {"stage":"draft","number":2,"seat":0,"ready":3,"cards":[Cards.Id.CHEF],
+		"offers":[Cards.Id.LAST_DANCE,Cards.Id.WORTH_WAITING,Cards.Id.REFORGE]}
+	board.update_room(room)
+	await _settle()
+	_controls_fit(online)
+	await _capture("draft")
+	var history := []
+	for i in range(5):
+		history.append({"delta":[54,-8,-38,-8],"winner":0,"result":"点胡 30 番","payment":"其余三家各付底分 8 分，放铳者另付 30 分。",
+			"details":{"清一色":24,"门前清":2,"平和":2,"一般高":1,"无字":1}})
+	room = room.duplicate(true)
+	room.rev = 3
+	room.game = {"stage":"score","number":4,"total_hands":5,"seat":0,"scores":[214,-125,-249,160],"history":history.slice(0,4),
+		"cards":cards,"carry":range(18),"confirmed":false,"wildcard":33}
+	board.update_room(room)
+	await _settle()
+	for i in range(5):
+		_tap(_tiles(board)[i])
+	await _settle()
+	_controls_fit(online)
+	check(board.selected.size()==5 and not _button(board,"带入五张").disabled,"eighteen physical tiles fit with five selected")
+	var recap: ScrollContainer = board.controls.find_children("*","ScrollContainer",false,false)[0]
+	for row in recap.get_child(0).get_children():
+		check(row.size.x>800 and row.size.y>=30,"score history rows visible: %s at %s in %s" % [row.size,row.position,recap.size])
+	await _capture("carry")
+	room = room.duplicate(true)
+	room.rev = 4
+	room.game.stage = "finished"
+	room.game.number = 5
+	room.game.history = history
+	board.update_room(room)
+	await _settle()
+	_controls_fit(online)
+	await _capture("scores")
+
+func _table() -> void:
+	for seat in [1,3]:
+		var river := Layout.river_slot(seat,0,8).merge(Layout.river_slot(seat,7,8))
+		for count in [13,14,15]:
+			for index in range(count):
+				var slot := Layout.back_slot(seat,index,count)
+				check(not river.intersects(slot),"seat %d backs clear the river at %d tiles" % [seat,count])
+		var kongs := [{"tiles":[0,0,0,0]},{"tiles":[1,1,1,1]}]
+		var last := Layout.meld_slot(seat,kongs,1)
+		var start := Layout.meld_slot(seat,kongs,0).position.x
+		var end := last.position.x+4*(last.size.x+1)
+		check(end<=river.position.x if seat==3 else start>=river.end.x,"two kongs clear the river")
+	var table = Table.instantiate()
+	root.add_child(table)
+	table.set_process(false)
+	table._process(3)
+	table._process(3)
+	var game: Round = table.game
+	game.wildcard = 33
+	game.hands[0] = [1,2,9,10,11,18,19,20,27,27,27,31,31,28]
+	game.drawn = 28
+	for seat in range(4):
+		game.rivers[seat] = range(14)
+	table._refresh()
+	await _settle()
+	_controls_fit(table)
+	var tiles := _tiles(table)
+	check(tiles.size()==14 and tiles[0].size.x>=88,"phone hand fills bottom row")
+	_tap(tiles[8])
+	_tap(tiles[9])
+	check(tiles[9].armed and not tiles[8].armed and game.rivers[0].size()==14,"matching physical copies do not confirm one another")
+	await _settle()
+	await _capture("table")
+	table._back()
+	check(not tiles[9].armed and not table.has_node("PhoneDialog"),"back deselects")
+	var phone: Phone = table.get_children().filter(func(node): return node is Phone)[0]
+	var view: Rect2 = root.get_visible_rect()
+	phone._place(view,view.grow_side(SIDE_LEFT,-65))
+	var before: HandTile = _tiles(table)[2]
+	before.pressed.emit()
+	phone._place(view,view.grow_side(SIDE_RIGHT,-65))
+	check(_tiles(table)[2]==before and before.armed,"flipping landscape preserves the physical selection")
+	phone._place(view,view)
+	await _settle()
+	_tap(_button(table,"主菜单"))
+	check(table.has_node("PhoneDialog"),"exit confirmation")
+	_tap(_button(table,"继续对局"))
+	_tap(_button(table,"玩法说明"))
+	await _settle()
+	_controls_fit(table)
+	await _capture("rules")
+	_tap(_button(table,"完整番表"))
+	await _settle()
+	check(table.controls.find_children("*","Label",true,false).size()==93,"all 81 patterns and 12 headings")
+	await _capture("fans")
+	table._back()
+	check(table.rules_open and not table.fans_open,"back from fan list to instructions")
+	table._back()
+	await _settle()
+	_tap(_button(table,"听牌"))
+	await _settle()
+	var picker = table.controls.get_child(-1)
+	var target: HandTile = picker.buttons.back()
+	_tap(target)
+	check(target.armed and picker.preview.has(0) and not game.listening(0),"tap previews live waits")
+	_controls_fit(table)
+	await _capture("waits")
+	_tap(target)
+	check(game.listening(0) and game.rivers[0].back()==28,"second tap declares a legal wait")
+	game.start_hand()
+	table.motion.reset()
+	game.hands = [[0,1,3,4,7,8,10,12,15,19,25,27,32],[],[],[2]]
+	game.turn = 3
+	game.phase = Round.Phase.DISCARD
+	table._play_discard(2,Layout.back_slot(3,0,1))
+	table._process(1)
+	await _settle()
+	var row: Control = table.controls.get_node("Actions")
+	check(row.get_rect().end.y<=718 and row.size.y>=76,"claim buttons clear the hand")
+	_controls_fit(table)
+	await _capture("claims")
+	_tap(_button(table,"吃 234"))
+	check(game.melds[0].size()==1,"claim using the touch row")
+	table._process(1)
+	_tap(_tiles(table)[0])
+	check(game.rivers[0].is_empty(),"first tap after claim does not discard")
+	_tap(_tiles(table)[0])
+	check(game.rivers[0].size()==1,"confirm after a claim")
+	await _win(table)
+	_tap(_button(table,"测试模式"))
+	await _settle()
+	var page_count := ceili(Cards.CARDS.size()/3.0)
+	var inspected := {}
+	for page in range(page_count):
+		_controls_fit(table)
+		var choices: Array = table.controls.get_child(0).get_children().filter(func(c): return c is Choice)
+		check(choices.size()==mini(3,Cards.CARDS.size()-3*page),"test page %d" % page)
+		for item in choices:
+			inspected[item.card_id] = true
+			var h: float = item.font.get_multiline_string_size(item.accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,Choice.RULE_BOUNDS.size.x,item.rule_size,-1,Choice.Art.WRAP).y
+			check(h<=Choice.RULE_BOUNDS.size.y,"rule fits for "+item.accessibility_name)
+			if item.accessibility_description.length()>20:
+				check(h>item.font.get_height(item.rule_size),"long rule wraps for "+item.accessibility_name)
+		if page==0 or page==page_count-1:
+			await _capture("card-"+str(page))
+		if page<page_count-1:
+			_tap(_button(table,"下一页"))
+	check(inspected.size()==Cards.CARDS.size(),"all augment descriptions available")
+	await _settle()
+	_tap(_button(table,"返回"))
+	check(not table.choosing_augment,"close test selection")
+	table._start_test(Cards.Id.REFORGE)
+	table._process(3)
+	_tap(_tiles(table)[0])
+	check(table.tray.staged.size()==1 and _tiles(table).size()==12,"stage by tapping the hand")
+	_tap_at(table.get_global_transform()*Layout.augment_slot(0,7).get_center())
+	check(table.tray.staged.is_empty() and _tiles(table).size()==13,"return a staged tile")
+	table.game.number = 0
+	table._start_test(Cards.Id.GRAB_BAG)
+	table._process(3)
+	table._process(3)
+	await _settle()
+	_tap_at(table.get_global_transform()*Layout.augment_slot(0,5).get_center())
+	check(table.tray.pool_slot==0,"arm a swap from the pool")
+	await _capture("swap")
+	var outgoing: int = _tiles(table)[0].tile
+	var expected: Array = table.game.hands[0].duplicate()
+	expected.erase(outgoing)
+	expected.append(table.game.exchange_pool[0])
+	expected.sort()
+	_tap(_tiles(table)[0])
+	check(table.tray.pool_slot<0 and table.game.exchange_pool.has(outgoing) and table.game.hands[0]==expected,"swap by tapping hand")
+	table.game.number = 0
+	table._start_test(Cards.Id.PANDORA)
+	table._process(3)
+	table._process(3)
+	_tap(_button(table,"＋"))
+	_tap(_tiles(table)[0])
+	check(table.game.bench[0]>=0 and _tiles(table).size()==13,"tap to reserve a tile")
+	_controls_fit(table)
+	await _capture("bench")
+	table.game.number = 0
+	table._start_test(Cards.Id.STARGAZE)
+	table._process(3)
+	await _settle()
+	var stars: Stargaze = table.controls.get_children().filter(func(c): return c is Stargaze)[0]
+	_tap(stars.slots[0])
+	_tap(stars.slots[2])
+	check(stars.order[0]==2 and stars.order[2]==0,"reorder stargaze by touch")
+	_controls_fit(table)
+	await _capture("stars")
+	table.free()
+	await process_frame
+
+func _win(table) -> void:
+	var g: Round = table.game
+	g.start_hand()
+	table.motion.reset()
+	g.wildcard = 33
+	g.opening_draw = false
+	g.flowers[0] = [34]
+	g.hands = [[0,0,1,1,2,2,3,3,4,4,5,5,6,33],[],[],[]]
+	g.turn = 0
+	g.drawn = 33
+	table._refresh()
+	await _settle()
+	_tap(_button(table,"自摸胡牌"))
+	await _settle()
+	_controls_fit(table)
+	var picker = table.controls.get_child(0)
+	picker._filter("不存在的和法")
+	check(_button(table,"按此牌型胡牌").disabled,"no choice when search yields no results")
+	picker._filter("清一色")
+	await _settle()
+	var second: Rect2 = picker.list.get_item_rect(1)
+	_tap_at(picker.list.get_global_transform()*second.get_center())
+	check(picker.selected==picker.visible_indices[1],"select filtered division")
+	var chosen: Dictionary = table.win_options[picker.selected]
+	await _capture("win")
+	_tap(_button(table,"按此牌型胡牌"))
+	await _settle()
+	check(g.winner==0 and g.winning_score==chosen,"the selected wildcard division is scored")
+	_tap(_button(table,"跳过动画"))
+	await _settle()
+	_controls_fit(table)
+	await _capture("settlement")
+	_tap(_button(table,"下一步"))
+	await _settle()
+	check(table.settlement.payment_visible,"view payments before the next deal")
+	await _capture("payment")
+	_tap(_button(table,"开始下一局"))
+	check(table.settlement==null,"new deal clears settlement")
+
+func _run() -> void:
+	Phone.active = true
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	for dimensions in [Vector2i(960,720),Vector2i(1280,720),Vector2i(1440,720),Vector2i(1600,720),Vector2i(1680,720)]:
+		root.size = dimensions
+		await _settle()
+		var view := Rect2(Vector2.ZERO,dimensions)
+		for inset in [Rect2(77,0,dimensions.x-77,dimensions.y-22),Rect2(0,0,dimensions.x-93,dimensions.y)]:
+			var transform := Phone.fit(view,inset)
+			var fitted: Rect2 = transform*Rect2(Vector2.ZERO,Phone.BASE)
+			check(inset.grow(1).encloses(fitted) and inset.get_center().is_equal_approx(fitted.get_center()),"asymmetric cutout")
+		await _pages()
+		await _table()
+		print("Phone ",dimensions," → ",Phone.bounds())
+		check(absf(Phone.bounds().size.x-maxf(1440,900.0*dimensions.x/dimensions.y))<2,"expanded width")
+	print("Phone UI: ",failures," failures.")
+	quit(1 if failures else 0)
