@@ -9,6 +9,7 @@ const HandTile = preload("res://ui/hand_tile.gd")
 const Round = preload("res://game/round.gd")
 const Cards = preload("res://game/augments.gd")
 const Stargaze = preload("res://ui/stargaze.gd")
+const Choice = preload("res://ui/augment_choice.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -164,6 +165,42 @@ func _online_table(online) -> void:
 	check(_button(online,"结束对局")!=null,"host must confirm before ending")
 	_tap(_button(online,"继续对局"))
 	check(online.board==board and not online.has_node("PhoneDialog"),"cancelling keeps the original board")
+	var room: Dictionary = online.data.room.duplicate(true)
+	room.rev = 2
+	room.game = {"stage":"draft","number":2,"seat":0,"ready":3,"cards":[Cards.Id.CHEF],
+		"offers":[Cards.Id.LAST_DANCE,Cards.Id.WORTH_WAITING,Cards.Id.REFORGE]}
+	board.update_room(room)
+	await _settle()
+	_controls_fit(online)
+	await _capture("draft")
+	var history := []
+	for i in range(5):
+		history.append({"delta":[54,-8,-38,-8],"winner":0,"result":"点胡 30 番","payment":"其余三家各付底分 8 分，放铳者另付 30 分。",
+			"details":{"清一色":24,"门前清":2,"平和":2,"一般高":1,"无字":1}})
+	room = room.duplicate(true)
+	room.rev = 3
+	room.game = {"stage":"score","number":4,"total_hands":5,"seat":0,"scores":[214,-125,-249,160],"history":history.slice(0,4),
+		"cards":cards,"carry":range(18),"confirmed":false,"wildcard":33}
+	board.update_room(room)
+	await _settle()
+	for i in range(5):
+		_tap(_tiles(board)[i])
+	await _settle()
+	_controls_fit(online)
+	check(board.selected.size()==5 and not _button(board,"带入五张").disabled,"eighteen physical tiles fit with five selected")
+	var recap: ScrollContainer = board.controls.find_children("*","ScrollContainer",false,false)[0]
+	for row in recap.get_child(0).get_children():
+		check(row.size.x>800 and row.size.y>=30,"score history rows visible: %s at %s in %s" % [row.size,row.position,recap.size])
+	await _capture("carry")
+	room = room.duplicate(true)
+	room.rev = 4
+	room.game.stage = "finished"
+	room.game.number = 5
+	room.game.history = history
+	board.update_room(room)
+	await _settle()
+	_controls_fit(online)
+	await _capture("scores")
 
 func _table() -> void:
 	var table = Table.instantiate()
@@ -192,6 +229,18 @@ func _table() -> void:
 	_tap(_button(table,"主菜单"))
 	check(table.has_node("PhoneDialog"),"exit confirmation")
 	_tap(_button(table,"继续对局"))
+	_tap(_button(table,"玩法说明"))
+	await _settle()
+	_controls_fit(table)
+	await _capture("rules")
+	_tap(_button(table,"完整番表"))
+	await _settle()
+	check(table.controls.find_children("*","Label",true,false).size()==93,"all 81 patterns and 12 headings")
+	await _capture("fans")
+	table._back()
+	check(table.rules_open and not table.fans_open,"back from fan list to instructions")
+	table._back()
+	await _settle()
 	_tap(_button(table,"听牌"))
 	await _settle()
 	var picker = table.controls.get_child(-1)
@@ -221,6 +270,23 @@ func _table() -> void:
 	check(game.rivers[0].is_empty(),"first tap after claim does not discard")
 	_tap(_tiles(table)[0])
 	check(game.rivers[0].size()==1,"confirm after a claim")
+	await _win(table)
+	_tap(_button(table,"测试模式"))
+	await _settle()
+	for page in range(10):
+		_controls_fit(table)
+		var choices: Array = table.controls.get_child(0).get_children().filter(func(c): return c is Choice)
+		check(choices.size()==(1 if page==9 else 3),"test page %d" % page)
+		for item in choices:
+			var h: float = item.font.get_multiline_string_size(item.accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,Choice.RULE_BOUNDS.size.x,item.rule_size).y
+			check(h<=Choice.RULE_BOUNDS.size.y,"rule fits for "+item.accessibility_name)
+		if page==0 or page==9:
+			await _capture("card-"+str(page))
+		if page<9:
+			_tap(_button(table,"下一页"))
+	await _settle()
+	_tap(_button(table,"返回"))
+	check(not table.choosing_augment,"close test selection")
 	table._start_test(Cards.Id.REFORGE)
 	table._process(3)
 	_tap(_tiles(table)[0])
@@ -263,6 +329,45 @@ func _table() -> void:
 	await _capture("stars")
 	table.free()
 	await process_frame
+
+func _win(table) -> void:
+	var g: Round = table.game
+	g.start_hand()
+	table.motion.reset()
+	g.wildcard = 33
+	g.opening_draw = false
+	g.flowers[0] = [34]
+	g.hands = [[0,0,1,1,2,2,3,3,4,4,5,5,6,33],[],[],[]]
+	g.turn = 0
+	g.drawn = 33
+	table._refresh()
+	await _settle()
+	_tap(_button(table,"自摸胡牌"))
+	await _settle()
+	_controls_fit(table)
+	var picker = table.controls.get_child(0)
+	picker._filter("不存在的和法")
+	check(_button(table,"按此牌型胡牌").disabled,"no choice when search yields no results")
+	picker._filter("清一色")
+	await _settle()
+	var second: Rect2 = picker.list.get_item_rect(1)
+	_tap_at(picker.list.get_global_transform()*second.get_center())
+	check(picker.selected==picker.visible_indices[1],"select filtered division")
+	var chosen: Dictionary = table.win_options[picker.selected]
+	await _capture("win")
+	_tap(_button(table,"按此牌型胡牌"))
+	await _settle()
+	check(g.winner==0 and g.winning_score==chosen,"the selected wildcard division is scored")
+	_tap(_button(table,"跳过动画"))
+	await _settle()
+	_controls_fit(table)
+	await _capture("settlement")
+	_tap(_button(table,"下一步"))
+	await _settle()
+	check(table.settlement.payment_visible,"view payments before the next deal")
+	await _capture("payment")
+	_tap(_button(table,"开始下一局"))
+	check(table.settlement==null,"new deal clears settlement")
 
 func _run() -> void:
 	Phone.active = true

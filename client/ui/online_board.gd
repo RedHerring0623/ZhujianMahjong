@@ -688,9 +688,14 @@ func win_picker() -> void:
 	picker.winning_tile = g.drawn if claim_index<0 else g.claims[claim_index].get("tile",g.offered)
 	picker.method = "自摸" if claim_index<0 else "点胡"
 	controls.add_child(picker)
-	place(button(controls,"返回牌桌",func(): picking_win=false; refresh()),845,698,170,52)
+	var cancel := button(controls,"返回牌桌",func(): picking_win=false; refresh())
+	cancel.position = Picker.cancel_rect().position
+	cancel.size = Picker.cancel_rect().size
 	var confirm := button(controls,"按此牌型胡牌",func(): confirm_win(picker.selected))
-	place(confirm,1033,698,225,52)
+	confirm.position = Picker.confirm_rect().position
+	confirm.size = Picker.confirm_rect().size
+	if Phone.active:
+		Ink.primary_button(confirm)
 	picker.selection_changed.connect(func(ok): confirm.disabled=not ok)
 
 func _show_settlement() -> void:
@@ -742,12 +747,37 @@ func _show_settlement() -> void:
 		else:
 			settlement.finish())
 	settlement.completed.connect(func(): next.text = "下一步")
-	place(next,1020,811,180,48)
+	if Phone.active:
+		next.position = Settlement.next_button().position
+		next.size = Settlement.next_button().size
+	else:
+		place(next,1020,811,180,48)
 
 func _close_settlement() -> void:
 	remove_child(settlement)
 	settlement.queue_free()
 	settlement = null
+
+func _history_line(index: int) -> String:
+	var row: Dictionary = g.history[index]
+	var deltas := PackedStringArray()
+	for value in row.delta:
+		deltas.append("%+d" % value)
+	var who: String = "" if row.winner<0 else room.members[row.winner].name+"　"
+	return "第 %d 局　%s%s　　%s" % [index+1,who,row.result,"  /  ".join(deltas)]
+
+func _last_payment() -> String:
+	var last: Dictionary = g.history.back()
+	var details := PackedStringArray()
+	for key in last.details:
+		details.append("%s %d番" % [key,last.details[key]])
+	return str(last.payment)+"　"+" · ".join(details)
+
+func _next_hand() -> Button:
+	var text := "继续下一局" if g.carry.is_empty() else ("跳过留牌" if selected.is_empty() else "带入五张")
+	var next := button(controls,text,send.bind("next",-1,-1,selected.map(func(i): return int(g.carry[i]))))
+	next.disabled = not selected.is_empty() and selected.size()!=5
+	return next
 
 func score_controls() -> void:
 	if g.has("settlement") and settled_round != int(g.number):
@@ -755,10 +785,14 @@ func score_controls() -> void:
 	if is_instance_valid(settlement):
 		return
 	var final_hand: bool = g.stage=="finished"
-	place(label(controls,"%d 局总决算" % g.get("total_hands",3) if final_hand else "第 %d 局结算" % g.number,40),95,120,820,66)
+	var title := "%d 局总决算" % g.get("total_hands",3) if final_hand else "第 %d 局结算" % g.number
 	var pool_titles := PackedStringArray()
 	for card in g.get("cards",[]):
 		pool_titles.append(Cards.CARDS[int(card)].title)
+	if Phone.active:
+		_phone_score(title,final_hand,pool_titles)
+		return
+	place(label(controls,title,40),95,120,820,66)
 	place(label(controls,"已选海克斯　" + " · ".join(pool_titles),18,Art.GOLD),100,178,1230,32)
 	for i in range(4):
 		var x := 100+326*i
@@ -767,15 +801,8 @@ func score_controls() -> void:
 		if final_hand and not room.members[i].get("is_bot", false):
 			place(label(controls,"账户积分  %d" % room.members[i].points,19,Art.DIM),x,329,294,36)
 	for i in range(g.history.size()):
-		var row: Dictionary = g.history[i]
-		var deltas := PackedStringArray()
-		for value in row.delta: deltas.append("%+d" % value)
-		var who: String = "" if row.winner<0 else room.members[row.winner].name+"　"
-		place(label(controls,"第 %d 局　%s%s　　%s" % [i+1,who,row.result,"  /  ".join(deltas)],22),100,370+41*i,1240,40)
-	var last: Dictionary = g.history.back()
-	var details := []
-	for k in last.details: details.append("%s %d番" % [k,last.details[k]])
-	var summary := label(controls,str(last.payment)+"　"+" · ".join(details),18,Art.DIM)
+		place(label(controls,_history_line(i),22),100,370+41*i,1240,40)
+	var summary := label(controls,_last_payment(),18,Art.DIM)
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	place(summary,100,580,1230,69)
 	if final_hand:
@@ -787,7 +814,52 @@ func score_controls() -> void:
 			place(label(controls,"路径依赖 · 选五张带入下局，或直接跳过",20),100,654,890,44)
 			for i in range(g.carry.size()):
 				tile_button(i,g.carry[i],Rect2(95+i*62,724,56,78),toggle.bind(i,5),true)
-		var text := "继续下一局" if g.carry.is_empty() else ("跳过留牌" if selected.is_empty() else "带入五张")
-		var next := button(controls,text,send.bind("next",-1,-1,selected.map(func(i):return int(g.carry[i]))))
-		place(next,1040,655,275,55)
-		next.disabled = not selected.is_empty() and selected.size()!=5
+		place(_next_hand(),1040,655,275,55)
+
+func _phone_score(title: String, final_hand: bool, pool_titles: PackedStringArray) -> void:
+	var safe := Phone.bounds().grow(-65)
+	var x := safe.position.x
+	var width := safe.size.x
+	place(label(controls,title,43),x,108,355,61)
+	place(label(controls,"已选海克斯　"+" · ".join(pool_titles),25,Art.GOLD),x+397,116,width-397,49)
+	var column := (width+18)/4
+	for i in range(4):
+		var panel := Control.new()
+		controls.add_child(panel)
+		place(panel,x+column*i,181,column-18,165 if final_hand else 123)
+		panel.draw.connect(func(): Ink.panel(panel,Rect2(Vector2.ZERO,panel.size),Ink.INK,Ink.LINE))
+		var nickname := label(panel,room.members[i].name,26)
+		nickname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		place(nickname,26,10,column-64,41)
+		place(label(panel,"%+d 分" % g.scores[i],36,Art.GOLD),26,51,column-64,57)
+		if final_hand and not room.members[i].get("is_bot",false):
+			place(label(panel,"账户积分  %d" % room.members[i].points,24,Art.DIM),26,110,column-64,40)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	controls.add_child(scroll)
+	var top := 368 if final_hand else 323
+	place(scroll,x,top,width,(728 if final_hand else 623)-top)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation",8)
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	for i in range(g.history.size()+1):
+		var summary: bool = i==g.history.size()
+		var line := label(rows,_last_payment() if summary else _history_line(i),26,Art.DIM if summary else Art.IVORY)
+		# Ellipsis plus autowrap has a minimum height of one pixel in a VBox.
+		line.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if final_hand:
+		var leave_button := button(controls,"返回大厅",func(): leave.emit())
+		place(leave_button,safe.end.x-267,759,267,84)
+		Ink.primary_button(leave_button)
+	elif g.confirmed:
+		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready,30),x,664,width,64)
+	else:
+		if not g.carry.is_empty():
+			place(label(controls,"路径依赖 · 选五张带入下局，或直接跳过　%d / 5" % selected.size(),26),x,642,width-304,68)
+			for i in range(g.carry.size()):
+				tile_button(i,g.carry[i],Layout.hand_slot(i,g.carry.size()),toggle.bind(i,5),true)
+		var next := _next_hand()
+		place(next,safe.end.x-267,636,267,78)
+		Ink.primary_button(next)

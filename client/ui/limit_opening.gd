@@ -53,6 +53,16 @@ func _ready() -> void:
 		hand_width += 60 * group.size()
 	hand_width += 14 * (groups.size()-1)
 	player.expand = true
+	if Phone.active:
+		# Keep the film at its original aspect ratio and cover the score below it.
+		var surround := ColorRect.new()
+		surround.position = Phone.screen.position
+		surround.size = Phone.screen.size
+		surround.color = Ink.SHADE
+		surround.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		surround.show_behind_parent = true
+		add_child(surround)
+		move_child(surround,0)
 	player.size = SCREEN.size
 	player.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	player.show_behind_parent = true
@@ -110,12 +120,12 @@ func _draw() -> void:
 	Art.centered(self,font,Rect2(0,title_y+29,1440,35),credit,23,color)
 	if film_index == patterns.size()-1:
 		_draw_hand(t)
-	draw_rect(SCREEN,Color(1,0.91,0.66,0.90*(1-smoothstep(0,0.32,t))))
+	draw_rect(Phone.screen,Color(1,0.91,0.66,0.90*(1-smoothstep(0,0.32,t))))
 
 func _draw_backdrop() -> void:
-	backdrop.draw_rect(Rect2(0,-1600,1440,1600),Color("#091a19"))
+	backdrop.draw_rect(Rect2(Phone.screen.position.x,-1600,Phone.screen.size.x,1600),Color("#091a19"))
 	draw_background(backdrop)
-	backdrop.draw_rect(SCREEN,Color(0.01,0.05,0.04,0.40))
+	backdrop.draw_rect(Phone.screen,Color(0.01,0.05,0.04,0.40))
 
 func _draw_table_tiles(canvas: Node2D) -> void:
 	for owner in range(4):
@@ -153,9 +163,9 @@ func _draw_ascent() -> void:
 	var rise := clampf((age-LIFT)/(FILM_AT-LIFT),0,1)
 	if rise > 0:
 		var sky_y := lerpf(-210,-5,smoothstep(0,1,rise))
-		var sky_width := maxf(1640,2.0*maxf(anchor.x,SCREEN.size.x-anchor.x)+120)
+		var sky_width := maxf(1640,2.0*maxf(anchor.x-Phone.screen.position.x,Phone.screen.end.x-anchor.x)+120)
 		draw_texture_rect(SKY,Rect2(anchor.x-sky_width*0.5,sky_y,sky_width,1120),false,Color(1,1,1,smoothstep(0,0.62,rise)))
-	draw_rect(SCREEN,Color(0.015,0.035,0.033,0.28*charge*(1-rise)))
+	draw_rect(Phone.screen,Color(0.015,0.035,0.033,0.28*charge*(1-rise)))
 	var ground := anchor + backdrop.position
 	if age > BEAM:
 		_draw_beam(ground,smoothstep(BEAM,LIFT+0.10,age))
@@ -172,7 +182,7 @@ func _draw_ascent() -> void:
 	if game.winning_tile == game.wildcard:
 		Art.wildcard_corner(self,font,rect)
 	draw_set_transform(Vector2.ZERO)
-	draw_rect(SCREEN,Color(1,0.91,0.66,smoothstep(0.85,1,rise)*0.94))
+	draw_rect(Phone.screen,Color(1,0.91,0.66,smoothstep(0.85,1,rise)*0.94))
 
 func _draw_beam(ground: Vector2, power: float) -> void:
 	var head := Vector2(ground.x,lerpf(ground.y,-85,power))

@@ -1,6 +1,7 @@
 extends Button
 
 const Art = preload("res://ui/art.gd")
+const Phone = preload("res://ui/phone.gd")
 const Cards = preload("res://game/augments.gd")
 const FACE_SIZE := Vector2(352, 520)
 const Ink = preload("res://ui/ink.gd")
@@ -40,13 +41,18 @@ var sweep := 0.0:
 		queue_redraw()
 var rule_size := 19
 var motion: Tween
+var resting_scale := Vector2.ONE
 
 func _ready() -> void:
 	size = FACE_SIZE
 	pivot_offset = size / 2
+	scale = resting_scale
 	brush.font_names = PackedStringArray(Ink.BRUSH_FONTS)
-	tooltip_text = Cards.CARDS[card_id].title
-	accessibility_name = tooltip_text
+	accessibility_name = Cards.CARDS[card_id].title
+	if Phone.active:
+		rule_size = 21
+	else:
+		tooltip_text = accessibility_name
 	accessibility_description = Cards.rule(card_id)
 	while rule_size > 15 and font.get_multiline_string_size(accessibility_description, HORIZONTAL_ALIGNMENT_LEFT, RULE_BOUNDS.size.x, rule_size).y > RULE_BOUNDS.size.y:
 		rule_size -= 1
@@ -107,7 +113,7 @@ func _hover() -> void:
 		return
 	var active := is_hovered() or has_focus()
 	_animate()
-	motion.tween_property(self, "scale", Vector2.ONE * (1.024 if active else 1.0), 0.14)
+	motion.tween_property(self, "scale", resting_scale * (1.024 if active else 1.0), 0.14)
 	motion.tween_property(self, "highlight", 1.0 if active else 0.0, 0.14)
 
 func confirm_choice(selected: bool) -> void:
@@ -116,9 +122,9 @@ func confirm_choice(selected: bool) -> void:
 	if selected:
 		Ink.cue(self,Ink.CHOICE_CUE)
 		motion.tween_property(self, "highlight", 1.0, 0.08)
-		motion.tween_property(self, "scale", Vector2.ONE * 0.985, 0.08)
-		motion.tween_property(self, "scale", Vector2.ONE * 1.035, 0.20).set_delay(0.08)
+		motion.tween_property(self, "scale", resting_scale * 0.985, 0.08)
+		motion.tween_property(self, "scale", resting_scale * 1.035, 0.20).set_delay(0.08)
 		motion.tween_property(self, "sweep", 1.0, 0.38)
 	else:
 		motion.tween_property(self, "modulate", Color(0.67, 0.72, 0.69, 0.6), 0.22)
-		motion.tween_property(self, "scale", Vector2.ONE, 0.15)
+		motion.tween_property(self, "scale", resting_scale, 0.15)

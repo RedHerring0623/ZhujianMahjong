@@ -5,6 +5,7 @@ const Felt = preload("res://ui/table_felt.gd")
 const Effects = preload("res://ui/table_effects.gd")
 const Ink = preload("res://ui/ink.gd")
 const Layout = preload("res://ui/table_layout.gd")
+const Phone = preload("res://ui/phone.gd")
 const Tiles = preload("res://game/tiles.gd")
 const Round = preload("res://game/round.gd")
 var game: Round
@@ -36,7 +37,7 @@ func _draw_backdrop() -> void:
 	for face: int in hand:
 		Art.face(backdrop, Rect2(x,723,59,83), face)
 		x += 63
-	backdrop.draw_rect(Rect2(0,0,1440,900), Color(0.01,0.05,0.04,0.55))
+	backdrop.draw_rect(Phone.screen,Color(0.01,0.05,0.04,0.55))
 
 func draw_background(canvas: Node2D) -> void:
 	Felt.surround(canvas)
@@ -45,7 +46,7 @@ func draw_background(canvas: Node2D) -> void:
 	canvas.draw_circle(Felt.CENTER,72,Ink.SHADE,true,-1,true)
 	canvas.draw_texture_rect(Felt.COMPASS,Rect2(Felt.CENTER-Vector2(74,74),Vector2(148,148)),false)
 	Effects.lettering(canvas,"win",Felt.CENTER,82,1.0)
-	Art.label(canvas, font, Vector2(1090,54), "%s风圈　·　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number], 19, Art.GOLD)
+	Art.label(canvas,font,Vector2(600 if Phone.active else 1090,54),"%s风圈　·　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number],25 if Phone.active else 19,Art.GOLD)
 	_draw_table_tiles(canvas)
 
 func _draw_table_tiles(canvas: Node2D) -> void:

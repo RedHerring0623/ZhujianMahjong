@@ -440,7 +440,7 @@ func _refresh() -> void:
 		panel.closed.connect(func(): choosing_augment = false; _refresh())
 		controls.add_child(panel)
 		if normal_game != null:
-			_button("返回普通牌局",Rect2(1160,48,210,44),_leave_tests)
+			_button("返回普通牌局",Rect2(1164+Phone.extra,21,237,75) if Phone.active else Rect2(1160,48,210,44),_leave_tests)
 		return
 	if not win_options.is_empty():
 		var picker := WinPicker.new()
@@ -451,12 +451,17 @@ func _refresh() -> void:
 		picker.winning_tile = game.drawn if game.phase == Round.Phase.DISCARD else win_claim.get("tile", game.offered)
 		picker.method = "自摸" if game.phase == Round.Phase.DISCARD else ("抢杠胡" if game.rob_kong else "点胡")
 		controls.add_child(picker)
-		_button("返回牌桌", Rect2(848,698,169,52), _cancel_win)
-		var confirm := _button("按此牌型胡牌", Rect2(1033,698,225,52), func(): _confirm_win(picker.selected), true)
+		_button("返回牌桌",WinPicker.cancel_rect(),_cancel_win)
+		var confirm := _button("按此牌型胡牌",WinPicker.confirm_rect(),func(): _confirm_win(picker.selected),true)
 		picker.selection_changed.connect(func(available: bool): confirm.disabled = not available)
 		return
 	if rules_open:
-		if fans_open:
+		if Phone.active:
+			if fans_open:
+				_add_fan_guide()
+			_button("返回说明" if fans_open else "完整番表",Rect2(427,757,272,78),_toggle_fans)
+			_button("返回牌桌",Rect2(741,757,272,78),_toggle_rules,true)
+		elif fans_open:
 			_add_fan_guide()
 			_button("返回说明", Rect2(512, 732, 195, 45), _toggle_fans)
 			_button("返回牌桌", Rect2(734, 732, 195, 45), _toggle_rules, true)
@@ -473,7 +478,7 @@ func _refresh() -> void:
 		move_child(settlement, controls.get_index())
 		settlement.completed.connect(_refresh)
 	if settlement != null and not settlement.opening_fans.is_empty() and settlement.intro.visible:
-		_button("跳过动画", Rect2(1158,812,200,50), settlement.finish)
+		_button("跳过动画",Settlement.next_button(),settlement.finish)
 		return
 	var test_title := "测试模式" if normal_game == null else "重选海克斯"
 	if Phone.active:
@@ -487,11 +492,11 @@ func _refresh() -> void:
 		_button(test_title,Rect2(754,20,145,41),_show_tests)
 	if game.phase == Round.Phase.FINISHED and not busy:
 		if settlement.payment_visible:
-			_button("开始下一局", Rect2(1158,812,200,50), _continue_hand, true)
+			_button("开始下一局",Settlement.next_button(),_continue_hand,true)
 		elif settlement.finished():
-			_button("下一步", Rect2(1158,812,200,50), func(): settlement.show_payment(); _refresh(), true)
+			_button("下一步",Settlement.next_button(),func(): settlement.show_payment(); _refresh(),true)
 		else:
-			_button("跳过动画", Rect2(1158,812,200,50), settlement.finish)
+			_button("跳过动画",Settlement.next_button(),settlement.finish)
 		return
 	var has_bench := game.has_card(0,Augments.Id.PANDORA)
 	var can_store := has_bench and not busy and not game.listening(0) and game.phase in [Round.Phase.DISCARD,Round.Phase.CLAIM]
@@ -759,7 +764,7 @@ func _set_hover(tile: int) -> void:
 func _draw() -> void:
 	if settlement != null:
 		if rules_open:
-			draw_rect(Rect2(Vector2.ZERO, size), Color("#102b25"))
+			draw_rect(Phone.screen,Color("#102b25"))
 			_draw_rules_overlay()
 		return
 	Felt.surround(self)
@@ -863,6 +868,14 @@ func _phone_status(status: String, human_turn: bool) -> void:
 		Art.label(self,font,Vector2(x,705),title,23,Art.DIM,312)
 
 func _draw_rules_overlay() -> void:
+	if Phone.active:
+		draw_rect(Phone.screen,Color("#031416dc"))
+		Ink.panel(self,Rect2(94,30,1252,840),Ink.INK,Ink.GOLD)
+		Art.label(self,heading,Vector2(168,114),"国标 81 番" if fans_open else "牌桌玩法",43,CREAM)
+		Ink.rule(self,Vector2(720,143),554,Ink.LINE)
+		if not fans_open:
+			_draw_rule_lines()
+		return
 	if fans_open:
 		draw_rect(Rect2(0, 0, 1440, 900), Color(0.02,0.06,0.05,0.84))
 		Ink.panel(self,Rect2(286,91,868,713))
@@ -879,6 +892,9 @@ func _draw_rules() -> void:
 	draw_rect(Rect2(0,0,1440,900), Color(0.02,0.06,0.05,0.80))
 	Ink.panel(self,Rect2(360,149,720,570))
 	Art.label(self, heading, Vector2(414, 227), "牌桌玩法", 39, CREAM)
+	_draw_rule_lines()
+
+func _draw_rule_lines() -> void:
 	var lines := [
 		["用牌", "144 张，含八张花。摸花亮出并从牌尾补牌。"],
 		["癞子", "胡牌时可代任意牌，选定和法后按其番数结算。吃碰杠按原牌面。"],
@@ -891,6 +907,14 @@ func _draw_rules() -> void:
 		["圈风", "每四盘换圈，依次为东、南、西、北。"],
 		["积分", "未和者各付底分 8。自摸三家另付番分，点胡由放铳者另付。"]
 	]
+	if Phone.active:
+		lines[2][1] = "自动摸牌。点选手牌，再点同一张打出。点其他牌可改选。"
+		lines.insert(3,["听牌","点听牌，再点高亮牌查看听张。再次点选同一张确认。"])
+		for i in range(lines.size()):
+			var baseline := 191+i*51
+			Art.label(self,font,Vector2(169,baseline),lines[i][0],27,Art.GOLD)
+			Art.label(self,font,Vector2(283,baseline),lines[i][1],26,CREAM,986)
+		return
 	for i in range(lines.size()):
 		var y := 263 + i * 39
 		Art.label(self, font, Vector2(415,y), lines[i][0], 18, Art.GOLD)
@@ -919,10 +943,12 @@ func _add_line(rows: Container, text: String, font_size: int, ink: Color) -> voi
 	rows.add_child(line)
 
 func _add_fan_guide() -> void:
-	var rows := _scroll_rows(Rect2(345, 198, 756, 507))
+	var rows := _scroll_rows(Rect2(165,166,1120,552) if Phone.active else Rect2(345,198,756,507))
+	if Phone.active:
+		rows.add_theme_constant_override("separation",17)
 	var last_value := -1
 	for item in McrCalculator.catalog():
 		if item.value != last_value:
-			_add_line(rows, "%d 番" % item.value, 25, Art.GOLD)
+			_add_line(rows, "%d 番" % item.value, 33 if Phone.active else 25, Art.GOLD)
 			last_value = item.value
-		_add_line(rows, "%s　%s" % [item.name, Guide.NOTES[item.name]], 18, CREAM)
+		_add_line(rows, "%s　%s" % [item.name, Guide.NOTES[item.name]], 26 if Phone.active else 18, CREAM)
