@@ -87,7 +87,8 @@ func _menu() -> void:
 
 func _back() -> void:
 	if is_instance_valid(board):
-		_table_menu()
+		if not board.cancel_action():
+			_table_menu()
 	elif registering and pending.is_empty():
 		_toggle_registration()
 	elif data.get("room") != null:
@@ -96,6 +97,7 @@ func _back() -> void:
 		_menu()
 
 func _table_menu() -> void:
+	Phone.close_dialog(board)
 	var actions := [["暂离牌桌",_menu]]
 	if board.room.get("can_end_match",false):
 		actions.append(["提前结束对局",_confirm_end])

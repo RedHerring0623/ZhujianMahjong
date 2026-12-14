@@ -36,6 +36,8 @@ func button(parent: Control, caption: String, callback: Callable) -> Button:
 	if Phone.active and parent is BoxContainer:
 		b.custom_minimum_size.x = 120
 		b.clip_text = true
+	if Phone.active and parent is HFlowContainer:
+		Art.phone_action(b,font)
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	b.pressed.connect(callback)
 	parent.add_child(b)

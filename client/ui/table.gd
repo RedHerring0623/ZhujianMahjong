@@ -2,6 +2,7 @@ extends Control
 
 const Ink = preload("res://ui/ink.gd")
 const Felt = preload("res://ui/table_felt.gd")
+const Phone = preload("res://ui/phone.gd")
 const ListenPicker = preload("res://ui/listen_picker.gd")
 var waiting_self_win := false
 const ItemBar = preload("res://ui/item_bar.gd")
@@ -57,10 +58,45 @@ func _ready() -> void:
 	tray.changed.connect(_on_tray_changed)
 	_connect_round(game)
 	game.rng.randomize()
+	Phone.mount(self,_layout_phone,_back)
 	_new_hand()
 	if get_tree().get_meta("open_hex_test", false):
 		get_tree().remove_meta("open_hex_test")
 		_show_tests()
+
+func _layout_phone() -> void:
+	if not motion.shown.is_empty():
+		_refresh()
+
+func _back() -> void:
+	if fans_open:
+		_toggle_fans()
+	elif rules_open:
+		_toggle_rules()
+	elif choosing_augment:
+		choosing_augment = false
+		_refresh()
+	elif not win_options.is_empty():
+		_cancel_win()
+	elif bench_target >= 0 or tray.pool_slot >= 0 or not pair_selection.is_empty() or (is_instance_valid(item_bar) and item_bar.active):
+		bench_target = -1
+		tray.pool_slot = -1
+		pair_selection.clear()
+		_refresh()
+	else:
+		for child in controls.get_children():
+			if child is ListenPicker:
+				child._close()
+				return
+			if child is HandTile and child.armed:
+				child.armed = false
+				_set_hover(-1)
+				return
+		_leave_table()
+
+func _leave_table() -> void:
+	Phone.dialog(self,"返回主菜单","离开后，本地牌局的进度会丢失。",
+		[["离开牌桌",func(): get_tree().change_scene_to_file("res://menu.tscn")]],"继续对局")
 
 func _connect_round(round_state: Round) -> void:
 	round_state.opening_dealt.connect(_on_deal)
@@ -122,6 +158,7 @@ func _new_hand() -> void:
 	tray.game = game
 	bench_target = -1
 	tray.staged.clear()
+	tray.pool_slot = -1
 	win_options.clear()
 	motion.reset()
 	game.start_hand()
@@ -174,7 +211,7 @@ func _on_meld(seat: int, meld: Dictionary) -> void:
 	_capture_frame()
 
 func _process(delta: float) -> void:
-	if choosing_augment or bench_target >= 0 or get_viewport().gui_is_dragging() or rules_open or not win_options.is_empty():
+	if choosing_augment or bench_target >= 0 or get_viewport().gui_is_dragging() or rules_open or not win_options.is_empty() or has_node("PhoneDialog"):
 		return
 	if settlement != null and settlement.visible:
 		var in_limit_opening := not settlement.opening_fans.is_empty() and settlement.intro.visible
@@ -234,6 +271,9 @@ func _resolve(choice: Dictionary, win_option := -1) -> void:
 
 func _discard(button: HandTile) -> void:
 	if game.listening(0): return
+	if Phone.active and tray.inline_active():
+		tray.tap_hand(button.tile)
+		return
 	if is_instance_valid(item_bar) and item_bar.active:
 		var order := Layout.hand_order(game.hands[0], game.wildcard, _right_draws())
 		item_bar.select_tile(order[button.get_meta("hand_index")], button.tile, game.wildcard)
@@ -255,6 +295,9 @@ func _discard(button: HandTile) -> void:
 				pair_selection.append(index)
 				button.position.y -= 15
 			_update_pair_submit()
+			return
+		if not button.confirm_tap():
+			_set_hover(button.tile)
 			return
 		var source := button.face_rect()
 		source.position += button.position
@@ -363,7 +406,7 @@ func _button(caption: String, rect: Rect2, action: Callable, primary := false) -
 	b.size = rect.size
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	b.add_theme_font_override("font", font)
-	b.add_theme_font_size_override("font_size", 18)
+	b.add_theme_font_size_override("font_size",26 if Phone.active else 18)
 	if primary:
 		Ink.primary_button(b)
 	else:
@@ -432,9 +475,16 @@ func _refresh() -> void:
 	if settlement != null and not settlement.opening_fans.is_empty() and settlement.intro.visible:
 		_button("跳过动画", Rect2(1158,812,200,50), settlement.finish)
 		return
-	_button("主菜单",Rect2(1268,861,120,35),func(): get_tree().change_scene_to_file("res://menu.tscn"))
-	_button("玩法说明", Rect2(1266, 20, 122, 41), _toggle_rules)
-	_button("测试模式" if normal_game == null else "重选海克斯", Rect2(754,20,145,41), _show_tests)
+	var test_title := "测试模式" if normal_game == null else "重选海克斯"
+	if Phone.active:
+		var edge := Phone.bounds().end.x-25
+		_button("主菜单",Rect2(edge-138,9,138,72),_leave_table)
+		_button("玩法说明",Rect2(edge-313,9,160,72),_toggle_rules)
+		_button(test_title,Rect2(edge-514,9,186,72),_show_tests)
+	else:
+		_button("主菜单",Rect2(1268,861,120,35),func(): get_tree().change_scene_to_file("res://menu.tscn"))
+		_button("玩法说明",Rect2(1266,20,122,41),_toggle_rules)
+		_button(test_title,Rect2(754,20,145,41),_show_tests)
 	if game.phase == Round.Phase.FINISHED and not busy:
 		if settlement.payment_visible:
 			_button("开始下一局", Rect2(1158,812,200,50), _continue_hand, true)
@@ -454,9 +504,15 @@ func _refresh() -> void:
 	if Augments.ITEMS.has(game.augment):
 		item_bar = ItemBar.new()
 		item_bar.configure(game.augment, game.item_wait(0,game.augment), not busy and not game.listening(0) and game.phase == Round.Phase.DISCARD and game.turn == 0)
-		item_bar.position = Vector2(705, 855)
-		item_bar.size = Vector2(540, 40)
+		if not Phone.active:
+			item_bar.position = Vector2(705,855)
+			item_bar.size = Vector2(540,40)
 		item_bar.used.connect(func(source, target): game.use_item(source, target); _refresh())
+		item_bar.selecting.connect(func():
+			for tile in controls.get_children():
+				if tile is HandTile and tile.armed:
+					tile.armed = false
+			_set_hover(-1))
 		controls.add_child(item_bar)
 	if busy:
 		return
@@ -469,14 +525,16 @@ func _refresh() -> void:
 		return
 	if tray.inline_active():
 		tray.populate(controls,font)
+		var accept := Rect2(1156+Phone.extra,639,248,77) if Phone.active else Rect2(1190,687,192,48)
+		var skip := Rect2(1002+Phone.extra,639,137,77) if Phone.active else Rect2(1064,687,112,48)
 		if game.phase == Round.Phase.REFORGE:
-			_button("跳过",Rect2(1064,687,112,48),_apply_reforge.bind(true))
-			_button("变形",Rect2(1190,687,192,48),_apply_reforge.bind(false),true).disabled = tray.staged.is_empty()
+			_button("跳过",skip,_apply_reforge.bind(true))
+			_button("变形",accept,_apply_reforge.bind(false),true).disabled = tray.staged.is_empty()
 		elif game.phase == Round.Phase.CARRY:
-			_button("跳过",Rect2(1064,687,112,48),_apply_carry.bind(true))
-			_button("带入下一盘",Rect2(1190,687,192,48),_apply_carry.bind(false),true).disabled = tray.staged.size() != tray.selection_limit()
+			_button("跳过",skip,_apply_carry.bind(true))
+			_button("带入下一盘",accept,_apply_carry.bind(false),true).disabled = tray.staged.size() != tray.selection_limit()
 		else:
-			_button("完成交换",Rect2(1190,687,192,48),_finish_exchange,true).disabled = game.needs_exchange_draw()
+			_button("完成交换",accept,_finish_exchange,true).disabled = game.needs_exchange_draw()
 		return
 	if bench_target >= 0:
 		return
@@ -503,7 +561,20 @@ func _refresh() -> void:
 			actions.append(["自摸胡牌", _request_win, true, []])
 		for option in game.own_kongs():
 			actions.append([ACTIONS[option.kind], _kong.bind(option), false, _option_tiles(option)])
-	if not game.listening(0) and not game.double_draws.is_empty() and game.turn == 0 and game.phase == Round.Phase.DISCARD:
+	var pair := not game.listening(0) and not game.double_draws.is_empty() and game.turn == 0 and game.phase == Round.Phase.DISCARD
+	if Phone.active:
+		var row := Art.phone_actions(controls)
+		if pair:
+			pair_submit = _button("",Rect2(),_discard_pair,true)
+			pair_submit.reparent(row,false)
+			_update_pair_submit()
+			Art.phone_action(pair_submit,font)
+		for item in actions:
+			var b := _button(item[0],Rect2(),item[1],item[2])
+			b.reparent(row,false)
+			Art.phone_action(b,font,item[3])
+		return
+	if pair:
 		pair_submit = _button("", Rect2(1186,687,198,48), _discard_pair, true)
 		_update_pair_submit()
 	var right := 1177.0 if not game.double_draws.is_empty() else 1384.0
@@ -594,7 +665,9 @@ func _make_hand(draggable: bool) -> void:
 		b.disabled = not (b.playable or draggable)
 		b.position = slot.position - Vector2(0, 7)
 		b.size = slot.size + Vector2(0, 15)
-		b.tooltip_text = Tiles.title(b.tile) + (" · 癞子" if b.is_wildcard else "")
+		b.accessibility_name = Tiles.title(b.tile) + (" · 癞子" if b.is_wildcard else "")
+		if not Phone.active:
+			b.tooltip_text = b.accessibility_name
 		b.pressed.connect(_discard.bind(b))
 		if draggable:
 			tray.bind_tile(b,AugmentTray.Area.HAND,b.tile)
@@ -616,6 +689,7 @@ func _apply_reforge(skip: bool) -> void:
 
 func _finish_exchange() -> void:
 	if game.finish_exchange():
+		tray.pool_slot = -1
 		_refresh()
 
 func _store_bench(face: int, slot: int) -> void:
@@ -639,13 +713,14 @@ func _make_bench(can_store: bool) -> void:
 		var face: int = game.bench[i]
 		var b := _button("选牌" if i == bench_target else "＋",Layout.bench_slot(i),_bench_click.bind(i))
 		b.disabled = face < 0 and not can_store
-		b.tooltip_text = "点击变为癞子，拖回手牌可取回" if game.phase == Round.Phase.CONVERT and game.turn == 0 and motion.kind() == Motion.Kind.IDLE and face >= 0 else "手牌可拖入或拖回，只有留在栏内的牌会变形。"
+		if not Phone.active:
+			b.tooltip_text = "点击变为癞子，拖回手牌可取回" if game.phase == Round.Phase.CONVERT and game.turn == 0 and motion.kind() == Motion.Kind.IDLE and face >= 0 else "手牌可拖入或拖回，只有留在栏内的牌会变形。"
 		var shown_face := motion.bench_face(i,face)
 		if shown_face >= 0:
 			b.text = ""
 		if shown_face >= 0 and not motion.bench_flips.has(i):
 			b.draw.connect(func():
-				var rect := Layout.BENCH_FACE
+				var rect := Layout.bench_face()
 				Art.face(b,rect,shown_face)
 				if shown_face == game.wildcard:
 					Art.wildcard_corner(b,font,rect))
@@ -653,7 +728,7 @@ func _make_bench(can_store: bool) -> void:
 			tray.bind_tile(b,AugmentTray.Area.BENCH,face,i)
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouse:
+	if not Phone.active and event is InputEventMouse:
 		pointer_on_table = make_input_local(event).position
 		_update_hover()
 
@@ -663,6 +738,8 @@ func _notification(what: int) -> void:
 		_update_hover()
 
 func _update_hover() -> void:
+	if Phone.active:
+		return
 	for child in controls.get_children():
 		if child is ListenPicker:
 			_set_hover(child.face_at(pointer_on_table))
@@ -687,17 +764,20 @@ func _draw() -> void:
 		return
 	Felt.surround(self)
 	Felt.masthead(self,heading)
-	Art.label(self, font, Vector2(294, 51), "四人牌桌" if normal_game == null else Augments.CARDS[game.augment].title, 18, Art.DIM)
-	if game.wildcard >= 0:
-		Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
-		Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)
-	Art.label(self, font, Vector2(920, 51), "%s风圈 · 第 %02d 局     /     %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 318, HORIZONTAL_ALIGNMENT_RIGHT)
+	if Phone.active:
+		Felt.phone_header(self,font,"%s风圈 · 第 %d 局 · %s坐庄" % [Tiles.WINDS[game.round_wind()],game.number,SEATS[game.dealer]],game.wildcard)
+	else:
+		Art.label(self, font, Vector2(294, 51), "四人牌桌" if normal_game == null else Augments.CARDS[game.augment].title, 18, Art.DIM)
+		if game.wildcard >= 0:
+			Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
+			Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)
+		Art.label(self, font, Vector2(920, 51), "%s风圈 · 第 %02d 局     /     %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 318, HORIZONTAL_ALIGNMENT_RIGHT)
 	if motion.actions_ready() and tray.inline_active():
 		felt.surface(self)
 	else:
 		felt.paint(self,font,motion.shown.wall,game.dealer,-1 if game.phase == Round.Phase.FINISHED else motion.active_seat())
 	for seat in range(1,4):
-		_draw_opponent(seat, Layout.SEAT_POS[seat])
+		_draw_opponent(seat,Layout.seat_pos(seat))
 	motion.paint_tiles(self,game.phase == Round.Phase.CARRY)
 	var human_turn := game.turn == 0 and game.phase == Round.Phase.DISCARD
 	var status := "等待出牌"
@@ -723,6 +803,11 @@ func _draw() -> void:
 		status = "请出牌"
 	elif game.phase == Round.Phase.CLAIM:
 		status = "等待应牌"
+	if Phone.active:
+		_phone_status(status,human_turn)
+		if rules_open:
+			_draw_rules_overlay()
+		return
 	Felt.prompts(self,font,motion.shown.last,status,human_turn or not local_claims.is_empty())
 	Art.label(self, heading, Vector2(55, 725), "我的手牌", 30, CREAM)
 	if game.has_card(0,Augments.Id.PANDORA) and motion.bench_flips.is_empty():
@@ -748,6 +833,34 @@ func _draw() -> void:
 		Art.label(self,font,Vector2(420,722),"点击手牌或备战席的牌变为癞子" if game.has_card(0,Augments.Id.PANDORA) else "点击一张手牌，变为本局癞子",18,Art.DIM)
 	if rules_open:
 		_draw_rules_overlay()
+
+func _phone_status(status: String, human_turn: bool) -> void:
+	var x := 40-Phone.extra
+	if game.has_card(0,Augments.Id.PANDORA):
+		Art.label(self,font,Vector2(x+14,133),"备战席",22,Art.DIM)
+	if motion.actions_ready():
+		if bench_target >= 0:
+			status = "点选要放入备战席的手牌"
+		elif game.phase == Round.Phase.EXCHANGE:
+			status = "点一张摸入手牌" if game.needs_exchange_draw() else ("点要换出的手牌" if tray.pool_slot>=0 else "先选换牌区，再选手牌")
+		elif game.phase == Round.Phase.REFORGE:
+			status = "点选最多七张，再确认变形"
+		elif game.phase == Round.Phase.CARRY:
+			status = "点选五张带入下一盘"
+		elif game.phase == Round.Phase.CONVERT:
+			status = "点选一张牌变为癞子"
+		elif human_turn and not game.listening(0):
+			status = "点选手牌，再点同一张打出" if game.double_draws.is_empty() else "选两张手牌，一起打出"
+	Felt.prompts(self,font,motion.shown.last,status,human_turn or not local_claims.is_empty())
+	var info := "%s · %d 花 · %d 分" % [game.seat_name(0).left(2),game.flowers[0].size(),game.scores[0]]
+	Art.label(self,font,Vector2(x,670 if normal_game else 686),info,26,Art.GOLD,312)
+	if normal_game:
+		var title: String = Augments.CARDS[game.augment].title
+		if game.augment == Augments.Id.LAST_DANCE:
+			title += " · 已停摸" if game.dance_finished else " · %d / 8" % game.active_draws
+		elif game.augment in [Augments.Id.SOLO,Augments.Id.GLUTTON]:
+			title += " · +%d 番" % game.powers[0].bonus
+		Art.label(self,font,Vector2(x,705),title,23,Art.DIM,312)
 
 func _draw_rules_overlay() -> void:
 	if fans_open:

@@ -188,9 +188,10 @@ func _draw_augment(event: Dictionary, t: float) -> void:
 		Ink.diamond(self,pos,2,Color(Ink.PAPER,alpha*0.82))
 	for i in range(count):
 		var u := clampf((t - 0.18 * i / maxi(1,count - 1)) / 0.70, 0, 1)
-		var target := Layout.augment_slot(i, count).get_center()+shift+Vector2(image.size.x/2,0)
+		var slot := Layout.augment_slot(i,count)
+		var target := slot.get_center()+shift+Vector2(image.size.x/2,0)
 		var tile: int = event.after[i]
-		var size := Vector2(40, 55)
+		var size := slot.size
 		if event.id == Augments.Id.DRAGONS:
 			target.y -= sin(u * PI) * 14
 			size *= 0.62 + 0.38 * u

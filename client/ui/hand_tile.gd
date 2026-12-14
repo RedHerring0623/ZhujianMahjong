@@ -1,6 +1,11 @@
 extends Button
 
 const Art = preload("res://ui/art.gd")
+const Phone = preload("res://ui/phone.gd")
+var armed := false:
+	set(value):
+		armed = value
+		_update_lift()
 var tile: int
 var locked := false
 var playable := true
@@ -25,23 +30,54 @@ func _ready() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if playable else Control.CURSOR_ARROW
 
 func _update_lift() -> void:
-	if not playable:
+	if not is_inside_tree():
 		return
 	if lift_tween:
 		lift_tween.kill()
-	var target := 1.0 if is_hovered() or has_focus() else 0.0
+	var raised := armed if Phone.active else (is_hovered() or has_focus())
+	var target := 1.0 if playable and raised else 0.0
 	lift_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	lift_tween.tween_property(self, "lift", target, 0.10)
 
 func face_rect() -> Rect2:
-	return Rect2(Vector2(0, 7 * (1 - lift)), size - Vector2(0, 15))
+	return Rect2(Vector2(0,7-lift*(15 if Phone.active else 7)),size-Vector2(0,15))
+
+static func drag_preview(control: Control, face: int, wildcard: int) -> void:
+	var preview := new()
+	preview.tile = face
+	preview.is_wildcard = face == wildcard
+	preview.size = Vector2(90,137) if Phone.active else Vector2(56,82)
+	if Phone.active:
+		var holder := Control.new()
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(preview)
+		preview.position = Vector2(-45,-165)
+		control.set_drag_preview(holder)
+	else:
+		control.set_drag_preview(preview)
+
+# Confirm the physical tile, not just its face. Matching locked and free copies
+# must never confirm one another. The selection survives unchanged state polls.
+func confirm_tap() -> bool:
+	if not Phone.active or armed:
+		return true
+	clear_selection()
+	armed = true
+	return false
+
+func clear_selection() -> void:
+	for other in get_parent().get_children():
+		if other.get_script() == get_script() and other.armed:
+			other.armed = false
 
 func _draw() -> void:
-	var raised := playable and (is_hovered() or has_focus())
+	var raised := playable and (armed if Phone.active else (is_hovered() or has_focus()))
 	var rect := face_rect()
 	Art.face(self, rect, tile, raised)
 	if raised:
 		draw_line(rect.position + Vector2(7, 3), rect.position + Vector2(rect.size.x - 7, 3), Art.GOLD, 2, true)
+		if Phone.active:
+			draw_rect(rect.grow(2),Color("#ffca63"),false,4,true)
 	if is_wildcard:
 		Art.wildcard_corner(self, get_theme_font("font"), rect)
 	if locked:

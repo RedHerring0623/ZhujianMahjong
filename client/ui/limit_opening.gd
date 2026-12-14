@@ -40,7 +40,7 @@ func _ready() -> void:
 		var count: int = game.hands[game.winner].size()
 		throw_from = Layout.hand_slot(count-1,count,1).get_center() if game.turn == game.winner else Vector2(967,765)
 	else:
-		throw_from = Layout.SEAT_POS[seat]+Vector2(0,29)
+		throw_from = Layout.seat_pos(seat)+Vector2(0,29)
 	super()
 	var hand: Array = game.hands[game.winner].duplicate()
 	hand.erase(game.winning_tile)

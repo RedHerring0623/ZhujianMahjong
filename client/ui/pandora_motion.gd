@@ -39,7 +39,7 @@ static func paint(canvas: CanvasItem, font: Font, flips: Dictionary, wildcard: i
 		var u := turn(slot,t)
 		var face := pair.x if u < 0.5 else pair.y
 		var bounds := Layout.bench_slot(slot)
-		var tile := Layout.BENCH_FACE
+		var tile := Layout.bench_face()
 		tile.position += bounds.position
 		# Keep the rim outside the face and draw an edge-on silhouette at mid-turn.
 		Art.box(canvas,bounds.grow(2),Color("#14332e"),7,Color(ink,0.22 + 0.72 * strength))

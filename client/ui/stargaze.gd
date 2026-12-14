@@ -8,15 +8,22 @@ var tiles: Array
 var wildcard := -1
 var order: Array
 var slots: Array[HandTile] = []
+var selected := -1
 
 func _ready() -> void:
 	super()
 	size = Vector2(maxi(300,72 * tiles.size() + 64), 250)
 	position = Vector2(720, 375) - size / 2
+	if Phone.active:
+		pivot_offset = size/2
+		scale = Vector2.ONE*1.38
 	order = range(tiles.size())
 	place(label(self,"观星",30,Ink.PAPER),33,14,88,37)
 	if tiles.size()>1:
-		place(label(self,"拖动交换顺序",16,Art.DIM),size.x-138,14,125,39)
+		if Phone.active:
+			place(label(self,"点两张交换顺序",19,Art.DIM),size.x-158,14,146,39)
+		else:
+			place(label(self,"拖动交换顺序",16,Art.DIM),size.x-138,14,125,39)
 	var start := 0.5*(size.x-72*tiles.size()+8)
 	for i in range(order.size()):
 		var slot := HandTile.new()
@@ -25,10 +32,29 @@ func _ready() -> void:
 		place(slot,start+72*i,60,64,103)
 		slot.mouse_default_cursor_shape = Control.CURSOR_DRAG
 		slot.set_drag_forwarding(_drag.bind(i), _can_drop.bind(i), _drop.bind(i))
+		if Phone.active and tiles.size()>1:
+			slot.pressed.connect(_pick.bind(i))
 		_show_tile(i)
 	var confirm := button(self, "确认顺序并摸牌", func(): confirmed.emit(order.duplicate()))
 	Ink.primary_button(confirm)
+	if Phone.active:
+		confirm.add_theme_font_size_override("font_size",21)
+		confirm.custom_minimum_size.y = 54
 	place(confirm,(size.x-202)/2,182,202,45)
+
+func _pick(index: int) -> void:
+	if selected < 0:
+		selected = index
+		slots[index].armed = true
+	elif selected == index:
+		_clear_selection()
+	else:
+		_drop(Vector2.ZERO,slots[selected],index)
+
+func _clear_selection() -> void:
+	if selected >= 0:
+		slots[selected].armed = false
+		selected = -1
 
 func _show_tile(i: int) -> void:
 	var slot := slots[i]
@@ -38,6 +64,7 @@ func _show_tile(i: int) -> void:
 	slot.queue_redraw()
 
 func _drag(at: Vector2, i: int) -> Variant:
+	_clear_selection()
 	var slot := slots[i]
 	var preview := HandTile.new()
 	preview.tile = slot.tile
@@ -46,7 +73,7 @@ func _drag(at: Vector2, i: int) -> Variant:
 	var drag_image := Control.new()
 	drag_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	drag_image.add_child(preview)
-	preview.position = -at
+	preview.position = Vector2(-32,-127) if Phone.active else -at
 	slot.set_drag_preview(drag_image)
 	slot.modulate.a = 0.4
 	return slot
@@ -57,6 +84,7 @@ func _can_drop(_at: Vector2, data: Variant, i: int) -> bool:
 func _drop(at: Vector2, data: Variant, i: int) -> void:
 	if not _can_drop(at, data, i):
 		return
+	_clear_selection()
 	var source := slots.find(data)
 	var previous: int = order[source]
 	order[source] = order[i]

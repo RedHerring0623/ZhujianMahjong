@@ -1,8 +1,10 @@
 extends HBoxContainer
 
 signal used(source: int, target: int)
+signal selecting
 
 const Ink = preload("res://ui/ink.gd")
+const Phone = preload("res://ui/phone.gd")
 const Cards = preload("res://game/augments.gd")
 const CardPanel = preload("res://ui/augment_panel.gd")
 var card: int
@@ -21,6 +23,14 @@ func configure(id: int, wait_count: int, can_use := true) -> void:
 	title.add_theme_color_override("font_color",Ink.GOLD)
 	prompt.add_theme_color_override("font_color",Ink.PAPER)
 	add_child(title)
+	if Phone.active:
+		title.hide()
+		grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		position = Vector2(1390+Phone.extra,109)
+		size = Vector2(0,74)
+		add_theme_constant_override("separation",12)
+		suits.add_theme_constant_override("separation",9)
+		prompt.add_theme_font_size_override("font_size",26)
 	add_child(prompt)
 	add_child(suits)
 	for i in range(4):
@@ -29,6 +39,9 @@ func configure(id: int, wait_count: int, can_use := true) -> void:
 			choice.add_theme_stylebox_override(state,Ink.skin(state))
 		choice.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 		choice.text = ["万", "筒", "条", "字"][i]
+		if Phone.active:
+			choice.custom_minimum_size = Vector2(79,74)
+			choice.add_theme_font_size_override("font_size",27)
 		choice.pressed.connect(func(): used.emit(source, i))
 		suits.add_child(choice)
 	suits.hide()
@@ -41,7 +54,11 @@ func configure(id: int, wait_count: int, can_use := true) -> void:
 	toggle.expand_icon = true
 	toggle.custom_minimum_size = Vector2(158, 40)
 	toggle.disabled = not can_use
-	toggle.tooltip_text = Cards.rule(card)
+	if Phone.active:
+		toggle.custom_minimum_size = Vector2(206,74)
+		toggle.add_theme_font_size_override("font_size",25)
+	else:
+		toggle.tooltip_text = Cards.rule(card)
 	toggle.text = Cards.ITEMS[card]
 	if wait_count != 0:
 		toggle.text += " · 已用" if wait_count < 0 else " · 还需出%d张" % wait_count
@@ -49,12 +66,25 @@ func configure(id: int, wait_count: int, can_use := true) -> void:
 	toggle.pressed.connect(_toggle)
 	add_child(toggle)
 
+func _draw() -> void:
+	if Phone.active and active:
+		Ink.panel(self,Rect2(Vector2.ZERO,size).grow(8),Ink.INK,Ink.GOLD)
+
 func _toggle() -> void:
 	active = not active
 	source = -1
 	suits.hide()
 	toggle.text = "取消" if active else Cards.ITEMS[card]
 	prompt.text = "选择要改变的手牌" if active else ""
+	if Phone.active:
+		# Temporarily replace the other actions, leaving revealed hands in view.
+		position.y = 641 if active else 109
+		var row := get_parent().get_node_or_null("Actions")
+		if row != null:
+			row.visible = not active
+		if active:
+			selecting.emit()
+	queue_redraw()
 
 func select_tile(index: int, face: int, wildcard: int) -> void:
 	if card != Cards.Id.CHEF and face == wildcard:

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Layout = preload("res://ui/table_layout.gd")
+const Phone = preload("res://ui/phone.gd")
 const FACES: Texture2D = preload("res://assets/tiles/hongkong.png")
 const CELL_SIZE := Vector2(160, 224)
 const BODY: Texture2D = preload("res://assets/tiles/jade.png")
@@ -128,10 +129,33 @@ static func claim_tiles(option: Dictionary, offered: int) -> Array:
 static func add_claim_preview(button: Button, faces: Array) -> void:
 	if faces.is_empty():
 		return
-	var face_width := faces.size() * 26
+	var size := Vector2(34,47) if Phone.active else Vector2(25,35)
+	var face_width := faces.size() * (size.x+1)
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var preview := Node2D.new()
 	button.add_child(preview)
-	preview.position = Vector2(button.size.x - face_width - 8, 5)
-	button.resized.connect(func(): preview.position.x = button.size.x - face_width - 8)
-	preview.draw.connect(func(): meld_faces(preview, Vector2.ZERO, Vector2(25,35), faces))
+	var align_preview := func():
+		preview.position = Vector2(button.size.x-face_width-8,(button.size.y-size.y)/2-1 if Phone.active else 5)
+	button.resized.connect(align_preview)
+	align_preview.call()
+	preview.draw.connect(func(): meld_faces(preview,Vector2.ZERO,size,faces))
+
+static func phone_actions(parent: Control) -> HFlowContainer:
+	var row := HFlowContainer.new()
+	row.name = "Actions"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.alignment = FlowContainer.ALIGNMENT_END
+	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	row.add_theme_constant_override("h_separation",13)
+	row.add_theme_constant_override("v_separation",10)
+	parent.add_child(row)
+	row.position = Vector2(360-Phone.extra,716)
+	row.size = Vector2(1044+Phone.extra*2,0)
+	return row
+
+static func phone_action(b: Button, font: Font, faces: Array = []) -> void:
+	b.add_theme_font_override("font",font)
+	b.add_theme_font_size_override("font_size",27)
+	var width := font.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,27).x
+	b.custom_minimum_size = Vector2(maxf(116,width+45+faces.size()*35),77)
+	add_claim_preview(b,faces)
