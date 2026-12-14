@@ -3,6 +3,7 @@ extends Node2D
 const Ink = preload("res://ui/ink.gd")
 const Choice = preload("res://ui/augment_choice.gd")
 const Art = preload("res://ui/art.gd")
+const Effects = preload("res://ui/table_effects.gd")
 const Meld = preload("res://ui/meld_motion.gd")
 const MELD_CLACK := preload("res://assets/audio/pung_land.wav")
 const Pandora = preload("res://ui/pandora_motion.gd")
@@ -235,7 +236,6 @@ func _draw_pickup(event: Dictionary, t: float) -> void:
 			_paint(old.get_center().lerp(slot.get_center(), smoothstep(0.18, 0.84, t)),
 				slot.size, event.values[i], 1, event.locks[i] != 0)
 			old_index += 1
-	var slide := smoothstep(0, 1, t)
 	for i in range(indices.size()):
 		var index: int = indices[i]
 		var target: Rect2
@@ -246,14 +246,16 @@ func _draw_pickup(event: Dictionary, t: float) -> void:
 		else:
 			target = Layout.revealed_slot(event.seat, index, count)
 		var start := Layout.WALL + Vector2((i - (indices.size() - 1) * 0.5) * 36, 0)
-		var center := start.lerp(target.get_center(), slide)
-		if event.seat == 0:
-			center.y -= 58 * sin(slide * PI)
-		var size := Vector2(35, 49).lerp(target.size, ease(t, 0.5))
+		var height := 54.0 if event.seat == 0 else 18.0
+		var center := Effects.arc(start,target.get_center(),t,height)
+		Effects.trail(self,start,target.get_center(),t,height,Effects.MINT)
+		var size := Vector2(35,49).lerp(target.size,ease(t,0.5))
+		draw_set_transform(center,-0.13*sin(t*PI))
 		if event.values.is_empty():
-			Art.back(self, Rect2(center - size / 2, size))
+			Art.turn_tile(self,Rect2(-size/2,size),-1,0)
 		else:
-			_paint(center, size, event.values[index], smoothstep(0.14, 0.68, t), event.seat == 0 and event.locks[index] != 0)
+			_paint(Vector2.ZERO,size,event.values[index],smoothstep(0.14,0.68,t),event.seat == 0 and event.locks[index] != 0)
+		draw_set_transform(Vector2.ZERO)
 
 func _draw_throw(event: Dictionary, t: float) -> void:
 	var source: Rect2 = event.source
@@ -262,15 +264,24 @@ func _draw_throw(event: Dictionary, t: float) -> void:
 	var travel := smoothstep(0, 1, flight)
 	var lift := sin(flight * PI)
 	var ground := source.get_center().lerp(target.get_center(), travel)
-	var center := ground - Vector2(0, 32 * lift)
+	var center := Effects.arc(source.get_center(),target.get_center(),flight,43)
 	var size := source.size.lerp(target.size, travel) + Vector2(10, 13) * lift
+	var time := elapsed/THROW_DURATION
+	Effects.trail(self,source.get_center(),target.get_center(),time/CONTACT,43,Effects.GOLD)
+	var landing_time := (time-CONTACT)*THROW_DURATION
+	Effects.impact(self,target.get_center(),landing_time/0.28,Effects.GOLD)
+	if landing_time > 0:
+		center.y -= 2.8*sin(PI*minf(1,landing_time/0.093))
 	if flight < 1:
 		var footprint := size * Vector2(0.88, 0.74)
 		var shadow := Rect2(ground - footprint / 2 + Vector2(4 * lift, 4), footprint)
 		Art.box(self, shadow.grow(2 * lift), Color(0.02,0.06,0.05,0.10 * lift), 6)
 		Art.box(self, shadow, Color(0.02,0.06,0.05,0.27 - 0.12 * lift), 5)
 	var flip := 1.0 if event.from_player else smoothstep(0, 0.36, t)
-	_paint(center, size, event.tile, flip, event.locked, false)
+	var tilt := -0.13 if target.position.x < source.position.x else 0.13
+	draw_set_transform(center,tilt*lift)
+	_paint(Vector2.ZERO,size,event.tile,flip,event.locked,false)
+	draw_set_transform(Vector2.ZERO)
 
 func _paint(center: Vector2, size: Vector2, tile: int, flip: float, locked: bool, mark_wild := true) -> void:
 	var rect := Rect2(center - size / 2, size)
@@ -282,11 +293,13 @@ func _paint(center: Vector2, size: Vector2, tile: int, flip: float, locked: bool
 			Art.lock_badge(self, font, rect)
 
 func _draw_group(event: Dictionary, t: float) -> void:
+	if event.has("claim") or event.meld_kind in ["added","concealed"]:
+		Effects.call_meld(self,font,event.meld_kind,event.seat,t)
 	if event.meld_kind in ["added","concealed"]:
-		Meld.paint_own_kong(self,font,event,t)
+		Meld.paint_own_kong(self,event,t)
 		return
 	if event.has("claim"):
-		Meld.paint_claim(self,font,event,t)
+		Meld.paint_claim(self,event,t)
 		return
 	var lift := 9 * (1 - smoothstep(0, 0.18, t))
 	var width: float = 42.0 * event.tiles.size() - 1

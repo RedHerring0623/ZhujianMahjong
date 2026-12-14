@@ -95,12 +95,14 @@ func _run() -> void:
 	net.update_room(batch)
 	for i in range(steps.size()):
 		check(not net.motion.actions_ready(),"queued step %d" % i)
+		check(not net.has_action(),"replay prompt does not read live claims at step %d" % i)
 		var before := snapshot(net)
 		net.update_room(batch)
 		check(before == snapshot(net),"duplicate poll preserves step %d" % i)
 		var actual := sample_event(net)
 		check(actual == steps[i],"visible tiles, buttons and marker match at step %d\n%s\n%s" % [i,steps[i],actual])
 	check(snapshot(net) == settled,"controls unlock on the same settled hand")
+	check(net.has_action(),"action prompt lights when the drawn tile arrives")
 
 	# Another revision can arrive during the first throw. It must append once,
 	# without switching to the latest hand or resetting the in-flight tile.

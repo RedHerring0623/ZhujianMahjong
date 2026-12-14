@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Art = preload("res://ui/art.gd")
+const Effects = preload("res://ui/table_effects.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const LAND := 0.72
 
@@ -27,21 +28,20 @@ static func claim_origin(old: Array, current: Array, tiles: Array, kind: String,
 			return source
 	return {}
 
-static func _seal(canvas: CanvasItem, font: Font, center: Vector2, text: String, color: Color) -> void:
-	var width := 30 if text.length() == 1 else 48
-	var seal := Rect2(center - Vector2(width,26)*0.5,Vector2(width,26))
-	Art.box(canvas,seal,color,5,Art.GOLD)
-	Art.centered(canvas,font,seal,text,18,Art.IVORY)
-
-static func paint_claim(canvas: CanvasItem, font: Font, event: Dictionary, t: float) -> void:
+static func paint_claim(canvas: CanvasItem, event: Dictionary, t: float) -> void:
 	var source: Rect2 = event.claim.rect
 	var slot: Rect2 = event.slot
 	var spacing := Vector2(slot.size.x + 1, 0)
 	var member := int(event.claim.member)
 	var dest := Rect2(slot.position + member * spacing,slot.size)
-	var travel := smoothstep(0.17,LAND,t)
+	var flight := (t-0.17)/(LAND-0.17)
+	var travel := smoothstep(0,1,flight)
 	var lift := sin(PI * travel)
-	var pos := source.get_center().lerp(dest.get_center(),travel) - Vector2(0,32*lift)
+	var color := Effects.MINT if event.meld_kind == "chow" else Effects.GOLD
+	var pos := Effects.arc(source.get_center(),dest.get_center(),clampf(flight,0,1),36)
+	Effects.trail(canvas,source.get_center(),dest.get_center(),flight,36,color)
+	var middle: Vector2 = slot.get_center()+spacing*(event.tiles.size()-1)*0.5
+	Effects.impact(canvas,middle,(t-LAND)/(1-LAND),color,1.4)
 	var size := source.size.lerp(slot.size,travel) + Vector2(9,13)*lift
 	if t < 0.30:
 		canvas.draw_rect(source.grow(2),Color(Art.GOLD,1-smoothstep(0.15,0.30,t)),false,2,true)
@@ -51,22 +51,19 @@ static func paint_claim(canvas: CanvasItem, font: Font, event: Dictionary, t: fl
 			if i == member: continue
 			var start := 0.18 + (0.05*i if event.meld_kind == "chow" else 0.0)
 			var open := smoothstep(start,start+0.24,t)
-			var tile_size := slot.size * Vector2(maxf(0.07,open),1)
 			var center := dest.get_center() + (i-member)*spacing + Vector2(signi(i-member)*7*(1-close),0)
-			Art.face(canvas,Rect2(center-tile_size/2,tile_size),int(event.tiles[i]))
-	Art.face(canvas,Rect2(pos-size*0.5,size),int(event.tiles[member]))
-	if t > 0.20:
-		var text: String = {"pung":"碰","chow":"吃","kong":"明杠"}[event.meld_kind]
-		var pad := 28.0 if text.length() > 1 else 19.0
-		var right_edge: float = (event.tiles.size()-1-member)*spacing.x + slot.size.x/2
-		var anchor := pos + Vector2(lerpf(size.x/2+pad,right_edge+pad,travel),0)
-		_seal(canvas,font,anchor,text,Color("#286153") if event.meld_kind == "chow" else Color("#8e4834"))
+			var rect := Rect2(center-slot.size/2,slot.size)
+			Art.turn_tile(canvas,rect,int(event.tiles[i]),open,false,open >= 1)
+	canvas.draw_set_transform(pos,0.18*lift)
+	Art.turn_tile(canvas,Rect2(-size/2,size),int(event.tiles[member]),1,false,lift < 0.01)
+	canvas.draw_set_transform(Vector2.ZERO)
 
-static func paint_own_kong(canvas: CanvasItem, font: Font, event: Dictionary, t: float) -> void:
+static func paint_own_kong(canvas: CanvasItem, event: Dictionary, t: float) -> void:
 	var slot: Rect2 = event.slot
 	var added: bool = event.meld_kind == "added"
 	var close := smoothstep(0.12,LAND,t)
 	var spacing := Vector2(slot.size.x+1,0)
+	Effects.impact(canvas,slot.get_center()+spacing*1.5,(t-LAND)/(1-LAND),Effects.GOLD,1.55)
 	for i in range(4):
 		var rect := Rect2(slot.position+i*spacing,slot.size)
 		if added:
@@ -87,7 +84,3 @@ static func paint_own_kong(canvas: CanvasItem, font: Font, event: Dictionary, t:
 			Art.turn_tile(canvas,rect,int(event.tiles[i]),flip,false,flip >= 1)
 			continue
 		Art.face(canvas,rect,int(event.tiles[i]))
-	var anchor := slot.position + Vector2(4*spacing.x+26,slot.size.y/2)
-	if event.get("next_in_row",false):
-		anchor = slot.position + Vector2(2*spacing.x,-17)
-	_seal(canvas,font,anchor,"补杠" if added else "暗杠",Color("#705434"))

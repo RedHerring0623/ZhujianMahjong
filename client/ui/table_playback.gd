@@ -46,7 +46,6 @@ func attach_frame(view: Dictionary) -> void:
 				var owner := posmod(int(event.seat)+int(view.seat),4)
 				var previous: Array = view.melds[owner].duplicate(true)
 				previous[event.index].tiles.pop_back()
-				event.next_in_row = int(event.index)+1 < previous.size() and (int(event.seat) in [0,2] or int(event.index)%2 == 0)
 				event.old_groups = previous
 				event.old_slot = Layout.meld_slot(event.seat,previous,event.index)
 				event.view = _added_view(view,owner,int(event.tiles[3]))

@@ -285,7 +285,11 @@ func _draw() -> void:
 		else:
 			Art.label(self,font,Vector2(55,710),title,20,Art.IVORY)
 	motion.paint_tiles(self)
-	Felt.prompts(self,font,g.last,hint(),g.actor==g.seat or not g.claims.is_empty())
+	Felt.prompts(self,font,g.last,hint(),has_action())
+
+func has_action() -> bool:
+	# Intermediate replay frames have no claim options until input is enabled.
+	return motion.actions_ready() and (g.actor == g.seat or not g.claims.is_empty())
 
 func hint() -> String:
 	if not motion.actions_ready():

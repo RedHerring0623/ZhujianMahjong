@@ -2,6 +2,7 @@ extends Node2D
 
 const Art = preload("res://ui/art.gd")
 const Felt = preload("res://ui/table_felt.gd")
+const Effects = preload("res://ui/table_effects.gd")
 const Ink = preload("res://ui/ink.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const Tiles = preload("res://game/tiles.gd")
@@ -43,7 +44,7 @@ func draw_background(canvas: Node2D) -> void:
 	felt.surface(canvas)
 	canvas.draw_circle(Felt.CENTER,72,Ink.SHADE,true,-1,true)
 	canvas.draw_texture_rect(Felt.COMPASS,Rect2(Felt.CENTER-Vector2(74,74),Vector2(148,148)),false)
-	Art.centered(canvas,brush,Rect2(Felt.CENTER-Vector2(34,34),Vector2(68,68)),"和",44,Ink.GOLD)
+	Effects.lettering(canvas,"win",Felt.CENTER,82,1.0)
 	Art.label(canvas, font, Vector2(1090,54), "%s风圈　·　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number], 19, Art.GOLD)
 	_draw_table_tiles(canvas)
 
