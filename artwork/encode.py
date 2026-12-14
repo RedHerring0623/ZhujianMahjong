@@ -194,9 +194,8 @@ def write_audio(destination, stereo):
         file.writeframes(samples.tobytes())
 
 
-def poster(name, ffmpeg):
+def poster(name, ffmpeg, frames):
     """A lightweight gallery preview from the final camera composition."""
-    folder = HERE.parent / "build" / "films" / name
     dest = HERE.parent / "client/assets/settlement/limit" / f"{name}.webp"
     subprocess.run(
         [
@@ -205,7 +204,7 @@ def poster(name, ffmpeg):
             "error",
             "-y",
             "-i",
-            str(folder / "087.png"),
+            str(frames / "087.png"),
             "-vf",
             "scale=360:224:flags=lanczos",
             "-c:v",
@@ -218,12 +217,13 @@ def poster(name, ffmpeg):
     )
 
 
-def encode(name, ffmpeg):
+def encode(name, ffmpeg, frames):
     folder = HERE.parent / "build" / "films" / name
+    folder.mkdir(parents=True, exist_ok=True)
     output = folder / (name + ".ogv")
     sound = folder / "score.wav"
     for i in range(1, FRAMES + 1):
-        if not (folder / f"{i:03}.png").is_file():
+        if not (frames / f"{i:03}.png").is_file():
             raise FileNotFoundError(f"{name}: missing frame {i}")
     mix(name, sound)
     subprocess.run(
@@ -237,7 +237,7 @@ def encode(name, ffmpeg):
             "-start_number",
             "1",
             "-i",
-            str(folder / "%03d.png"),
+            str(frames / "%03d.png"),
             "-i",
             str(sound),
             "-t",
@@ -263,21 +263,40 @@ def encode(name, ffmpeg):
     shutil.copyfile(
         output, HERE.parent / "client/assets/settlement/limit" / output.name
     )
-    poster(name, ffmpeg)
+    poster(name, ffmpeg, frames)
     print(name, output.stat().st_size, "bytes")
+
+
+def find_ffmpeg():
+    executable = shutil.which("ffmpeg")
+    if executable:
+        return executable
+    try:
+        from imageio_ffmpeg import get_ffmpeg_exe
+    except ImportError:
+        raise SystemExit(
+            "Install FFmpeg, pass --ffmpeg PATH or install imageio-ffmpeg."
+        ) from None
+    return get_ffmpeg_exe()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=[*MELODIES, "win", "menu"])
-    parser.add_argument("--ffmpeg", default="ffmpeg")
+    parser.add_argument("--ffmpeg")
+    parser.add_argument(
+        "--frames-dir",
+        type=Path,
+        help="Folder with 001.png through 102.png rendered from the edited Blender project",
+    )
     parser.add_argument("--poster-only", action="store_true")
     opt = parser.parse_args()
+    frames = opt.frames_dir or HERE.parent / "build" / "films" / opt.name
     if opt.name == "win":
         win_chime()
     elif opt.name == "menu":
         menu_cues()
     elif opt.poster_only:
-        poster(opt.name, opt.ffmpeg)
+        poster(opt.name, opt.ffmpeg or find_ffmpeg(), frames)
     else:
-        encode(opt.name, opt.ffmpeg)
+        encode(opt.name, opt.ffmpeg or find_ffmpeg(), frames)

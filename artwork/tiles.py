@@ -104,7 +104,7 @@ def tile():
     return body
 
 
-def main():
+def atlas():
     scene = setup(256 * NX, 320 * NY, 52, (0.34, 0.32, 0.29), transparent=True)
     camera(scene, (0, 0, 26), ortho=2.56 * NX)
     area("Paper sky", (-23, 37, 55), 111000, (1.0, 0.95, 0.85), 46)
@@ -121,6 +121,11 @@ def main():
         if i:
             for child in pieces:
                 link(child.name, child.data, parent=obj).visible_shadow = False
+    return scene
+
+
+def main():
+    scene = atlas()
     scene.render.filepath = str(HERE.parent / "client/assets/tiles/jade.png")
     bpy.ops.render.render(write_still=True)
 

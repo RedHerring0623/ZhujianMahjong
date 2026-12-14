@@ -2,6 +2,28 @@
 
 客户端只读 `client/assets/` 下的成品。运行游戏无需安装 Blender、Python 或 FFmpeg。本目录用于复刻牌身转面、三维短片和配乐。菜单、桌布、海克斯与远景原画的来源和生成提示词见 [prompts.md](prompts.md)。
 
+## 在 Blender 里修改
+
+已经有 `.blend` 文件时，直接用 Blender 5.3.1 打开并另存到自己的目录。若从代码生成，在仓库根目录运行下面的命令。最后的片名可只保留需要编辑的一个。
+
+```sh
+blender --background --factory-startup --python-exit-code 1 -P artwork/bake.py -- jade lotus winds dragons bamboo pillars koi orphans
+```
+
+工程生成在 `build/films/edit/`。七个镜头各有 102 帧，按每秒 24 帧制作。打开时停在第 87 帧，按 Shift + 左方向键回到开头，按空格播放。镜头、灯光、物件和材质参数已写入原生动画曲线，锦鲤的游动使用绝对形态键。外部贴图和配乐已打包，打开工程不用运行脚本。实体视图便于编辑，按 F12 检查最终光影。
+
+1. 修改后用 Ctrl + F12 渲染动画。以 `lotus.blend` 为例，默认写到工程旁的 `renders/lotus/001.png` 至 `102.png`。请保留 1440 × 900 画幅和片长，留出画面下部给番名与当局手牌。
+2. 在仓库根目录运行下面两条命令，把帧目录换成实际位置。编码会合成原配乐并更新游戏短片及第 87 帧封面。建议在「番型鉴赏」里检查一次。
+
+```sh
+python artwork/encode.py lotus --frames-dir "build/films/edit/renders/lotus"
+godot --headless --path client --import
+```
+
+编码需要 NumPy 和带 libtheora、libvorbis 的 FFmpeg。可用 `--ffmpeg` 指定程序路径。脚本也能自动查找系统的 FFmpeg 或 `imageio-ffmpeg` 提供的程序。
+
+青玉牌工程 `jade.blend` 是一张静态图集。35 个角度共享牌身网格和材质。用 F12 渲染后，将透明 PNG 保存到 `client/assets/tiles/jade.png`，分辨率保持 1792 × 1600。
+
 ## 烘焙麻将牌
 
 在仓库根目录运行以下命令。制作环境为 Blender 5.3.1、Cycles。脚本检测 GPU 渲染设备，也可以用 CPU。
@@ -35,7 +57,7 @@ godot --headless --path client --import
 | `koi` | 连七对 | [koi.py](koi.py) |
 | `orphans` | 十三幺 | [heaven.py](heaven.py) |
 
-编码脚本使用 Python 3、NumPy 和带 libtheora、libvorbis 的 FFmpeg，可传 `--ffmpeg` 指定程序路径。脚本检查全部 102 张 PNG，合成 48 kHz 立体声，编码后做一遍完整解码，再写入 `client/assets/settlement/limit/`。原始帧、中间音频、预览均留在被 Git 忽略的 `build/films/`。
+编码脚本检查全部 102 张 PNG，合成 48 kHz 立体声，编码后做一遍完整解码，再写入 `client/assets/settlement/limit/`。原始帧、中间音频、预览均留在被 Git 忽略的 `build/films/`。
 
 普通胡牌的翻面和金光在引擎内完成，音效用 `python artwork/encode.py win` 重新合成，时长与 [win_sweep.gd](../client/ui/win_sweep.gd) 一致。
 
