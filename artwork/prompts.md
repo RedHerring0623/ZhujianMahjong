@@ -1,0 +1,29 @@
+# 水墨原画
+
+以下素材由内置 imagegen 工具生成，原图随项目保存在 [client/assets/ink](../client/assets/ink)。标题与笔触使用透明底。游戏内的文字、动效、指示和按钮由 Godot 单独绘制。
+
+## summit.png
+
+```text
+Use case: stylized-concept. Asset type: final background painting for the main menu of an original Chinese mahjong game. Landscape 16:10 composition, high fidelity 2400x1500, full bleed image alone NO text, NO logo, NO UI, NO lettering, no seals.
+Paint an arrestingly beautiful Chinese fantasy ink-and-mineral painting, ancient shanshui with modern premium game key art composition. Left 40 percent should be essentially empty warm ivory xuan paper sky / very faint fog throughout for menu text I add later. Put the detailed scene and all visual weight on the RIGHT. A magnificent, graceful, anatomically correct red crowned white crane with black-tipped wings, elegant long neck and slim legs trails a few flowing gold wisps, gliding towards the open sky on the middle-right, seen clearly against a vast luminous round pale antique gold moon disk behind it, around (70%,32%). Below, in lower right, a finely detailed traditional Chinese mountain pavilion with swept up roof, glowing tiny amber windows and red silk banners nestled among gnarled black pine trees and bamboo on a spectacular steep floating jade cliff above a rushing waterfall. Around the cliff, layered distant slender peaks recede into swirling pale mist. Accents of delicate gilded cloud contours, splattered flecks of gold leaf, and dramatic pools of deep dark petrol teal ink broken by calligraphic dry-brush and watercolor texture, subtle turquoise and azurite. A few bold ink bamboo leaves reach in at extreme upper right. Bottom edge dark teal ocean of ink mountain shadows fades away into light fog on the left. Mystical, ethereal, atmospheric perspective, art directed and painterly with crisp deliberate brush marks and expressive texture, refined fine linework. Dramatic contrast between pale parchment and dense blue-green inks, sparing cinnabar accents. No people, no game pieces, no typography, no frame or border, NOT 3D, not photograph, not generic vector art.
+```
+
+## title.png
+
+```text
+Use case: logo-brand. Create an isolated black Chinese ink calligraphy game title logo on a truly transparent background. A very wide panoramic 3:1 high resolution transparent PNG, cropped fairly close around the calligraphy but with all strokes included. Text exactly "竹间麻将", simplified Chinese. Just four LARGE balanced, brilliantly legible Chinese written characters arranged all in one horizontal row from left to right, 竹 then 间 then 麻 then 将. Strong dramatic rhythmic handwritten brush calligraphy in the expressive xingkai style, energetic slightly slanted sweeps, rich ink-black wet ink, varied thickness, detailed dry brush white space and a few ink flecks. A master calligrapher's brushwork, unique mark for a gorgeous ancient fantasy Chinese game. All four characters of similar visual weight, no extra text, no roman letters, no background, no seal, no underlines, no frame, NO shadow or outline. No illustration and no objects besides the four black calligraphic characters.
+```
+
+## brush.png
+
+```text
+Use case: stylized-concept. A single straight thick, broad, solid horizontal brushstroke in deeply saturated dark peacock teal ink, fine sparse golden glints and traces of gold leaf along top and bottom edges only. 3:1 wide horizontal transparent canvas. This will be used as a button backdrop, so a very dense filled center, rich natural nearly black blue-green wash ink across the entire shape. Only slightly irregular handmade feathered bristle edges, ends trailing dry brush, left end fuller than right, dramatically tapered tips though mostly rectangular. Mostly straight with very little curve. Width of the shape 4.5x its height. Aligned horizontally, NOT diagonal. No big splashes, no drips, no other objects, no words, no symbols, no writing, no frame, no UI details, isolated brush mark on a TRULY TRANSPARENT BACKGROUND.
+```
+
+## lake.png
+
+```text
+Use case: stylized-concept. An original Chinese fantasy ink wash landscape, extra wide atmospheric wallpaper at night, high resolution 2.35:1 widescreen, 2352x1008. For a premium tabletop mahjong game PLAY SURFACE. Flat full bleed illustration only. Balanced dim palette throughout, rich and gently luminous, detailed but extremely peaceful.
+Composition: dark ink turquoise teal silk paper occupies most of the entire picture, almost blank with a subtle calligraphic wash and grain of paper visible. The middle 65% must stay unobstructed: an expanse of completely open dark jade space, no central subject. Around the edges only: along the far LEFT and RIGHT margins, glimpses of a wondrous fantasy world in moonlight, painted with meticulous teal-on-teal washes of dark ink. On far left a tall slender tiered ancient Chinese pagoda with a few tiny glimmers of gold in windows, pine trees and bamboo on a very tall mist-shrouded karst crag above a waterfall; on far right a graceful small crane in flight, distant steep peaks and delicate fine gold cloud linework and ink bamboo leaves. At bottom corners, many layers of turquoise mountain silhouettes dissolve through ethereal mist, light touches of gilded pigment in the contours. Some thin trailing eddies of wispy mist and sparing grains of gold dust. The fantastical brushwork should be designed into the negative spaces at the four extreme corners and borders, flowing organically into the wash of precious dark malachite and blue spruce ink in the empty center. Celadon green glimmers, reserved gold details, luminous indigo shadows. No people, no bright sky, no white paper, no distracting central shapes, no writing, no calligraphy, no symbols, no border lines, no UI, no tables or objects, no game pieces or icons, no round moon. Full bleed, elegant premium illustration intended as a playmat surface.
+```

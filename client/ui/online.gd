@@ -20,16 +20,22 @@ var data := {}
 var registering := false
 var board: Board
 var end_button: Button
+var landscape := Summit.new()
 
 func _ready() -> void:
 	super()
+	landscape.show_behind_parent = true
+	add_child(landscape)
 	endpoint = endpoint.strip_edges().trim_suffix("/")
 	_restore_login()
 	add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(notice)
-	place(notice,252,854,700,38)
+	place(notice,90,854,900,38)
+	notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	notice.add_theme_color_override("font_outline_color",Ink.SHADE)
+	notice.add_theme_constant_override("outline_size",7)
 	notice.add_theme_color_override("font_color",Art.GOLD)
 	add_child(api)
 	api.timeout = 20
@@ -42,7 +48,15 @@ func _ready() -> void:
 	render()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size), Color("#0e2923"))
+	if is_instance_valid(board):
+		draw_rect(Rect2(Vector2.ZERO,size),Ink.SHADE)
+	elif data.is_empty():
+		Ink.panel(self,Rect2(66,95,582,710))
+		Ink.rule(self,Vector2(357,191),241,Ink.LINE)
+	else:
+		draw_rect(Rect2(Vector2.ZERO,size),Color("#032126c7"))
+		Ink.panel(self,Rect2(46,126,665,724))
+		Ink.panel(self,Rect2(730,126,655,724))
 
 func _restore_login() -> void:
 	var saved: Dictionary = ClassDB.class_call_static(LOGIN_STORE,"read_login",endpoint) if ClassDB.class_exists(LOGIN_STORE) else {}
@@ -163,6 +177,8 @@ func render() -> void:
 		end_button.visible = room.get("can_end_match",false)
 		return
 	clear_page()
+	landscape.visible = room == null or not room.has("game")
+	queue_redraw()
 	if room != null and room.has("game"):
 		board = Board.new()
 		board.room = room
@@ -184,12 +200,15 @@ func render() -> void:
 		away.tooltip_text = "座位会保留，重新登录即可回来"
 		place(away,1244,847,150,48)
 		return
-	var mast := label(page,"竹间麻将   /   联机对战",34)
-	place(mast,75,45,720,60)
-	place(button(page,"返回主菜单",func(): get_tree().change_scene_to_file("res://menu.tscn")),1180,45,175,50)
+	var mast := label(page,"竹间麻将·联机对战",32,Ink.PAPER)
+	mast.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var back := button(page,"返回主菜单",func(): get_tree().change_scene_to_file("res://menu.tscn"))
+	place(mast,110 if data.is_empty() else 75,118 if data.is_empty() else 39,320,60)
+	place(back,460 if data.is_empty() else 1198,124 if data.is_empty() else 45,147,48)
 	if data.is_empty():
-		var box := column(445,160,550,680)
-		label(box,"邀请码注册" if registering else "登录牌桌",36)
+		var box := column(115,219 if registering else 250,484,546)
+		box.add_theme_constant_override("separation",16)
+		label(box,"邀请码注册" if registering else "登录牌桌",36,Ink.GOLD)
 		input_row(box,"用户名",account,func(v): account=v)
 		input_row(box,"密码",secret,func(v): secret=v,true)
 		if registering:
@@ -197,11 +216,17 @@ func render() -> void:
 		if ClassDB.class_exists(LOGIN_STORE):
 			var remember := CheckBox.new()
 			remember.text = "在这台电脑上记住用户名和密码"
+			remember.add_theme_font_size_override("font_size",18)
+			for state in ["normal","hover","pressed","hover_pressed"]:
+				remember.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+			remember.add_theme_icon_override("unchecked",preload("res://assets/ink/unchecked.svg"))
+			remember.add_theme_icon_override("checked",preload("res://assets/ink/checked.svg"))
 			remember.button_pressed = remember_login
 			remember.toggled.connect(_toggle_remember.bind(remember))
 			box.add_child(remember)
-		button(box,"注册并登录" if registering else "登录",func():
+		var enter := button(box,"注册并登录" if registering else "登录",func():
 			request("register" if registering else "login",{"name":account,"password":secret,"invite":invite}))
+		Ink.primary_button(enter)
 		button(box,"返回登录" if registering else "使用邀请码注册",func():
 			if not pending.is_empty(): return
 			registering = not registering
