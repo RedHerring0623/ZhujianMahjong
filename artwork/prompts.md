@@ -33,3 +33,53 @@ Composition: dark ink turquoise teal silk paper occupies most of the entire pict
 ```text
 Use case: stylized-concept. A single exquisite, refined circular Chinese xianxia luopan compass game piece, PNG on truly transparent background. An exact overhead, front-on round emblem, precisely circular, centered in a square. Completely empty deep dark translucent teal-jade center round disk, perfectly clean area occupying 58% of the diameter, bounded by a thin pristine polished gold ring. Surround it with beautiful concentric layered bevels of inlaid antique brushed luminous fine gold filigree, cloud motifs, delicate engraved arcs, thin precise brass tick marks, stylized gilt bamboo leaves, and four tiny symmetrical leaf-shaped turquoise gemstones in the diagonal directions, with the 4 cardinal positions left free for wind directions I will add. The outer edge of the ring is perfectly smooth and round, no protruding points. Fine, readable, high contrast, crisp polished reflections, dimensional 3D gold relief on dark petrol-jade enamel with very subtle grain. A ceremonial instrument for a premium Chinese fantasy mahjong tabletop. The center MUST be empty plain very dark teal. No symbols, no text, no numbers, no letters, no arrows or pointer, no hands, no gradients outside the circular object. Use transparent background, no scene or drop shadow behind it. Almost fills the full image, only 3 percent clear border.
 ```
+
+## 海克斯选卡插画
+
+七张图集按存档 ID 排列，每张依次为左上、右上、左下、右下。使用内置 imagegen 分别生成，再以 WebP 质量 93 编码。以下公共提示词与每行的场景描述组合使用。
+
+```text
+Use case: stylized-concept. For a premium original Chinese fantasy mahjong game. A LANDSCAPE 3:2 atlas image consisting of exactly FOUR breathtaking independent scene paintings, in a perfectly uniform 2 by 2 contact sheet. The four equal rectangular landscape panels meet precisely halfway horizontally and vertically, packed edge to edge, no grid lines, no frame, borders, margins, gutters, titles, writing, numerals, text, symbols, UI or watermark. Each quadrant is a separate full bleed hand-painted work of art with its own backgrounds extending to the edges, absolutely no content crossing from one quadrant into another. Same cohesive art direction in all four. Mystical Chinese xianxia mythology, exquisite hand-painted ink and mineral colors on silk, luminous gold dust streaks and fine gold leaf details, strong, wild calligraphic brush strokes, layered atmospheric perspective, calligraphic swirls of auspicious clouds, dark deep petrol and midnight teal at outer edges, pale warm ivory mist, dramatic backlight, beautiful contrasting gemstone palette. Central hero object large in each image, readable at thumbnail size. Strong central silhouette in the middle of EACH quadrant. No borders, no typography, no frame.
+```
+
+### cards1.webp
+
+```text
+TOP LEFT: exactly three coiling majestic East Asian dragons, one vermilion-red, one emerald, one white, side-by-side reaching toward a golden pearl. TOP RIGHT: a breathtakingly elegant adult Chinese celestial dancer in long blue silk hanfu, with long flowing silk ribbons billowing around her in a moonlit dance. BOTTOM LEFT: floating over an alchemist's workbench a jade cube splitting and transforming into glowing golden geometric shards suspended in mid air. BOTTOM RIGHT: Casket of secrets, a small mysterious black lacquer ornate Chinese treasure chest inlaid with gold, flung open radiating violet and cyan streams of smoke and motes.
+```
+
+### cards2.webp
+
+```text
+TOP LEFT: three little auspicious spirits, a jade sparrow, a gold coin, a vermilion silk knot floating together in the air. TOP RIGHT: three magnificent chestnut horses racing forward out of sweeping black ink and warm golden dust. BOTTOM LEFT: a winding path of glowing golden stone steps climbing through mountain mist to a remote temple at dawn. BOTTOM RIGHT: a divine white crane ascending to the heavens through bright shafts of golden sunlight, dark jagged cliffs below.
+```
+
+### cards3.webp
+
+```text
+TOP LEFT: emerald green embroidered Chinese fortune bag spilling luminous pearls, gold ingots, and gold coins. TOP RIGHT: a huge crimson lacquered Chinese calligraphy brush sweeping red gold ink in a circle, with red silk and falling red maple leaves. No writing. BOTTOM LEFT: an exquisitely carved celestial blue bi disk, round luminous blue jade with central hole and intricate gold inlay, suspended above waves. BOTTOM RIGHT: a closeup of three tall fresh jade bamboo stems and sweeping bold green bamboo leaves in a magical glowing sunlit bamboo grove.
+```
+
+### cards4.webp
+
+```text
+TOP LEFT: delicate golden antique hourglass with flowing luminous gold sand in a misty shadowy pavilion as a single pale lotus blooms beside it. TOP RIGHT: a mischievous white spirit fox half-hidden behind an ornate purple drawstring pouch that glows with magical purple butterflies. BOTTOM LEFT: an elegant bronze Chinese armillary sphere floating amidst glowing blue constellations over an ink mountain. BOTTOM RIGHT: a lone adult black-robed cultivator standing heroically on a sharp cliff peak, rising through an incandescent golden vortex in the clouds, red scarf trailing in the wind.
+```
+
+### cards5.webp
+
+```text
+TOP LEFT: a large radiant transparent quartz prism, dividing shafts of white light into rainbow rays, cliffs and clouds. TOP RIGHT: two majestic Chinese phoenix birds rising together, one is red and gold, one blue and white, wings spread and long spectacular tails. BOTTOM LEFT: a huge ornate dark bronze ancient Taotie ritual cauldron with a large carved face and huge mouth swallowing a vortex of orange energy. BOTTOM RIGHT: a single exquisitely embroidered green silk and gold magical glove, open palm up holding a lucky four leaf clover glowing with enchanted light.
+```
+
+### cards6.webp
+
+```text
+TOP LEFT: a small luminous sapling erupting into a huge magnificent ancient golden tree, leaves and light exploding upwards from cracked stone. TOP RIGHT: an ancient Chinese blacksmith's furnace with bright coals, an anvil and a golden blacksmith hammer in a shower of sparks. BOTTOM LEFT: a golden Chinese cooking spatula over a steaming wok, a swirl of orange flame and delicious vegetables flies up magically. BOTTOM RIGHT: an upright beautiful ornate bronze magic mirror reflecting an identical glowing pale cyan butterfly to the one hovering in front of it, illuminated gems.
+```
+
+### cards7.webp
+
+```text
+TOP LEFT: a vivid scarlet ink calligraphy brush transforming into a flight of glowing golden butterflies, red autumn leaves. No writing. TOP RIGHT: a magical round blue jade disk splitting into tiny golden flying butterflies against dark indigo waves. BOTTOM LEFT: a sheaf of green bamboo transforming into a cloud of glowing golden butterflies and emerald green leaves. BOTTOM RIGHT: a gigantic translucent golden apparition of a wise ancient Chinese immortal with a long beard and flowing robes, manifesting behind a seated adult male disciple viewed from behind in meditation above a sea of clouds and purple stars.
+```

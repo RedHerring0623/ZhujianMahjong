@@ -23,6 +23,7 @@ func _run() -> void:
 	_reforge()
 	_dance()
 	_pandora()
+	_artwork()
 	_opening_gifts()
 	_grab_bag()
 	_carry()
@@ -40,6 +41,35 @@ func _run() -> void:
 	await _new_card_controls()
 	print("Augment rules, animation and input checks: %d failures." % failures)
 	quit(1 if failures else 0)
+
+func _artwork() -> void:
+	var panel := PanelScript.new()
+	panel.font = SystemFont.new()
+	panel.font.font_names = PackedStringArray(["Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC"])
+	root.add_child(panel)
+	var seen := []
+	while true:
+		for choice in panel.get_children():
+			if not choice is PanelScript.Choice:
+				continue
+			var id: int = choice.card_id
+			seen.append(id)
+			check(id > 0 and id <= PanelScript.Choice.ART.size()*4,"draft illustration exists for %d" % id)
+			check(choice.accessibility_description == Augments.rule(id),"card description matches its saved ID")
+			var bounds := PanelScript.Choice.RULE_BOUNDS
+			var text_size := panel.font.get_multiline_string_size(Augments.rule(id),HORIZONTAL_ALIGNMENT_LEFT,bounds.size.x,choice.rule_size)
+			check(text_size.y <= bounds.size.y,"rule fits %s" % Augments.CARDS[id].title)
+		if (panel.page+1)*PanelScript.PAGE_SIZE >= Augments.CARDS.size():
+			break
+		panel._change_page(1)
+	check(seen == Augments.CARDS.keys(),"test gallery covers all cards in display order")
+	panel.free()
+	var motion := Motion.new()
+	for name in ["备战席","潘朵拉的备战席"]:
+		motion.show_augment(Augments.Id.PANDORA,"左家 · "+name+" · 轮转",[],[])
+		check(motion.queue.back().caption == "左家 · 潘朵拉的备战席 · 轮转","expand the bench title only once")
+	motion.marker_layer.free()
+	motion.free()
 
 func _dragons() -> void:
 	var g := Round.new()

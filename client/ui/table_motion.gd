@@ -1,5 +1,7 @@
 extends Node2D
 
+const Ink = preload("res://ui/ink.gd")
+const Choice = preload("res://ui/augment_choice.gd")
 const Art = preload("res://ui/art.gd")
 const Meld = preload("res://ui/meld_motion.gd")
 const MELD_CLACK := preload("res://assets/audio/pung_land.wav")
@@ -82,7 +84,9 @@ func show_meld(seat: int, index: int, caption: String, meld: Dictionary, slot: R
 
 func show_augment(id: int, caption: String, before: Array, after: Array) -> void:
 	if id == Augments.Id.PANDORA and after.is_empty() and caption.ends_with("备战席 · 轮转"):
-		caption = caption.trim_suffix("备战席 · 轮转") + Augments.CARDS[id].title + " · 轮转"
+		var full_title: String = Augments.CARDS[id].title + " · 轮转"
+		if not caption.ends_with(full_title):
+			caption = caption.trim_suffix("备战席 · 轮转") + full_title
 	queue.append({"kind": Kind.AUGMENT, "duration": 1.35, "id": id, "caption": caption,
 		"before": before.duplicate(), "after": after.duplicate()})
 
@@ -121,6 +125,7 @@ func discard_landing() -> Rect2:
 func _draw() -> void:
 	if queue.is_empty():
 		return
+	self_modulate = Color.WHITE
 	var event := queue[0]
 	var t := clampf(elapsed / event.duration, 0, 1)
 	match kind():
@@ -136,25 +141,36 @@ func _draw() -> void:
 func _draw_augment(event: Dictionary, t: float) -> void:
 	var ink: Color = Augments.CARDS[event.id].color
 	var count: int = event.after.size()
-	if count == 0:
-		var width := maxf(260,font.get_string_size(event.caption,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x+48)
-		var banner := Rect2(720-width/2,336-8*sin(t*PI),width,62)
-		Art.box(self,banner,Color("#112e2d"),12,ink)
-		Art.centered(self,font,banner,event.caption,22,ink)
-		return
-	if event.id == Augments.Id.PANDORA:
+	if event.id == Augments.Id.PANDORA and count > 0:
 		Pandora.paint(self,font,bench_flips,wildcard,t)
 		return
-	var area := Layout.augment_tray(count)
-	Art.box(self, area, Color("#112e2d"), 16, ink)
-	Art.centered(self, font, Rect2(area.position, Vector2(area.size.x, 48)), event.caption, 22, ink)
+	# Only animate information recorded for this viewer. Other seats can get a
+	# caption without any tiles, even when the same effect changes our own hand.
+	var width := maxf(Layout.augment_tray(count).size.x,font.get_string_size(event.caption,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x+56)
+	var h := 144.0 if count > 0 else 105.0
+	var box := Rect2(720-width/2+0.75*(h-20),368-h/2,width,h)
+	var offset := 1.0-smoothstep(0,0.18,t)
+	var fade := smoothstep(0.86,1,t)
+	var shift := Vector2(0,offset*26-fade*14)
+	var alpha := (1.0-offset)*(1.0-fade)
+	self_modulate = Color(Color.WHITE,alpha)
+	var label_height := 56.0 if count > 0 else h
+	var image := Rect2(box.position+shift+Vector2(-1.5*h+40,10),Vector2(1.5*(h-20),h-20))
+	var panel := Rect2(box.position+shift,box.size).grow_side(SIDE_LEFT,image.size.x)
+	Ink.panel(self,panel,Color(Ink.INK,0.98),ink)
+	Choice.paint_scene(self,event.id,image,t*12)
+	draw_rect(image,Color(ink,0.87),false,1.4)
+	Art.centered(self,font,Rect2(box.position+shift,Vector2(width,label_height)),event.caption,22,ink)
+	for i in range(18):
+		var pos := Vector2(image.position.x+image.size.x*(0.5+0.42*sin(i*97)),image.end.y-image.size.y*fposmod(i*0.68+t,1.0))
+		Ink.diamond(self,pos,2,Color(Ink.PAPER,alpha*0.82))
 	for i in range(count):
 		var u := clampf((t - 0.18 * i / maxi(1,count - 1)) / 0.70, 0, 1)
-		var target := Layout.augment_slot(i, count).get_center()
+		var target := Layout.augment_slot(i, count).get_center()+shift+Vector2(image.size.x/2,0)
 		var tile: int = event.after[i]
 		var size := Vector2(40, 55)
 		if event.id == Augments.Id.DRAGONS:
-			target.y -= sin(u * PI) * 40
+			target.y -= sin(u * PI) * 14
 			size *= 0.62 + 0.38 * u
 		elif event.id == Augments.Id.LAST_DANCE:
 			target = Layout.WALL.lerp(target, ease(u, 0.38))

@@ -68,17 +68,6 @@ static func prompts(canvas: CanvasItem, font: Font, last: String, hint: String, 
 	Ink.diamond(canvas,Vector2(edge-width+27,615),4.0,tint)
 	Art.centered(canvas,font,Rect2(edge-width+18,588,width-35,54),hint,19,tint)
 
-func draw_bamboo(canvas: CanvasItem, origin: Vector2, direction: int) -> void:
-	var ink := Color("#376455")
-	for i in range(3):
-		var base := origin + Vector2(i * 11, i * 2) * direction
-		var step := Vector2(6 + i * 4, -16 + i * 2) * direction
-		for joint in range(5-i):
-			var node := base + step * joint
-			canvas.draw_line(node + step * 0.08, node + step * 0.94, ink, 1.5, true)
-			var branch := Vector2(15 if joint % 2 == 0 else -8, -9) * direction
-			Art.leaf(canvas, node + step * 0.76, branch, ink)
-
 func _draw_compass(canvas: CanvasItem, font: Font, wall: int, dealer: int, turn: int) -> void:
 	for i in range(4):
 		var angle := float(i)*PI/2

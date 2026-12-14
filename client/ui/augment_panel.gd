@@ -36,10 +36,10 @@ const ICONS := {
 	Augments.Id.ORACLE: preload("res://assets/augments/stargaze.png"),
 }
 const Choice = preload("res://ui/augment_choice.gd")
-const Felt = preload("res://ui/table_felt.gd")
+const Ink = preload("res://ui/ink.gd")
 const PAGE_SIZE := 3
 const CARD_GAP := 38
-var felt := Felt.new()
+var brush := SystemFont.new()
 var selecting := false
 var submitted := false
 var status: Label
@@ -53,17 +53,15 @@ var font: Font
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	brush.font_names = PackedStringArray(Ink.BRUSH_FONTS)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_choices()
 
 func _draw() -> void:
 	var bounds := Rect2(Vector2.ZERO, size)
-	draw_rect(bounds, Color("#0b2520"))
-	draw_texture_rect(felt.table_light, bounds, false)
-	felt.draw_bamboo(self, Vector2(284, 291), 1)
-	felt.draw_bamboo(self, Vector2(1156, 609), -1)
-	for x in [445, 813]:
-		draw_line(Vector2(x, 70), Vector2(x + 182, 70), Art.LINE, 1, true)
+	draw_texture_rect(Ink.LAKE,bounds,false,Color(0.72,0.91,1.0))
+	draw_rect(bounds,Color("#02142362"))
+	Ink.rule(self,Vector2(720,69),295,Ink.LINE,138)
 
 func _label(value: String, pos: Vector2, extent: Vector2, font_size: int, ink: Color) -> Label:
 	var node := Label.new()
@@ -73,7 +71,7 @@ func _label(value: String, pos: Vector2, extent: Vector2, font_size: int, ink: C
 	node.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	node.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	node.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	node.add_theme_font_override("font", font)
+	node.add_theme_font_override("font",brush if font_size >= 28 else font)
 	node.add_theme_font_size_override("font_size", font_size)
 	node.add_theme_color_override("font_color", ink)
 	node.mouse_filter = MOUSE_FILTER_IGNORE
@@ -87,20 +85,16 @@ func _button(caption: String, rect: Rect2, action: Callable, ink := Art.GOLD) ->
 	b.size = rect.size
 	b.add_theme_font_override("font", font)
 	b.add_theme_font_size_override("font_size", 20)
-	for state in ["normal","hover","pressed","focus"]:
-		var skin := StyleBoxFlat.new()
-		skin.set_corner_radius_all(9)
-		skin.set_border_width_all(1)
-		skin.border_color = ink
-		skin.bg_color = Color("#21473f") if state == "normal" else Color("#326257")
-		b.add_theme_stylebox_override(state, skin)
+	for state in ["normal","hover","pressed","focus","disabled"]:
+		b.add_theme_stylebox_override(state,Ink.skin(state))
+	b.add_theme_color_override("font_color",ink)
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	b.pressed.connect(action)
 	add_child(b)
 	return b
 
 func _build_choices() -> void:
-	_label("选择海克斯", Vector2(570, 42), Vector2(300, 54), 34, Art.IVORY)
+	_label("选择海克斯", Vector2(570, 42), Vector2(300, 54), 39, Ink.PAPER)
 	status = _label("", Vector2(270, 94), Vector2(900, 30), 17, Art.DIM)
 	if online:
 		update_ready(ready_count)
@@ -116,7 +110,6 @@ func _build_choices() -> void:
 		choice.card_id = id
 		choice.tier = Augments.CARDS[id].tier
 		choice.font = font
-		choice.emblem = ICONS[id]
 		choice.pressed.connect(_choose.bind(choice))
 		add_child(choice)
 		choice.set_anchors_and_offsets_preset(PRESET_CENTER, PRESET_MODE_KEEP_SIZE)

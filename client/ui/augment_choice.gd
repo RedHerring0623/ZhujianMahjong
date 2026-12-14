@@ -3,20 +3,33 @@ extends Button
 const Art = preload("res://ui/art.gd")
 const Cards = preload("res://game/augments.gd")
 const FACE_SIZE := Vector2(352, 520)
-const RULE_BOUNDS := Rect2(40, 300, 272, 126)
-const FRAME_SCALE := 0.38
-const FRAMES := [
-	preload("res://assets/augments/frames/silver.webp"),
-	preload("res://assets/augments/frames/gold.webp"),
-	preload("res://assets/augments/frames/prismatic.webp"),
+const Ink = preload("res://ui/ink.gd")
+const RULE_BOUNDS := Rect2(32,296,288,154)
+const ART := [
+	preload("res://assets/ink/cards1.webp"),preload("res://assets/ink/cards2.webp"),
+	preload("res://assets/ink/cards3.webp"),preload("res://assets/ink/cards4.webp"),
+	preload("res://assets/ink/cards5.webp"),preload("res://assets/ink/cards6.webp"),
+	preload("res://assets/ink/cards7.webp"),
 ]
-const TINTS := [Color("#d0dbd9"), Color("#efcd82"), Color("#dec9ff")]
+const TINTS := [Color("#c4e1e8"),Color("#f4cd78"),Color("#dcb8ff")]
+const RANK := ["白银","黄金","棱彩"]
+const BASE := [Color("#102a32"),Color("#25221c"),Color("#211e34")]
+
+# Images are in saved ID order, independent of the offer order and test pagination.
+static func paint_scene(canvas: CanvasItem, id: int, area: Rect2, margin := 0.0) -> void:
+	var index := id-1
+	if index < 0 or index >= ART.size()*4:
+		return
+	var sheet: Texture2D = ART[index/4]
+	var cell := sheet.get_size()/2
+	var origin := Vector2(index%2,(index/2)%2)*cell
+	var crop := Rect2(origin,cell).grow(-6.0-margin)
+	canvas.draw_texture_rect_region(sheet,area,crop)
 
 var card_id: int
 var tier: int
-var emblem: Texture2D
 var font: Font
-var frame := StyleBoxTexture.new()
+var brush := SystemFont.new()
 var highlight := 0.0:
 	set(value):
 		highlight = value
@@ -31,11 +44,7 @@ var motion: Tween
 func _ready() -> void:
 	size = FACE_SIZE
 	pivot_offset = size / 2
-	frame.texture = FRAMES[tier]
-	frame.set_texture_margin(SIDE_LEFT, 250)
-	frame.set_texture_margin(SIDE_RIGHT, 250)
-	frame.set_texture_margin(SIDE_TOP, 145)
-	frame.set_texture_margin(SIDE_BOTTOM, 145)
+	brush.font_names = PackedStringArray(Ink.BRUSH_FONTS)
 	tooltip_text = Cards.CARDS[card_id].title
 	accessibility_name = tooltip_text
 	accessibility_description = Cards.rule(card_id)
@@ -51,25 +60,41 @@ func _ready() -> void:
 
 func _draw() -> void:
 	var tint: Color = TINTS[tier]
-	# Rotate the bamboo rails and nine-slice the frame to preserve the corner leaves.
-	draw_set_transform(Vector2(size.x, 0), PI / 2, Vector2.ONE * FRAME_SCALE)
-	draw_style_box(frame, Rect2(Vector2.ZERO, Vector2(size.y, size.x) / FRAME_SCALE))
-	draw_set_transform(Vector2.ZERO)
-	var badge := Rect2(size.x / 2 - 58, 85, 116, 116)
+	var center := size.x/2
+	var box := Rect2(Vector2.ZERO,size)
+	draw_rect(box.grow(6),Color(tint,highlight*0.18))
+	draw_rect(box.grow(2),Color(tint,highlight*0.63))
+	Ink.panel(self,box,BASE[tier],tint)
+	var picture := Rect2(10,10,size.x-20,222)
+	paint_scene(self,card_id,picture,highlight*11)
+	var edge := picture.end.y
+	var fade := Color(BASE[tier],0)
+	draw_polygon(PackedVector2Array([Vector2(10,edge-60),picture.end-Vector2(0,60),picture.end,Vector2(10,edge)]),
+		PackedColorArray([fade,fade,BASE[tier],BASE[tier]]))
+	var valley := Rect2(9,382,size.x-18,129)
+	var mountain := Ink.LAKE.get_size()
+	draw_texture_rect_region(Ink.LAKE,valley,Rect2(mountain*Vector2(0,0.6),mountain*Vector2(1,0.4)),Color(1,1,1,0.40))
+	draw_polygon(PackedVector2Array([valley.position,Vector2(valley.end.x,382),valley.end,Vector2(9,511)]),
+		PackedColorArray([BASE[tier],BASE[tier],fade,fade]))
+	Art.centered(self,brush,Rect2(15,213,size.x-30,57),Cards.CARDS[card_id].title,33,Ink.PAPER)
+	Ink.rule(self,Vector2(center,276),center-32,Color(tint,0.8))
+	var baseline := RULE_BOUNDS.position+Vector2(0,font.get_ascent(rule_size))
+	draw_multiline_string(font,baseline,accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.IVORY)
+	Ink.rule(self,Vector2(center,470),77,Color(tint,0.73),34)
+	Art.centered(self,brush,Rect2(0,451,size.x,38),RANK[tier],22,tint)
 	if highlight > 0.0:
-		Art.box(self, badge.grow(4), Color(tint, highlight * 0.16), 12, Color(tint, highlight * 0.72))
-	Art.box(self, badge, Color("#102c24"), 9, Color(tint, 0.5))
-	draw_texture_rect(emblem, badge.grow(-10), false)
-	Art.centered(self, font, Rect2(15, 215, size.x - 30, 51), Cards.CARDS[card_id].title, 30, Art.IVORY)
-	draw_line(Vector2(51, 282), Vector2(size.x - 51, 282), Color(tint, 0.45), 1)
-	var baseline := RULE_BOUNDS.position + Vector2(0, font.get_ascent(rule_size))
-	draw_multiline_string(font, baseline, accessibility_description, HORIZONTAL_ALIGNMENT_LEFT, RULE_BOUNDS.size.x, rule_size, -1, Art.IVORY)
+		for i in range(12):
+			var u := fposmod(i*0.75488+highlight*0.26,1.0)
+			var pos := Vector2(26+i*27,224-135*u)
+			Ink.diamond(self,pos,2.2,Color(tint,sin(PI*u)*highlight))
 	if sweep > 0.0:
-		var x := lerpf(18, size.x - 18, sweep)
-		var opacity := sin(PI * sweep)
-		for y in [5, size.y - 5]:
-			draw_line(Vector2(x - 16, y), Vector2(x + 16, y), Color(tint, opacity), 3, true)
-			draw_circle(Vector2(x, y), 4, Color(Color.WHITE, opacity), true, -1, true)
+		var x := lerpf(48,size.x-48,sweep)
+		var opacity := sin(PI*sweep)
+		for y in [5,size.y-5]:
+			draw_line(Vector2(x-16,y),Vector2(x+16,y),Color(tint,opacity),3,true)
+			draw_circle(Vector2(x,y),4,Color(Color.WHITE,opacity),true,-1,true)
+		var streak := PackedVector2Array([Vector2(x+5,10),Vector2(x+38,10),Vector2(x-5,210),Vector2(x-38,210)])
+		draw_colored_polygon(streak,Color(1,0.94,0.64,0.24*opacity))
 
 func _animate() -> Tween:
 	if motion:
