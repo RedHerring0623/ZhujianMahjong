@@ -1,5 +1,7 @@
 extends Control
 
+const Ink = preload("res://ui/ink.gd")
+const Felt = preload("res://ui/table_felt.gd")
 const ListenPicker = preload("res://ui/listen_picker.gd")
 var waiting_self_win := false
 const ItemBar = preload("res://ui/item_bar.gd")
@@ -26,7 +28,7 @@ var font := SystemFont.new()
 var heading := SystemFont.new()
 var controls := Control.new()
 var motion := Motion.new()
-var felt := preload("res://ui/table_felt.gd").new()
+var felt := Felt.new()
 var rules_open := false
 var fans_open := false
 var local_claims := []
@@ -45,7 +47,7 @@ var tray := AugmentTray.new()
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC"])
-	heading.font_names = PackedStringArray(["STZhongsong", "SimSun", "Noto Serif CJK SC"])
+	heading.font_names = PackedStringArray(Ink.BRUSH_FONTS)
 	add_child(motion.marker_layer)
 	add_child(controls)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -362,17 +364,13 @@ func _button(caption: String, rect: Rect2, action: Callable, primary := false) -
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	b.add_theme_font_override("font", font)
 	b.add_theme_font_size_override("font_size", 18)
-	for state in ["normal", "hover", "pressed", "focus"]:
-		var skin := StyleBoxFlat.new()
-		skin.set_corner_radius_all(7)
-		skin.set_border_width_all(1)
-		skin.border_color = Art.GOLD if state == "focus" or primary else Art.LINE
-		skin.bg_color = (Art.GOLD if state == "normal" else Color("#edcf8d")) if primary else (Color("#193b32") if state == "normal" else Color("#2a5145"))
-		if state == "focus":
-			skin.draw_center = false
-		b.add_theme_stylebox_override(state, skin)
-	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(state, Color("#1d382d") if primary else CREAM)
+	if primary:
+		Ink.primary_button(b)
+	else:
+		for state in ["normal","hover","pressed","focus","disabled"]:
+			b.add_theme_stylebox_override(state,Ink.skin(state))
+		for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+			b.add_theme_color_override(state,CREAM)
 	b.pressed.connect(action)
 	controls.add_child(b)
 	return b
@@ -434,9 +432,9 @@ func _refresh() -> void:
 	if settlement != null and not settlement.opening_fans.is_empty() and settlement.intro.visible:
 		_button("跳过动画", Rect2(1158,812,200,50), settlement.finish)
 		return
-	_button("主菜单",Rect2(1268,863,115,34),func(): get_tree().change_scene_to_file("res://menu.tscn"))
-	_button("玩法说明", Rect2(1266, 24, 122, 41), _toggle_rules)
-	_button("测试模式" if normal_game == null else "重选海克斯", Rect2(754,24,145,41), _show_tests)
+	_button("主菜单",Rect2(1268,861,120,35),func(): get_tree().change_scene_to_file("res://menu.tscn"))
+	_button("玩法说明", Rect2(1266, 20, 122, 41), _toggle_rules)
+	_button("测试模式" if normal_game == null else "重选海克斯", Rect2(754,20,145,41), _show_tests)
 	if game.phase == Round.Phase.FINISHED and not busy:
 		if settlement.payment_visible:
 			_button("开始下一局", Rect2(1158,812,200,50), _continue_hand, true)
@@ -687,15 +685,8 @@ func _draw() -> void:
 			draw_rect(Rect2(Vector2.ZERO, size), Color("#102b25"))
 			_draw_rules_overlay()
 		return
-	draw_rect(Rect2(0, 0, 1440, 900), Color("#0c201e"))
-	# Bamboo seal and masthead.
-	Art.box(self, Rect2(49, 22, 42, 44), Color("#d2b77e"), 8)
-	for i in range(3):
-		var p := Vector2(61 + i * 8, 53 - i * 2)
-		draw_line(p, p + Vector2(1, -20), Color("#214737"), 2, true)
-		draw_line(p + Vector2(0, -9), p + Vector2(5, -14), Color("#214737"), 2, true)
-	Art.label(self, heading, Vector2(108, 57), "竹间麻将", 34, CREAM)
-	draw_line(Vector2(271, 32), Vector2(271, 57), Art.LINE, 1)
+	Felt.surround(self)
+	Felt.masthead(self,heading)
 	Art.label(self, font, Vector2(294, 51), "四人牌桌" if normal_game == null else Augments.CARDS[game.augment].title, 18, Art.DIM)
 	if game.wildcard >= 0:
 		Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
@@ -705,7 +696,6 @@ func _draw() -> void:
 	for seat in range(1,4):
 		_draw_opponent(seat, Layout.SEAT_POS[seat])
 	motion.paint_tiles(self,game.phase == Round.Phase.CARRY)
-	Art.label(self, font, Vector2(85, 622), motion.shown.last, 17, Color("#b0c8b8"))
 	var human_turn := game.turn == 0 and game.phase == Round.Phase.DISCARD
 	var status := "等待出牌"
 	if not motion.actions_ready():
@@ -730,7 +720,7 @@ func _draw() -> void:
 		status = "请出牌"
 	elif game.phase == Round.Phase.CLAIM:
 		status = "等待应牌"
-	Art.label(self, font, Vector2(1120, 622), status, 18, Art.GOLD, 234, HORIZONTAL_ALIGNMENT_RIGHT)
+	Felt.prompts(self,font,motion.shown.last,status,human_turn or not local_claims.is_empty())
 	Art.label(self, heading, Vector2(55, 725), "我的手牌", 30, CREAM)
 	if game.has_card(0,Augments.Id.PANDORA) and motion.bench_flips.is_empty():
 		Art.label(self,font,Vector2(43,755),"备战席",15,Art.DIM)
@@ -753,14 +743,13 @@ func _draw() -> void:
 		Art.label(self,font,Vector2(420,722),"从手牌和副露中拖入五张，带到下一盘",18,Art.DIM)
 	elif game.phase == Round.Phase.CONVERT:
 		Art.label(self,font,Vector2(420,722),"点击手牌或备战席的牌变为癞子" if game.has_card(0,Augments.Id.PANDORA) else "点击一张手牌，变为本局癞子",18,Art.DIM)
-	draw_line(Vector2(56, 871), Vector2(1384, 871), Color("#294139"), 1)
 	if rules_open:
 		_draw_rules_overlay()
 
 func _draw_rules_overlay() -> void:
 	if fans_open:
 		draw_rect(Rect2(0, 0, 1440, 900), Color(0.02,0.06,0.05,0.84))
-		Art.box(self, Rect2(286,91,868,713), Color("#14342c"), 18, Art.GOLD)
+		Ink.panel(self,Rect2(286,91,868,713))
 		Art.label(self, heading, Vector2(345,166), "国标 81 番", 38, CREAM)
 	else:
 		_draw_rules()
@@ -768,11 +757,11 @@ func _draw_rules_overlay() -> void:
 func _draw_opponent(seat: int, pos: Vector2) -> void:
 	var active: bool = seat == motion.active_seat() and game.phase != Round.Phase.FINISHED
 	var text := "%s · %s   %d 花   %d 分" % [SEATS[seat], game.seat_name(seat), motion.shown.flowers[seat].size(), game.scores[seat]]
-	Art.centered(self, font, Rect2(pos - Vector2(118,17), Vector2(236,34)), text, 19, Art.GOLD if active else CREAM)
+	Felt.opponent(self,font,pos,text,active)
 
 func _draw_rules() -> void:
 	draw_rect(Rect2(0,0,1440,900), Color(0.02,0.06,0.05,0.80))
-	Art.box(self, Rect2(360, 149, 720, 570), Color("#14342c"), 18, Art.GOLD)
+	Ink.panel(self,Rect2(360,149,720,570))
 	Art.label(self, heading, Vector2(414, 227), "牌桌玩法", 39, CREAM)
 	var lines := [
 		["用牌", "144 张，含八张花。摸花亮出并从牌尾补牌。"],

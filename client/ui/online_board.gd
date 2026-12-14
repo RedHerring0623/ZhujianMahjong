@@ -20,7 +20,8 @@ const CardPanel = preload("res://ui/augment_panel.gd")
 const ACTIONS := {"pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
 const Motion = preload("res://ui/table_playback.gd")
 var motion := Motion.new()
-var felt := preload("res://ui/table_felt.gd").new()
+const Felt = preload("res://ui/table_felt.gd")
+var felt := Felt.new()
 const Settlement = preload("res://ui/settlement.gd")
 var settlement: Settlement
 var settled_round := -1
@@ -236,7 +237,10 @@ func _update_hover() -> void:
 
 func _seat_title(owner: int) -> String:
 	var wind: String = Tiles.WINDS[posmod(owner-int(g.dealer),4)]
-	return "%s  %s  %d 分 · %d 花" % [wind,room.members[owner].name,g.scores[owner],g.flowers[owner].size()]
+	var nickname: String = room.members[owner].name
+	if owner != int(g.seat) and nickname.length() > 6:
+		nickname = nickname.left(5)+"…"
+	return "%s  %s  %d 分 · %d 花" % [wind,nickname,g.scores[owner],g.flowers[owner].size()]
 
 func _update_badges() -> void:
 	var pools: Array = g.get("seat_cards",[])
@@ -260,28 +264,28 @@ func _update_badges() -> void:
 				badge.progress[card] = "累计 +%d 番" % g.get("bonus",0)
 		else:
 			var pos: Vector2 = Layout.SEAT_POS[_relative(owner)]
-			var width := minf(280,font.get_string_size(_seat_title(owner),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x)
+			var width := Felt.player_width(font,_seat_title(owner))
 			place(badge,pos.x-width/2-37,pos.y-16,32,32)
 
 func _draw() -> void:
 	if g.is_empty(): return
-	Art.label(self,heading,Vector2(56,68),"竹间麻将",38,Art.IVORY)
-	Art.label(self,font,Vector2(265,64),"房间 %s    /    第 %d / %d 局" % [room.code,g.number,g.get("total_hands",3)],22,Art.DIM)
+	Felt.surround(self)
+	Felt.masthead(self,heading)
+	Art.label(self,font,Vector2(288,51),"房间 %s   ·   第 %d / %d 局" % [room.code,g.number,g.get("total_hands",3)],20,Art.DIM)
 	if g.stage != "play": return
-	Art.face(self,Rect2(1132,24,32,43),g.wildcard)
-	Art.label(self,font,Vector2(1179,58),"癞子 · "+Tiles.title(g.wildcard),20,Art.IVORY)
+	Art.face(self,Rect2(1132,17,32,43),g.wildcard)
+	Art.label(self,font,Vector2(1179,51),"癞子 · "+Tiles.title(g.wildcard),20,Art.IVORY)
 	felt.paint(self,font,g.wall,_relative(g.dealer),motion.active_seat())
 	for abs_seat in range(4):
 		var rel := posmod(abs_seat-int(g.seat),4)
 		var title := _seat_title(abs_seat)
 		if rel != 0:
 			var pos: Vector2 = Layout.SEAT_POS[rel]
-			Art.centered(self,font,Rect2(pos-Vector2(140,17),Vector2(280,34)),title,18,Art.GOLD if motion.active_seat()==rel else Art.IVORY)
+			Felt.opponent(self,font,pos,title,motion.active_seat()==rel)
 		else:
-			Art.label(self,font,Vector2(55,686),title,20,Art.IVORY)
+			Art.label(self,font,Vector2(55,710),title,20,Art.IVORY)
 	motion.paint_tiles(self)
-	Art.label(self,font,Vector2(75,623),g.last,19,Art.DIM)
-	Art.label(self,font,Vector2(896,623),hint(),21,Art.GOLD,455,HORIZONTAL_ALIGNMENT_RIGHT)
+	Felt.prompts(self,font,g.last,hint(),g.actor==g.seat or not g.claims.is_empty())
 
 func hint() -> String:
 	if not motion.actions_ready():
@@ -343,6 +347,8 @@ func toggle(index: int, limit: int) -> void:
 
 func _claim_button(actions: Control, caption: String, choice: Dictionary, callback: Callable) -> void:
 	var b := button(actions,caption,callback)
+	if choice.kind == "win":
+		Ink.primary_button(b)
 	var faces := Art.claim_tiles(choice,g.offered)
 	if not faces.is_empty():
 		var width := font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x
@@ -387,7 +393,8 @@ func table_controls() -> void:
 	var actions := HFlowContainer.new()
 	actions.alignment = FlowContainer.ALIGNMENT_END
 	controls.add_child(actions)
-	place(actions,440,545 if g.claims.size() > 5 else 653,924,105)
+	var action_y := 682 if g.claims.size() + g.kongs.size() <= 3 else 653
+	place(actions,440,545 if g.claims.size() > 5 else action_y,924,105)
 	var own: bool = g.actor == g.seat
 	if own and not g.get("preview", []).is_empty():
 		var stars := Stargaze.new()
@@ -409,7 +416,8 @@ func table_controls() -> void:
 		button(actions,"听牌",_open_listen)
 	if g.win and g.get("listening",false):
 		button(actions,"跳过自摸",send.bind("skip_win"))
-	if g.win: button(actions,"自摸胡牌",choose_win.bind(-1))
+	if g.win:
+		Ink.primary_button(button(actions,"自摸胡牌",choose_win.bind(-1)))
 	for i in range(g.kongs.size()):
 		var kong: Dictionary = g.kongs[i]
 		_claim_button(actions,ACTIONS[kong.kind],kong,send.bind("kong",i))

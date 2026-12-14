@@ -194,11 +194,15 @@ func render() -> void:
 		confirm.confirmed.connect(func(): request("end_match",{"code":board.room.code,"rev":int(board.room.rev)}))
 		page.add_child(confirm)
 		end_button = button(page,"提前结束对局",func(): confirm.popup_centered())
-		place(end_button,44,848,192,46)
+		end_button.add_theme_font_size_override("font_size",17)
+		end_button.custom_minimum_size.y = 35
+		place(end_button,37,861,151,35)
 		end_button.visible = room.get("can_end_match",false)
 		var away := button(page,"暂离牌桌",func(): get_tree().change_scene_to_file("res://menu.tscn"))
 		away.tooltip_text = "座位会保留，重新登录即可回来"
-		place(away,1244,847,150,48)
+		away.add_theme_font_size_override("font_size",17)
+		away.custom_minimum_size.y = 35
+		place(away,1268,861,120,35)
 		return
 	var mast := label(page,"竹间麻将·联机对战",32,Ink.PAPER)
 	mast.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
