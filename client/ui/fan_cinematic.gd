@@ -1,5 +1,6 @@
 extends Node2D
 
+const Ink = preload("res://ui/ink.gd")
 const Art = preload("res://ui/art.gd")
 const Guide = preload("res://game/fan_guide.gd")
 const PAINT = preload("res://ui/fan_painting.gdshader")
@@ -79,9 +80,8 @@ func play_at(name_text: String, fan: int, t: float) -> void:
 	show()
 
 func _draw() -> void:
-	draw_rect(Rect2(0,337,1440,426),Color("#0c251f"))
-	for y in [337,762]:
-		draw_line(Vector2(74,y),Vector2(1366,y),Color("#937e50"),1,true)
+	draw_rect(Rect2(0,337,1440,426),Ink.SHADE)
+	Ink.panel(self,Rect2(43,338,1354,424),Ink.INK,Ink.LINE)
 
 func _draw_inscription() -> void:
 	Art.label(inscription,brush,Vector2(0,69),key,69,Color("#fff0ce"))

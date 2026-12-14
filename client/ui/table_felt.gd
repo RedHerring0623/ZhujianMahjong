@@ -36,10 +36,13 @@ static func masthead(canvas: CanvasItem, heading: Font) -> void:
 	Ink.diamond(canvas,Vector2(267,41),3.5,Ink.GOLD)
 
 func paint(canvas: CanvasItem, font: Font, wall: int, dealer: int, turn: int) -> void:
+	surface(canvas)
+	_draw_compass(canvas,font,wall,dealer,turn)
+
+func surface(canvas: CanvasItem) -> void:
 	Ink.panel(canvas,TABLE,Ink.INK,Color("#a88f5b"))
 	canvas.draw_texture_rect(Ink.LAKE,TABLE.grow(-7),false)
 	canvas.draw_texture_rect(table_light,TABLE.grow(-7),false,Color(0.6,1.0,1.0,0.57))
-	_draw_compass(canvas,font,wall,dealer,turn)
 
 # Keep even a long network nickname clear of the adjacent river and badge.
 static func player_width(font: Font, title: String) -> float:

@@ -1,6 +1,6 @@
 # 水墨原画
 
-以下素材由内置 imagegen 工具生成，原图随项目保存在 [client/assets/ink](../client/assets/ink)。标题与笔触使用透明底。游戏内的文字、动效、指示和按钮由 Godot 单独绘制。
+以下素材由内置 imagegen 工具生成，游戏贴图保存在 [client/assets/ink](../client/assets/ink)。标题与笔触使用透明底。游戏内的文字、动效、指示和按钮由 Godot 单独绘制。
 
 ## summit.png
 
@@ -82,4 +82,12 @@ TOP LEFT: a small luminous sapling erupting into a huge magnificent ancient gold
 
 ```text
 TOP LEFT: a vivid scarlet ink calligraphy brush transforming into a flight of glowing golden butterflies, red autumn leaves. No writing. TOP RIGHT: a magical round blue jade disk splitting into tiny golden flying butterflies against dark indigo waves. BOTTOM LEFT: a sheaf of green bamboo transforming into a cloud of glowing golden butterflies and emerald green leaves. BOTTOM RIGHT: a gigantic translucent golden apparition of a wise ancient Chinese immortal with a long beard and flowing robes, manifesting behind a seated adult male disciple viewed from behind in meditation above a sea of clouds and purple stars.
+```
+
+## [night.webp](night.webp)
+
+用于 Blender 的远景，游戏仅播放成片。
+
+```text
+Use case: stylized-concept. Extra wide panoramic 2:1 original matte painting for a 3D animated Chinese fantasy film. An awe-inspiring mythical mountain lake at blue hour, seen from a camera just above the water. Still water level at the very bottom (bottom 12 percent), horizon horizontally level. Breathtaking steep jagged mountain ranges carpeted with ancient pine forests, receding into glowing pale mist, dark temple silhouettes with little glowing amber lanterns high on the steep cliffs on the left and right third. Just a sliver of their reflection in the bottom edge of the frame. Middle is open distant mist and mountain silhouettes visible far behind. A large but distant golden full moon hovers roughly a third from the top, slightly right of center, cutting intensely luminous golden light through twisting fog. Streaks of thin gold cloud wisps and distant stars in a rich indigo and deep bluegreen night sky. A dreamy, divine world with grand scale, filmic lighting, subtle watercolor black ink strokes and fine delicate fine linework, premium xianxia worldbuilding concept art. Rich contrast. Color palette deep ink teal, midnight blue, warm gold moonlight and sky reflections. The image is the distant background only, clear panorama with no foreground objects, no closeups, no lotus, no flowers, no people or animals, no titles, no writing or numbers, no typography, no UI. Full bleed, no borders, 2:1 landscape.
 ```

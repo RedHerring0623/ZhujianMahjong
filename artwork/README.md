@@ -1,0 +1,28 @@
+# 竹间麻将美术源文件
+
+客户端只读 `client/assets/` 下的成品。运行游戏无需安装 Blender、Python 或 FFmpeg。本目录用于复刻牌身转面、三维短片和配乐。菜单、桌布、海克斯与远景原画的来源和生成提示词见 [prompts.md](prompts.md)。
+
+## 烘焙麻将牌
+
+在仓库根目录运行以下命令。制作环境为 Blender 5.3.1、Cycles。脚本检测 GPU 渲染设备，也可以用 CPU。
+
+```sh
+blender --background --factory-startup --python-exit-code 1 -P artwork/tiles.py
+```
+
+脚本写入 `client/assets/tiles/jade.png`。每帧 256 × 320，共 7 列 5 行，从牌背翻至牌面。若改相机俯角、牌厚或图集尺寸，需要同步 [art.gd](../client/ui/art.gd) 中的投影坐标。实时牌面仍使用项目的原有贴图，避免为每种牌面保存整套动画。
+
+## 重制番型演出
+
+以九莲宝灯为例，先在低分辨率检查几帧，确认构图后再渲染正片。预览写入 `build/films/lotus/proof/`，与正片隔离。每帧由指定帧号直接计算，可以跳帧检查。
+
+```sh
+blender --background --factory-startup --python-exit-code 1 -P artwork/films.py -- lotus --frames 1,16,42,78,102 --width 768 --samples 6
+blender --background --factory-startup --python-exit-code 1 -P artwork/films.py -- lotus --samples 22
+python artwork/encode.py lotus
+godot --headless --path client --import
+```
+
+编码脚本使用 Python 3、NumPy 和带 libtheora、libvorbis 的 FFmpeg，可传 `--ffmpeg` 指定程序路径。脚本检查全部 102 张 PNG，合成 48 kHz 立体声，编码后做一遍完整解码，再写入 `client/assets/settlement/limit/`。原始帧、中间音频、预览均留在被 Git 忽略的 `build/films/`。
+
+正片为 1440 × 900、24 帧/秒、4.25 秒。画面上部留给主角，番名和本局手牌由 [limit_opening.gd](../client/ui/limit_opening.gd) 在播放时叠加，底部约 40% 的区域需留有余地。片长与脚本的 `FILM_TIME` 保持一致。

@@ -1,6 +1,8 @@
 extends Node2D
 
 const Art = preload("res://ui/art.gd")
+const Felt = preload("res://ui/table_felt.gd")
+const Ink = preload("res://ui/ink.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const Tiles = preload("res://game/tiles.gd")
 const Round = preload("res://game/round.gd")
@@ -10,9 +12,11 @@ var font: Font
 var brush: Font
 var age := 0.0
 var backdrop := Node2D.new()
+var felt := Felt.new()
 var glow := GradientTexture2D.new()
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(backdrop)
 	backdrop.show_behind_parent = true
 	backdrop.draw.connect(_draw_backdrop)
@@ -34,10 +38,12 @@ func _draw_backdrop() -> void:
 	backdrop.draw_rect(Rect2(0,0,1440,900), Color(0.01,0.05,0.04,0.55))
 
 func draw_background(canvas: Node2D) -> void:
-	canvas.draw_rect(Rect2(0,0,1440,900), Color("#0c211d"))
-	Art.box(canvas, Rect2(40,88,1360,574), Color("#18443a"), 23, Color("#5b6f51"))
-	Art.box(canvas, Rect2(52,100,1336,550), Color("#163f35"), 17, Color("#446854"))
-	Art.label(canvas, brush, Vector2(66,60), "竹间麻将", 33, Art.IVORY)
+	Felt.surround(canvas)
+	Felt.masthead(canvas,brush)
+	felt.surface(canvas)
+	canvas.draw_circle(Felt.CENTER,72,Ink.SHADE,true,-1,true)
+	canvas.draw_texture_rect(Felt.COMPASS,Rect2(Felt.CENTER-Vector2(74,74),Vector2(148,148)),false)
+	Art.centered(canvas,brush,Rect2(Felt.CENTER-Vector2(34,34),Vector2(68,68)),"和",44,Ink.GOLD)
 	Art.label(canvas, font, Vector2(1090,54), "%s风圈　·　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number], 19, Art.GOLD)
 	_draw_table_tiles(canvas)
 

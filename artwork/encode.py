@@ -1,0 +1,133 @@
+"""Mix the original short musical cues and package the Blender frames for Godot."""
+
+import argparse
+import math
+import shutil
+import subprocess
+import wave
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+SAMPLE_RATE = 48000
+DURATION = 4.25
+FRAMES = 102
+MELODIES = {
+    "lotus": [74, 81, 83, 86, 90, 93, 95, 98, 102],
+    "winds": [67, 74, 79, 86],
+    "dragons": [62, 69, 74, 76, 81, 83],
+    "koi": [74, 78, 81, 83, 81, 86, 90],
+    "pillars": [50, 57, 62, 69],
+    "bamboo": [78, 81, 90, 86, 95],
+    "orphans": [62, 66, 69, 71, 74, 78, 81, 83, 86, 90, 93, 95, 98],
+}
+
+
+def mix(name, destination):
+    rate = SAMPLE_RATE
+    time = np.arange(round(DURATION * rate)) / rate
+    stereo = np.zeros((len(time), 2))
+
+    def add(start, sound, pan=0.0):
+        i = round(start * rate)
+        n = min(len(time) - i, len(sound))
+        stereo[i : i + n] += sound[:n, None] * np.sqrt([1 - pan, 1 + pan])
+
+    def bell(at, midi, amplitude=0.20, pan=0, decay=1.05):
+        freq = 440 * 2 ** ((midi - 69) / 12)
+        partials = [(1, 1), (2.005, 0.56), (2.998, 0.17), (4.227, 0.15), (5.459, 0.09)]
+        tone = sum(
+            level
+            * np.sin(2 * math.pi * freq * mult * time)
+            * np.exp(-time * mult / decay)
+            for mult, level in partials
+            if freq * mult < 0.45 * rate
+        )
+        add(at, amplitude * tone * (1 - np.exp(-time * 143)), pan)
+
+    # A low, pitched stroke and softly filtered air bridge the cut out of the table.
+    rng = np.random.default_rng(73)
+    for pan in [-0.8, 0.8]:
+        wind = np.convolve(rng.standard_normal(len(time)), np.hanning(160) / 80, "same")
+        add(0, wind * 0.21 * np.sin(math.pi * time / DURATION) ** 1.4, pan)
+    start = 0.59 if name == "lotus" else 0.25
+    if name == "lotus":
+        drip = np.sin(2 * math.pi * (470 * time + 4560 * time**2))
+        add(start, 0.31 * drip * (1 - np.exp(-time * 1200)) * np.exp(-time * 20))
+    for at in [start, 2.33]:
+        bass = np.sin(2 * math.pi * (55 * time + 3 * (1 - np.exp(-time * 18))))
+        add(at, 0.36 * bass * np.exp(-3.8 * time) * (1 - np.exp(-time * 67)))
+    bell(start, 50, 0.26, 0.1, 2.25)
+    bell(1.32, 57, 0.16, -0.2, 2.8)
+    notes = MELODIES[name]
+    for j, note in enumerate(notes):
+        at = start + 0.12 + 2.04 * j / (len(notes) - 1)
+        bell(at, note, 0.205 * (0.87**j), 0.52 * math.sin(j * 2.12))
+    bell(2.39, 62, 0.22, 0.18, 1.76)
+    bell(2.43, 69, 0.15, -0.16, 1.63)
+    # Short stereo reflections, with no hard cut when the video ends.
+    for delay in [0.083, 0.137, 0.202, 0.277]:
+        d = round(rate * delay)
+        stereo[d:] += stereo[:-d, ::-1] * 0.13
+    stereo *= np.minimum(1, (DURATION - time) / 0.44)[:, None]
+    samples = (stereo * (10500 / np.max(abs(stereo)))).astype("<i2")
+    with wave.open(str(destination), "wb") as file:
+        file.setparams((2, 2, rate, len(samples), "NONE", ""))
+        file.writeframes(samples.tobytes())
+
+
+def encode(name, ffmpeg):
+    folder = HERE.parent / "build" / "films" / name
+    output = folder / (name + ".ogv")
+    sound = folder / "score.wav"
+    for i in range(1, FRAMES + 1):
+        if not (folder / f"{i:03}.png").is_file():
+            raise FileNotFoundError(f"{name}: missing frame {i}")
+    mix(name, sound)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-framerate",
+            "24",
+            "-start_number",
+            "1",
+            "-i",
+            str(folder / "%03d.png"),
+            "-i",
+            str(sound),
+            "-t",
+            str(DURATION),
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libtheora",
+            "-q:v",
+            "8",
+            "-c:a",
+            "libvorbis",
+            "-q:a",
+            "4",
+            str(output),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [ffmpeg, "-v", "error", "-xerror", "-i", str(output), "-f", "null", "-"],
+        check=True,
+    )
+    shutil.copyfile(
+        output, HERE.parent / "client/assets/settlement/limit" / output.name
+    )
+    print(name, output.stat().st_size, "bytes")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("name", choices=MELODIES)
+    parser.add_argument("--ffmpeg", default="ffmpeg")
+    opt = parser.parse_args()
+    encode(opt.name, opt.ffmpeg)

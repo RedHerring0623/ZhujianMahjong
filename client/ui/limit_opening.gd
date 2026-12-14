@@ -95,16 +95,19 @@ func _draw() -> void:
 		_draw_ascent()
 		return
 	var t := age - FILM_AT - FILM_TIME*film_index
-	var reveal := smoothstep(0.35,1.18,t)
+	var reveal := smoothstep(0.70,1.35,t)
 	var color := Color("#ffebbb",reveal)
-	var title_y := lerpf(660,619,reveal)
+	var title_y := lerpf(665,626,reveal)
 	# Keep the entire upper field available for the moving subject.
 	draw_polygon(PackedVector2Array([Vector2(0,400),Vector2(1440,400),Vector2(1440,900),Vector2(0,900)]),
-		PackedColorArray([Color.TRANSPARENT,Color.TRANSPARENT,Color("#031815f4"),Color("#031815f4")]))
+		PackedColorArray([Color("#03171c00"),Color("#03171c00"),Color("#03171cf4"),Color("#03171cf4")]))
+	var credit := "%s　·　88 番" % winner_title
+	var gap := font.get_string_size(credit,HORIZONTAL_ALIGNMENT_LEFT,-1,23).x*0.5+22
+	Ink.rule(self,Vector2(720,title_y+45),maxf(236,gap+65),Color(Ink.GOLD,reveal),gap)
 	var title_baseline := title_y-30 + (brush.get_ascent(88)-brush.get_descent(88))*0.5
 	draw_string_outline(brush,Vector2(0,title_baseline+2),patterns[film_index],HORIZONTAL_ALIGNMENT_CENTER,1440,88,7,Color(0.08,0.07,0.05,reveal*0.92))
 	Art.centered(self,brush,Rect2(0,title_y-85,1440,110),patterns[film_index],88,color)
-	Art.centered(self,font,Rect2(0,title_y+29,1440,35),"%s　·　88 番" % winner_title,23,color)
+	Art.centered(self,font,Rect2(0,title_y+29,1440,35),credit,23,color)
 	if film_index == patterns.size()-1:
 		_draw_hand(t)
 	draw_rect(SCREEN,Color(1,0.91,0.66,0.90*(1-smoothstep(0,0.32,t))))

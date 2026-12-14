@@ -5,9 +5,10 @@ signal completed
 const Round = preload("res://game/round.gd")
 const Tiles = preload("res://game/tiles.gd")
 const Art = preload("res://ui/art.gd")
+const Ink = preload("res://ui/ink.gd")
 const SEATS := ["你", "右家", "对家", "左家"]
 const PAPER := Color("#f3eddc")
-const PANEL := Color("#163b32")
+const PANEL := Color("#0a2429ed")
 const FADE := 0.28
 const WinSweep = preload("res://ui/win_sweep.gd")
 const FanCinematic = preload("res://ui/fan_cinematic.gd")
@@ -265,12 +266,12 @@ func _draw_pop() -> void:
 	if active_fan < 0:
 		return
 	var key: String = names[active_fan]
-	Art.box(pop, Rect2(-157,-78,314,156), Color("#23483a"), 14, Art.GOLD)
+	Ink.panel(pop,Rect2(-157,-78,314,156),Ink.INK,Ink.GOLD)
 	Art.centered(pop, heading, Rect2(-150,-57,300,69), _display_name(key), 43, PAPER)
 	Art.centered(pop, font, Rect2(-150,20,300,39), _fan_value(key), 23, Art.GOLD)
 
 func _draw_fan_panel(layer: Node2D) -> void:
-	Art.box(layer, Rect2(0,0,910,217), PANEL, 14, Art.LINE)
+	Ink.panel(layer,Rect2(0,0,910,217),PANEL)
 	Art.label(layer, heading, Vector2(25,41), "番型明细", 25, PAPER)
 	if not game.winning_score.get("included", {}).is_empty():
 		Art.label(layer, font, Vector2(395,39), "已包含的番型不重复加番", 16, Art.DIM, 488, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -282,27 +283,35 @@ func _draw_fan(layer: Node2D, key: String) -> void:
 	layer.draw_line(Vector2(6,39), Vector2(261,39), Art.LINE, 1)
 
 func _draw_total(layer: Node2D) -> void:
-	Art.box(layer, Rect2(0,0,353,217), Color("#284b3a"), 14, Art.GOLD)
+	Ink.panel(layer,Rect2(0,0,353,217),Color("#112e30ef"),Ink.GOLD)
+	Ink.rule(layer,Vector2(176,182),117,Ink.LINE)
 	Art.label(layer, heading, Vector2(28,45), "总番数", 26, PAPER)
 	Art.centered(layer, heading, Rect2(10,61,333,124), "%d 番" % game.winning_score.fan, 58, Art.GOLD)
 
 func _draw_payment(layer: Node2D) -> void:
-	Art.box(layer, Rect2(0,0,1280,154), PANEL, 14, Art.LINE)
-	Art.label(layer, heading, Vector2(26,39), "本局结分", 25, PAPER)
 	var note := game.payment if game.winner >= 0 else "流局 · 四家各计 0 分"
-	Art.label(layer, font, Vector2(266,37), note, 17, Art.DIM, 984, HORIZONTAL_ALIGNMENT_RIGHT)
+	Art.centered(layer,font,Rect2(0,-68,1280,42),note,22,Ink.PAPER)
 	for seat in range(4):
-		var x := 28 + seat * 316
+		var x := seat*325.0
 		var change: int = game.scores[seat] - game.opening_scores[seat]
 		var value := "+%d" % change if change > 0 else str(change)
-		if seat > 0:
-			layer.draw_line(Vector2(x - 15,63), Vector2(x - 15,130), Art.LINE, 1)
-		Art.label(layer, font, Vector2(x,88), "%s · %s风" % [seat_titles[seat], Tiles.WINDS[posmod(seat-game.dealer,4)]], 20, PAPER)
-		Art.label(layer, font, Vector2(x,121), "累计 %d 分" % game.scores[seat], 16, Art.DIM)
-		Art.label(layer, heading, Vector2(x+103,104), value, 34, Art.GOLD if change > 0 else PAPER, 163, HORIZONTAL_ALIGNMENT_RIGHT)
+		var winner := seat == game.winner
+		var wind: String = Tiles.WINDS[posmod(seat-game.dealer,4)]
+		var ink := Ink.GOLD if winner else Art.DIM
+		Ink.panel(layer,Rect2(x,0,305,325),Color("#28241df5") if winner else PANEL,ink)
+		layer.draw_circle(Vector2(x+152,55),28,Ink.CINNABAR if winner else Ink.INK,true,-1,true)
+		layer.draw_circle(Vector2(x+152,55),28,ink,false,1.5,true)
+		Art.centered(layer,heading,Rect2(x,23,305,64),wind,35,Ink.PAPER)
+		Art.centered(layer,font,Rect2(x+10,95,285,37),seat_titles[seat],23,Ink.PAPER)
+		Ink.rule(layer,Vector2(x+152,145),117,Color(ink,0.6))
+		Art.centered(layer,heading,Rect2(x,158,305,78),value,56,Ink.GOLD if change > 0 else PAPER)
+		Art.centered(layer,font,Rect2(x,252,305,40),"累计 %d 分" % game.scores[seat],19,Art.DIM)
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#102b25"))
+	draw_texture_rect(Ink.LAKE,Rect2(Vector2.ZERO,size),false,Color(0.64,0.83,0.93))
+	draw_rect(Rect2(Vector2.ZERO,size),Color("#00152651"))
+	Ink.stroke(self,Rect2(34,12,331,62))
+	Ink.rule(self,Vector2(720,752),290,Ink.LINE)
 	Art.label(self, font, Vector2(82,56), "%s风圈　/　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number], 20, Art.GOLD)
 	if payment_visible:
 		Art.label(self, heading, Vector2(80,120), "本局分数结算", 42, PAPER)
@@ -314,6 +323,10 @@ func _draw() -> void:
 		if game.winner != game.turn:
 			method = ("抢杠胡 · " + seat_titles[game.turn] + "补杠") if game.rob_kong else ("点胡 · " + seat_titles[game.turn] + "打出")
 		Art.label(self, font, Vector2(700,112), method, 20, Art.GOLD, 658, HORIZONTAL_ALIGNMENT_RIGHT)
-		Art.box(self, Rect2(80,151,1280,223), PANEL, 16, Art.LINE)
+		Ink.panel(self,Rect2(80,151,1280,223),PANEL)
 		draw_line(Vector2(1155,180), Vector2(1155,320), Art.LINE, 1)
-	Art.label(self, heading, Vector2(80,120), title, 42, PAPER)
+	if game.winner < 0:
+		Ink.stroke(self,Rect2(400,326,640,144))
+		Art.centered(self,heading,Rect2(400,326,640,144),title,50,PAPER)
+	else:
+		Art.label(self,heading,Vector2(80,120),title,42,PAPER)
