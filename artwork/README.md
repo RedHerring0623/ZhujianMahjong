@@ -23,7 +23,17 @@ python artwork/encode.py lotus
 godot --headless --path client --import
 ```
 
-可把命令里的 `lotus` 换成其他片名。`winds` 为大四喜，`orphans` 为十三幺，`pillars` 为四杠，`dragons` 为大三元，`bamboo` 为绿一色。
+可把命令里的 `lotus` 换成下表中的片名。
+
+| 片名 | 番型 | 场景脚本 |
+| --- | --- | --- |
+| `winds` | 大四喜 | [heaven.py](heaven.py) |
+| `dragons` | 大三元 | [dragons.py](dragons.py) |
+| `bamboo` | 绿一色 | [bamboo.py](bamboo.py) |
+| `lotus` | 九莲宝灯 | [lotus.py](lotus.py) |
+| `pillars` | 四杠 | [palace.py](palace.py) |
+| `koi` | 连七对 | [koi.py](koi.py) |
+| `orphans` | 十三幺 | [heaven.py](heaven.py) |
 
 编码脚本使用 Python 3、NumPy 和带 libtheora、libvorbis 的 FFmpeg，可传 `--ffmpeg` 指定程序路径。脚本检查全部 102 张 PNG，合成 48 kHz 立体声，编码后做一遍完整解码，再写入 `client/assets/settlement/limit/`。原始帧、中间音频、预览均留在被 Git 忽略的 `build/films/`。
 

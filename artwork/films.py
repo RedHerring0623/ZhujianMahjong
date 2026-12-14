@@ -15,6 +15,7 @@ sys.path.insert(0, str(HERE))
 from bamboo import bamboo
 from dragons import dragons
 from heaven import orphans, winds
+from koi import garden
 from lotus import lotus
 from palace import pillars
 from stage import Stage
@@ -29,6 +30,7 @@ SCENES = {
     "pillars": pillars,
     "dragons": dragons,
     "bamboo": bamboo,
+    "koi": garden,
 }
 
 

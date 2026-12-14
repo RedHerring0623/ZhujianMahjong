@@ -55,6 +55,19 @@ def mix(name, destination):
     if name == "lotus":
         drip = np.sin(2 * math.pi * (470 * time + 4560 * time**2))
         add(start, 0.31 * drip * (1 - np.exp(-time * 1200)) * np.exp(-time * 20))
+    if name == "koi":
+        # Seven answering pairs, panned to the two sides of the pond.
+        for j, midi in enumerate(MELODIES[name]):
+            base = 0.27 + j * 0.41
+            for octave, pan in [(0, -0.50), (12, 0.50)]:
+                freq = 440 * 2 ** ((midi + octave - 81) / 12)
+                string = sum(
+                    np.sin(2 * math.pi * freq * h * time) * np.exp(-time * h * 4.7) / h
+                    for h in range(1, 7)
+                )
+                add(
+                    base + octave * 0.01, 0.13 * string * (1 - np.exp(-time * 330)), pan
+                )
     if name == "bamboo":
         # A breathy, gently bent flute above the rustle of leaves.
         for j, (at, midi) in enumerate(
