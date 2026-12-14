@@ -124,9 +124,38 @@ def mix(name, destination):
         d = round(rate * delay)
         stereo[d:] += stereo[:-d, ::-1] * 0.13
     stereo *= np.minimum(1, (DURATION - time) / 0.44)[:, None]
+    write_audio(destination, stereo)
+
+
+def win_chime():
+    """One short brush swish and a string chord as the winning tile turns."""
+    time = np.arange(round(SAMPLE_RATE * 1.65)) / SAMPLE_RATE
+    rng = np.random.default_rng(316)
+    rush = np.convolve(rng.standard_normal(len(time)), np.hanning(26) / 13, "same")
+    rush *= 0.5 * np.exp(-(((time - 0.21) / 0.098) ** 2))
+    pan = 0.75 * np.tanh((time - 0.19) * 11)
+    stereo = np.column_stack((rush * (1 - pan), rush * (1 + pan)))
+    for start, midi, width, volume in [
+        (0.03, 50, -0.4, 0.16),
+        (0.17, 62, -0.2, 0.12),
+        (0.28, 69, 0.12, 0.10),
+        (0.36, 74, 0.43, 0.24),
+    ]:
+        t = np.maximum(0, time - start)
+        phase = 2 * math.pi * 440 * 2 ** ((midi - 69) / 12) * t
+        tone = sum(
+            np.sin(phase * h) * np.exp(-t * h * 3.6) / h for h in [1, 2, 3, 4, 6]
+        )
+        tone *= volume * (1 - np.exp(-168 * t))
+        stereo += tone[:, None] * np.sqrt([1 - width, 1 + width])
+    stereo *= np.minimum(1, (1.65 - time) / 0.25)[:, None]
+    write_audio(HERE.parent / "client/assets/audio/win.wav", stereo)
+
+
+def write_audio(destination, stereo):
     samples = (stereo * (10500 / np.max(abs(stereo)))).astype("<i2")
     with wave.open(str(destination), "wb") as file:
-        file.setparams((2, 2, rate, len(samples), "NONE", ""))
+        file.setparams((2, 2, SAMPLE_RATE, len(samples), "NONE", ""))
         file.writeframes(samples.tobytes())
 
 
@@ -205,11 +234,13 @@ def encode(name, ffmpeg):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("name", choices=MELODIES)
+    parser.add_argument("name", choices=[*MELODIES, "win"])
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--poster-only", action="store_true")
     opt = parser.parse_args()
-    if opt.poster_only:
+    if opt.name == "win":
+        win_chime()
+    elif opt.poster_only:
         poster(opt.name, opt.ffmpeg)
     else:
         encode(opt.name, opt.ffmpeg)
