@@ -114,6 +114,7 @@ func confirm_choice(selected: bool) -> void:
 	disabled = true
 	_animate()
 	if selected:
+		Ink.cue(self,Ink.CHOICE_CUE)
 		motion.tween_property(self, "highlight", 1.0, 0.08)
 		motion.tween_property(self, "scale", Vector2.ONE * 0.985, 0.08)
 		motion.tween_property(self, "scale", Vector2.ONE * 1.035, 0.20).set_delay(0.08)

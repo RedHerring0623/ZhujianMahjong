@@ -24,7 +24,11 @@ func _run() -> void:
 	var menu := Menu.instantiate()
 	root.add_child(menu)
 	var entry: Button = menu.get_child(-1)
-	check(entry.text == "番型鉴赏","gallery accessible from the menu")
+	check(entry.text == "番型鉴赏" and entry.visible and not entry.disabled,"gallery accessible during the opening stroke")
+	var landscape := menu.get_child(0)
+	if DisplayServer.get_name() != "headless":
+		check(menu.stamp == 0.0,"first entrance starts before the seal")
+		check(landscape.find_children("*","AudioStreamPlayer",true,false).size() == 1,"one title cue")
 	entry.pressed.emit()
 	var gallery: Gallery = menu.get_child(-1)
 	check(not entry.visible and gallery.cards.size() == Limit.FILMS.size(),"one cover per film")
@@ -76,7 +80,12 @@ func _run() -> void:
 	check(entry.visible and gallery.player.stream == null,"leaving stops the film and restores the menu")
 	await process_frame
 	check(not is_instance_valid(gallery),"gallery freed")
+	check(landscape.find_children("*","AudioStreamPlayer",true,false).is_empty(),"opening music stops on entering the gallery")
 	menu.free()
+	var returned := Menu.instantiate()
+	root.add_child(returned)
+	check(returned.stamp == 1.0 and returned.find_children("*","AudioStreamPlayer",true,false).is_empty(),"no title replay on reentry")
+	returned.free()
 	await process_frame
 	print("Film gallery: ",failures," failures.")
 	quit(1 if failures else 0)

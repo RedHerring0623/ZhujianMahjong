@@ -2,16 +2,42 @@ extends "res://ui/menu_style.gd"
 
 const TITLE := preload("res://assets/ink/title.png")
 const MenuEntry = preload("res://ui/menu_entry.gd")
+var stamp := 1.0:
+	set(value):
+		stamp = value
+		queue_redraw()
 
 func _ready() -> void:
 	super()
 	var landscape := Summit.new()
 	landscape.show_behind_parent = true
 	add_child(landscape)
+	_title(landscape)
 	_entry("人机对战",MenuEntry.Mode.SOLO,_solo.bind(false))
 	_entry("联机对战",MenuEntry.Mode.ONLINE,func(): get_tree().change_scene_to_file("res://online.tscn"))
 	_entry("测试海克斯",MenuEntry.Mode.TRIAL,_solo.bind(true))
 	_entry("番型鉴赏",MenuEntry.Mode.GALLERY,_gallery)
+
+func _title(landscape: Summit) -> void:
+	var title := Sprite2D.new()
+	title.texture = TITLE
+	title.centered = false
+	title.position = Vector2(69,142)
+	title.scale = Vector2(493,163)/TITLE.get_size()
+	landscape.add_child(title)
+	# Returning from a table should neither replay the sound nor hide the title.
+	if get_tree().has_meta("title_shown") or DisplayServer.get_name() == "headless":
+		return
+	get_tree().set_meta("title_shown",true)
+	var brush := ShaderMaterial.new()
+	brush.shader = preload("res://ui/win_ink.gdshader")
+	title.material = brush
+	stamp = 0.0
+	Ink.cue(landscape,preload("res://assets/audio/title.wav"),-5.0)
+	var ink := create_tween()
+	ink.tween_method(func(t: float): brush.set_shader_parameter("written",t),0.0,1.0,0.68)
+	ink.tween_property(self,"stamp",1.0,0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	ink.tween_callback(func(): title.material = null)
 
 func _entry(caption: String, mode: MenuEntry.Mode, callback: Callable) -> void:
 	var b := MenuEntry.new()
@@ -38,11 +64,14 @@ func _solo(testing: bool) -> void:
 	get_tree().change_scene_to_file("res://table.tscn")
 
 func _draw() -> void:
-	draw_texture_rect(TITLE,Rect2(69,142,493,163),false)
-	var seal := Rect2(564,227,32,56)
-	Art.box(self,seal,Ink.CINNABAR,4)
-	draw_rect(seal.grow(-3),Color("#f8e0b0"),false,1)
-	Art.centered(self,heading,Rect2(564,231,32,24),"竹",21,Ink.PAPER)
-	Art.centered(self,heading,Rect2(564,252,32,24),"间",21,Ink.PAPER)
 	Ink.rule(self,Vector2(327,343),200,Color("#a6783c"),145)
 	Art.centered(self,heading,Rect2(155,319,344,48),"国标麻将 · 海克斯对局",24,Ink.INK)
+	if stamp <= 0.0:
+		return
+	var seal := Rect2(564,227,32,56)
+	var scale_factor := lerpf(1.5,1.0,stamp)
+	draw_set_transform(seal.get_center()*(1.0-scale_factor),0,Vector2.ONE*scale_factor)
+	Art.box(self,seal,Color(Ink.CINNABAR,stamp),4)
+	draw_rect(seal.grow(-3),Color(Color("#f8e0b0"),stamp),false,1)
+	Art.centered(self,heading,Rect2(564,231,32,24),"竹",21,Color(Ink.PAPER,stamp))
+	Art.centered(self,heading,Rect2(564,252,32,24),"间",21,Color(Ink.PAPER,stamp))

@@ -51,6 +51,8 @@ func kind() -> Kind:
 	return Kind.IDLE if queue.is_empty() else queue[0].kind
 
 func reset() -> void:
+	if landing:
+		landing.stop()
 	bench_flips.clear()
 	queue.clear()
 	elapsed = 0
@@ -91,26 +93,45 @@ func show_augment(id: int, caption: String, before: Array, after: Array) -> void
 	queue.append({"kind": Kind.AUGMENT, "duration": 1.35, "id": id, "caption": caption,
 		"before": before.duplicate(), "after": after.duplicate()})
 
+func _play(clip: AudioStream, pitch := 1.0, gain := -7.0) -> void:
+	landing.stream = clip
+	landing.pitch_scale = pitch
+	landing.volume_db = gain
+	landing.play()
+
+func _sound_cues(event: Dictionary, end: float) -> void:
+	# Use the visible event clock. Skipping or resuming a replay never queues
+	# a burst of missed tile sounds or discloses a hidden player's choices.
+	match event.kind:
+		Kind.DEAL:
+			var first_land := DEAL_FLIGHT + posmod(-int(event.dealer),4)*DEAL_STEP*0.25
+			var index := floori((end-first_land)/DEAL_STEP)
+			if index >= 0 and index < event.tiles.size() and elapsed < first_land+index*DEAL_STEP:
+				_play(LAND_SOUND,0.95+0.04*((index*3)%7),-18.0)
+		Kind.DISCARD:
+			if elapsed < THROW_DURATION*CONTACT and end >= THROW_DURATION*CONTACT:
+				_play(LAND_SOUND)
+		Kind.MELD:
+			var join_time: float = event.duration * Meld.LAND
+			if elapsed < join_time and end >= join_time:
+				var style: String = event.meld_kind
+				_play(LAND_SOUND if style == "chow" else MELD_CLACK,1.12 if style == "chow" else (1.0 if style == "pung" else 0.81))
+		Kind.AUGMENT:
+			if elapsed < 0.14 and end >= 0.14:
+				_play(Ink.CHOICE_CUE,0.75,-10.0)
+
 # Finish at most one event per frame so the table can swap in its settled tiles.
 func advance(delta: float) -> bool:
 	if not queue.is_empty():
 		var contact_time := THROW_DURATION * CONTACT
-		if landing != null and kind() == Kind.DISCARD and elapsed < contact_time and elapsed + delta >= contact_time:
-			landing.pitch_scale = 1.0
-			landing.stream = LAND_SOUND
-			landing.play()
-		if kind() == Kind.MELD:
-			var join_time: float = queue[0].duration * Meld.LAND
-			if landing != null and elapsed < join_time and elapsed + delta >= join_time:
-				var style: String = queue[0].meld_kind
-				landing.pitch_scale = 1.12 if style == "chow" else (1.0 if style == "pung" else 0.81)
-				landing.stream = LAND_SOUND if style == "chow" else MELD_CLACK
-				landing.play()
+		var end_time: float = queue[0].duration + queue[0].get("hold",0.0)
+		if landing != null and is_visible_in_tree() and elapsed+delta < end_time:
+			_sound_cues(queue[0],elapsed+delta)
 		elapsed += delta
 		queue_redraw()
 		if kind() == Kind.DISCARD and elapsed >= contact_time:
 			marker = discard_landing()
-		if elapsed >= queue[0].duration + queue[0].get("hold", 0.0):
+		if elapsed >= end_time:
 			queue.pop_front()
 			elapsed = 0
 			return true

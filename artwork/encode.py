@@ -152,6 +152,41 @@ def win_chime():
     write_audio(HERE.parent / "client/assets/audio/win.wav", stereo)
 
 
+def menu_cues():
+    """An opening phrase, the seal on paper and a brighter jade accent."""
+    folder = HERE.parent / "client/assets/audio"
+    rng = np.random.default_rng(718)
+    for name, duration, notes in [
+        ("title", 2.25, [(0.04, 55, -0.48), (0.24, 62, -0.14), (0.55, 69, 0.25)]),
+        ("choice", 0.37, [(0.01, 76, -0.18), (0.088, 83, 0.24)]),
+    ]:
+        time = np.arange(round(SAMPLE_RATE * duration)) / SAMPLE_RATE
+        voice = np.zeros((len(time), 2))
+        title = name == "title"
+        for start, note, pan in notes:
+            t = np.maximum(time - start, 0)
+            phase = math.tau * 440 * 2 ** ((note - 69) / 12) * t
+            tone = sum(
+                level * np.sin(phase * h) * np.exp(-t * h * (2.6 if title else 10))
+                for h, level in [(1, 1), (2.004, 0.54), (3.01, 0.29), (5.02, 0.12)]
+            )
+            tone *= 1 - np.exp(-t * 240)
+            voice += tone[:, None] * np.sqrt([1 - pan, 1 + pan])
+        noise = rng.standard_normal(len(time))
+        brush = np.convolve(noise, np.hanning(28) / 14, "same")
+        centre = 0.36 if title else 0.16
+        brush *= 0.76 * np.exp(-(((time - centre) / (centre * 0.6)) ** 2))
+        pan = 0.74 * np.tanh((time - centre) * 8)
+        voice += np.column_stack((brush * (1 - pan), brush * (1 + pan)))
+        if title:
+            t = np.maximum(0, time - 0.79)
+            stamp = np.sin(math.tau * (153 * t + 1.9 * (1 - np.exp(-90 * t))))
+            stamp += noise * (t > 0) * np.exp(-t * 330) * 0.34
+            voice += (1.07 * stamp * np.exp(-t * 42))[:, None]
+        voice *= np.minimum(1, (duration - time) / (duration / 5))[:, None]
+        write_audio(folder / (name + ".wav"), voice)
+
+
 def write_audio(destination, stereo):
     samples = (stereo * (10500 / np.max(abs(stereo)))).astype("<i2")
     with wave.open(str(destination), "wb") as file:
@@ -234,12 +269,14 @@ def encode(name, ffmpeg):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("name", choices=[*MELODIES, "win"])
+    parser.add_argument("name", choices=[*MELODIES, "win", "menu"])
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--poster-only", action="store_true")
     opt = parser.parse_args()
     if opt.name == "win":
         win_chime()
+    elif opt.name == "menu":
+        menu_cues()
     elif opt.poster_only:
         poster(opt.name, opt.ffmpeg)
     else:

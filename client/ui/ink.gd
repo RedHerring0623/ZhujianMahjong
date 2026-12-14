@@ -2,6 +2,7 @@ extends RefCounted
 
 # Shared ink, mineral pigments and gold inlay. Coordinates are in the 1440 x 900 canvas.
 const BRUSH = preload("res://assets/ink/brush.png")
+const CHOICE_CUE := preload("res://assets/audio/choice.wav")
 const LAKE = preload("res://assets/ink/lake.png")
 const GOLD := Color("#e7c887")
 const PAPER := Color("#fff1ce")
@@ -11,6 +12,17 @@ const CINNABAR := Color("#b53f2c")
 const LINE := Color("#826f4b")
 const SHADE := Color("#07191d")
 const BRUSH_FONTS := ["KaiTi", "STKaiti", "Kaiti SC", "Noto Serif CJK SC", "SimSun"]
+
+static func cue(owner: CanvasItem, clip: AudioStream, volume_db := -7.0) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var player := AudioStreamPlayer.new()
+	player.stream = clip
+	player.volume_db = volume_db
+	owner.add_child(player)
+	owner.visibility_changed.connect(player.queue_free,CONNECT_ONE_SHOT)
+	player.finished.connect(player.queue_free)
+	player.play()
 
 static func stroke(canvas: CanvasItem, area: Rect2, tint := Color.WHITE) -> void:
 	var s := BRUSH.get_size()

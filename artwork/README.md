@@ -39,6 +39,8 @@ godot --headless --path client --import
 
 普通胡牌的翻面和金光在引擎内完成，音效用 `python artwork/encode.py win` 重新合成，时长与 [win_sweep.gd](../client/ui/win_sweep.gd) 一致。
 
+运行 `python artwork/encode.py menu` 可以重新合成题字落印和选卡两段短音。题字只在游戏第一次进入主菜单时播放。发牌沿用牌落桌的采样，随可见手牌的落点播放，海克斯提示从选卡音降调得到。
+
 编码时还会从第 87 帧生成鉴赏页的 WebP 封面。只更新封面可运行 `python artwork/encode.py lotus --poster-only`。
 
 在有显示设备的机器上运行 `godot --path client --fixed-fps 12 --script res://tests/film_test.gd` 可在引擎内连播七部，核对帧内容、尺寸、暂停、重播和退出行为。`--headless` 只检查控制逻辑，跳过实际解码画面对比。
