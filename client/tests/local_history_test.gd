@@ -1,0 +1,106 @@
+extends SceneTree
+
+const Menu = preload("res://menu.tscn")
+const Store = preload("res://game/local_store.gd")
+const Round = preload("res://game/round.gd")
+const Cards = preload("res://game/augments.gd")
+var store := Store.new(":memory:")
+var failures := 0
+
+func _initialize() -> void:
+	# Inject one isolated database before each real scene's _ready.
+	node_added.connect(func(node):
+		if node.scene_file_path in ["res://menu.tscn","res://table.tscn","res://local_room.tscn"]:
+			node.store = store)
+	call_deferred("_run")
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		printerr("FAIL: ",message)
+		failures += 1
+
+func _press(text: String) -> void:
+	for b in current_scene.find_children("*","Button",true,false):
+		if b.text == text and b.is_visible_in_tree() and not b.disabled:
+			b.pressed.emit()
+			return
+	check(false,"missing button " + text)
+
+func _run() -> void:
+	var menu = Menu.instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	check(menu.balance.text.contains("player") and menu.balance.text.ends_with(" 0"),"new player shown")
+	_press("人机对战(标准)")
+	await scene_changed
+	var table = current_scene
+	check(table.scene_file_path == "res://table.tscn" and table.game.augment == Cards.Id.NONE,"standard opens original table")
+	table.set_process(false)
+	table.motion.reset()
+	var game: Round = table.game
+	game.wildcard = 33
+	game.turn = 0
+	game.opening_draw = false
+	game.flowers[0] = []
+	game.drawn = 30
+	game.hands[0] = [0,0,0,3,3,3,10,10,10,25,25,25,30,30]
+	table._refresh()
+	_press("自摸胡牌")
+	var points: int = game.scores[0]
+	check(points > 0 and store.profile().points == points,"real win is immediately persistent")
+	_press("主菜单")
+	await scene_changed
+	check(current_scene.balance.text.ends_with(str(points)),"balance refreshed without visiting payments")
+	_press("人机对战(海克斯)")
+	await scene_changed
+	check(current_scene.scene_file_path == "res://local_room.tscn" and current_scene.session.room.members[0].points == points,"hex uses the same account")
+	_press("返回主菜单")
+	await scene_changed
+	_add_records()
+	_press("本地战绩")
+	await process_frame
+	var view = current_scene.overlay
+	check(view.account.matches == 8 and view.records.size()==6,"paginated history")
+	check(view.records[0].mode == Store.HEX and view.records[0].hand_count == 5,"latest full match first")
+	_press("第 5 局\n-8 分")
+	await process_frame
+	check(view.hand_index == 4 and _has_text(view,"便携锻炉"),"inspect fifth-hand powers")
+	_press("下一页")
+	await process_frame
+	check(view.page == 1 and view.records.size()==2 and view.hand_index == 0,"older records remain reachable")
+	for entry in view.find_children("*","Button",false,false):
+		if entry.accessibility_name.contains("标准") and entry.accessibility_name.contains("+%d 分" % points):
+			entry.pressed.emit()
+			break
+	await process_frame
+	check(view.selected == 1 and _has_text(view,"四暗刻"),"read real fan breakdown")
+	_press("上一页")
+	_press("返回主菜单")
+	await process_frame
+	check(current_scene.overlay == null and current_scene.balance.text.ends_with(str(store.profile().points)),"close history and refresh account")
+	print("Menu and local history: %d failures." % failures)
+	quit(1 if failures else 0)
+
+func _has_text(view: Control, text: String) -> bool:
+	return view.find_children("*","Label",true,false).any(func(l): return l.text.contains(text))
+
+func _add_records() -> void:
+	var game := Round.new()
+	for i in range(6):
+		game.start_hand()
+		game.wall.clear()
+		game._draw(0)
+		store.settle_standard("draw-%d" % i,Store.hand_record(game))
+	game = Round.new()
+	var hands := []
+	for i in range(5):
+		game.start_hand()
+		game.augment_pools[0] = [Cards.Id.ONES,Cards.Id.FORGE,Cards.Id.CHEF].slice(0,mini(3,i+1))
+		game.turn = 2
+		game.offered = 30
+		game.wildcard = 33
+		game.hands[1] = [0,0,0,3,3,3,10,10,10,25,25,25,30,30]
+		game._finish_win(1,2,{"fan":8,"details":{"花龙":8}})
+		hands.append(Store.hand_record(game))
+	store.save_hex("full",0,"fixture")
+	store.settle_hex("full",1,hands)

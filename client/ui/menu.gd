@@ -2,8 +2,12 @@ extends "res://ui/menu_style.gd"
 
 const TITLE := preload("res://assets/ink/title.png")
 const MenuEntry = preload("res://ui/menu_entry.gd")
+const Store = preload("res://game/local_store.gd")
+var store := Store.new()
+var balance: Label
+var history_button: Button
 var title_art := Sprite2D.new()
-var gallery: Control
+var overlay: Control
 var menu_offset := Vector2.ZERO
 var stamp := 1.0:
 	set(value):
@@ -16,6 +20,13 @@ func _ready() -> void:
 	landscape.show_behind_parent = true
 	add_child(landscape)
 	_title(landscape)
+	balance = label(self,"",24,Ink.INK)
+	balance.clip_text = true
+	balance.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	place(balance,111,36,300,58)
+	history_button = button(self,"本地战绩",_history)
+	place(history_button,410,38,135,54)
+	_profile()
 	_entry("人机对战(标准)",MenuEntry.Mode.SOLO,_solo.bind(false))
 	_entry("人机对战(海克斯)",MenuEntry.Mode.HEX,func(): get_tree().change_scene_to_file("res://local_room.tscn"))
 	_entry("联机对战",MenuEntry.Mode.ONLINE,func(): get_tree().change_scene_to_file("res://online.tscn"))
@@ -26,16 +37,19 @@ func _ready() -> void:
 func _layout_phone() -> void:
 	menu_offset = Vector2(30-Phone.extra*0.43,-55)
 	title_art.position = Vector2(69,142)+menu_offset
+	place(balance,68+menu_offset.x,7,335,72)
+	place(history_button,411+menu_offset.x,7,171,72)
+	_profile()
 	for entry in get_children():
 		if entry is MenuEntry:
 			entry.position = Vector2(65,326+entry.mode*106)+Vector2(menu_offset.x,0)
 			entry.scale = Vector2.ONE*1.2
-	if is_instance_valid(gallery):
-		gallery.layout_phone()
+	if is_instance_valid(overlay):
+		overlay.layout_phone()
 
 func _back() -> void:
-	if is_instance_valid(gallery):
-		gallery._close()
+	if is_instance_valid(overlay):
+		overlay._close()
 	else:
 		Phone.dialog(self,"退出竹间麻将","要退出游戏吗？",[["退出",get_tree().quit]],"继续游戏")
 
@@ -69,15 +83,31 @@ func _entry(caption: String, mode: MenuEntry.Mode, callback: Callable) -> void:
 	add_child(b)
 	place(b,109,390+mode*87,436,74)
 
+func _profile() -> void:
+	var player := store.profile()
+	balance.text = "本地积分暂不可用" if player.is_empty() else "%s　·　本地积分 %d" % [player.id,player.points]
+	var pt := 29 if Phone.active else 24
+	while pt > 18 and font.get_string_size(balance.text,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x > balance.size.x:
+		pt -= 1
+	balance.add_theme_font_size_override("font_size",pt)
+
+func _history() -> void:
+	var history := preload("res://ui/local_history.gd").new()
+	history.store = store
+	_open(history)
+
 func _gallery() -> void:
+	_open(preload("res://ui/film_gallery.gd").new())
+
+func _open(viewer: Control) -> void:
 	for child in get_children():
 		if child is CanvasItem:
 			child.hide()
-	var viewer := preload("res://ui/film_gallery.gd").new()
-	gallery = viewer
+	overlay = viewer
 	add_child(viewer)
 	viewer.closed.connect(func():
-		gallery = null
+		overlay = null
+		_profile()
 		for child in get_children():
 			if child is CanvasItem and child != viewer:
 				child.show()

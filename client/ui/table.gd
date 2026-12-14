@@ -525,7 +525,8 @@ func _refresh() -> void:
 		_button("玩法说明",Rect2(edge-313,9,160,72),_toggle_rules)
 		_button(test_title,Rect2(edge-514,9,186,72),_show_tests).disabled = _unsaved()
 	else:
-		_button("主菜单",Rect2(1268,861,120,35),_leave_table)
+		var home := Rect2(80,812,170,50) if settlement != null else Rect2(1268,861,120,35)
+		_button("主菜单",home,_leave_table)
 		_button("玩法说明",Rect2(1266,20,122,41),_toggle_rules)
 		_button(test_title,Rect2(754,20,145,41),_show_tests).disabled = _unsaved()
 	if game.phase == Round.Phase.FINISHED and not busy:

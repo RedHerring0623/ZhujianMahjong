@@ -22,6 +22,7 @@ func _key(gallery: Gallery, code: Key) -> void:
 
 func _run() -> void:
 	var menu := Menu.instantiate()
+	menu.store = menu.Store.new(":memory:")
 	root.add_child(menu)
 	var entry: Button = menu.get_child(-1)
 	check(entry.text == "番型鉴赏" and entry.visible and not entry.disabled,"gallery accessible during the opening stroke")
@@ -83,6 +84,7 @@ func _run() -> void:
 	check(landscape.find_children("*","AudioStreamPlayer",true,false).is_empty(),"opening music stops on entering the gallery")
 	menu.free()
 	var returned := Menu.instantiate()
+	returned.store = returned.Store.new(":memory:")
 	root.add_child(returned)
 	check(returned.stamp == 1.0 and returned.find_children("*","AudioStreamPlayer",true,false).is_empty(),"no title replay on reentry")
 	returned.free()
