@@ -57,15 +57,23 @@ func _layout(first := false) -> void:
 		safe = view.intersection(get_viewport().get_screen_transform().affine_inverse()*pixels)
 		if not safe.has_area():
 			safe = view
+	_place(view,safe,first)
+
+func _place(view: Rect2, safe: Rect2, first := false) -> void:
 	var placement := fit(view,safe)
 	var area := placement.affine_inverse()*view
+	# Paint enough backdrop for either landscape orientation. When only the
+	# cutout changes sides, translate the page without rebuilding its controls.
+	area = area.merge(Rect2(BASE-area.end,area.size))
 	var margin := clampf((safe.size.x/placement.x.x-BASE.x)/2,0,380)
-	if not first and area.is_equal_approx(screen) and is_equal_approx(margin,extra) and page.position.is_equal_approx(placement.origin) and is_equal_approx(page.scale.x,placement.x.x):
+	if not page.position.is_equal_approx(placement.origin):
+		page.position = placement.origin
+	if not page.scale.is_equal_approx(placement.get_scale()):
+		page.scale = placement.get_scale()
+	if not first and area.is_equal_approx(screen) and is_equal_approx(margin,extra):
 		return
 	screen = area
 	extra = margin
-	page.position = placement.origin
-	page.scale = placement.get_scale()
 	page.queue_redraw()
 	rearrange.call()
 

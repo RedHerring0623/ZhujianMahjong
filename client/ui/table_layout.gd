@@ -90,12 +90,23 @@ static func hand_slot(index: int, count: int, right_count := 0) -> Rect2:
 	var x := start + index * 74 + (gap if index >= count - right_count else 0)
 	return Rect2(Vector2(x, 758), HAND_FACE)
 
+static func _side_limit() -> float:
+	return river_slot(3,0,1).position.x-8
+
 static func back_slot(seat: int, index: int, count: int) -> Rect2:
 	if Phone.active:
-		var stride := 16 if seat==2 else 17
-		var start := seat_pos(seat)+Vector2((index-count*0.5)*stride,23)
+		var anchor := seat_pos(seat)
+		var stride := 16.0
 		if seat==2:
-			start.x = minf(start.x,471+count*(25-stride)+index*stride)
+			anchor.x = minf(anchor.x,471+count*(25-stride/2))
+		else:
+			# On shorter screens reserve the badge at the outside and the
+			# eight-column river at the inside, even for a double draw.
+			var inner := _side_limit()
+			stride = minf(17,(inner-(110-Phone.extra))/maxi(1,count))
+			var center := minf(seat_pos(3).x,inner-count*stride/2)
+			anchor.x = 1440-center if seat==1 else center
+		var start := anchor+Vector2((index-count*0.5)*stride,23)
 		return Rect2(start,Vector2(stride-1,24))
 	var pos := seat_pos(seat) + Vector2(-count * 6.5 + index * 13, 20)
 	return Rect2(pos, Vector2(12, 20))
@@ -154,6 +165,9 @@ static func meld_slot(seat: int, groups: Array, index: int) -> Rect2:
 		row_width += span
 		if i < index:
 			offset += span
+	if Phone.active and seat in [1,3]:
+		var center := minf(seat_pos(3).x,_side_limit()-row_width/2)
+		anchor.x = 1440-center if seat==1 else center
 	if seat != 2:
 		anchor.x -= row_width / 2
 	return Rect2(anchor + Vector2(offset, 0), Vector2(width, width * 1.32))

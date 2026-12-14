@@ -98,12 +98,14 @@ def sign_and_verify(unsigned, java, sdk, endpoint):
     signed = unsigned.with_name("signed.apk")
     key, alias, password = signing_key(java)
     signer = [java / "bin/java.exe", "-jar", tools / "lib/apksigner.jar"]
-    run(tools / "zipalign.exe", "-P", "16", "-f", "4", unsigned, aligned)
+    # Windows aapt and zipalign can misread non-ASCII paths. Pass only the
+    # short temporary filenames and let Windows set the working directory.
+    run(tools / "zipalign.exe", "-P", "16", "-f", "4", unsigned.name, aligned.name, cwd=unsigned.parent)
     run(*signer, "sign", "--ks", key, "--ks-key-alias", alias, "--ks-pass", "env:APK_PASSWORD",
         "--key-pass", "env:APK_PASSWORD", "--out", signed, aligned, env={**os.environ, "APK_PASSWORD": password})
     run(*signer, "verify", "--verbose", "--print-certs", signed)
-    run(tools / "zipalign.exe", "-c", "-P", "16", "4", signed)
-    manifest = subprocess.check_output([tools / "aapt.exe", "dump", "badging", signed])
+    run(tools / "zipalign.exe", "-c", "-P", "16", "4", signed.name, cwd=unsigned.parent)
+    manifest = subprocess.check_output([tools / "aapt.exe", "dump", "badging", signed.name], cwd=unsigned.parent)
     if b"android.permission.INTERNET" not in manifest or b"application-debuggable" in manifest:
         raise RuntimeError("APK 缺少联网权限或未关闭调试。")
     verify_contents(signed, endpoint)

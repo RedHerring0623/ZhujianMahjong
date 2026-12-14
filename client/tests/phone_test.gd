@@ -203,6 +203,17 @@ func _online_table(online) -> void:
 	await _capture("scores")
 
 func _table() -> void:
+	for seat in [1,3]:
+		var river := Layout.river_slot(seat,0,8).merge(Layout.river_slot(seat,7,8))
+		for count in [13,14,15]:
+			for index in range(count):
+				var slot := Layout.back_slot(seat,index,count)
+				check(not river.intersects(slot),"seat %d backs clear the river at %d tiles" % [seat,count])
+		var kongs := [{"tiles":[0,0,0,0]},{"tiles":[1,1,1,1]}]
+		var last := Layout.meld_slot(seat,kongs,1)
+		var start := Layout.meld_slot(seat,kongs,0).position.x
+		var end := last.position.x+4*(last.size.x+1)
+		check(end<=river.position.x if seat==3 else start>=river.end.x,"two kongs clear the river")
 	var table = Table.instantiate()
 	root.add_child(table)
 	table.set_process(false)
@@ -226,6 +237,15 @@ func _table() -> void:
 	await _capture("table")
 	table._back()
 	check(not tiles[9].armed and not table.has_node("PhoneDialog"),"back deselects")
+	var phone: Phone = table.get_children().filter(func(node): return node is Phone)[0]
+	var view: Rect2 = root.get_visible_rect()
+	phone._place(view,view.grow_side(SIDE_LEFT,-65))
+	var before: HandTile = _tiles(table)[2]
+	before.pressed.emit()
+	phone._place(view,view.grow_side(SIDE_RIGHT,-65))
+	check(_tiles(table)[2]==before and before.armed,"flipping landscape preserves the physical selection")
+	phone._place(view,view)
+	await _settle()
 	_tap(_button(table,"主菜单"))
 	check(table.has_node("PhoneDialog"),"exit confirmation")
 	_tap(_button(table,"继续对局"))
@@ -273,19 +293,23 @@ func _table() -> void:
 	await _win(table)
 	_tap(_button(table,"测试模式"))
 	await _settle()
-	for page in range(10):
+	var page_count := ceili(Cards.CARDS.size()/3.0)
+	var inspected := {}
+	for page in range(page_count):
 		_controls_fit(table)
 		var choices: Array = table.controls.get_child(0).get_children().filter(func(c): return c is Choice)
-		check(choices.size()==(1 if page==9 else 3),"test page %d" % page)
+		check(choices.size()==mini(3,Cards.CARDS.size()-3*page),"test page %d" % page)
 		for item in choices:
+			inspected[item.card_id] = true
 			var h: float = item.font.get_multiline_string_size(item.accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,Choice.RULE_BOUNDS.size.x,item.rule_size,-1,Choice.Art.WRAP).y
 			check(h<=Choice.RULE_BOUNDS.size.y,"rule fits for "+item.accessibility_name)
 			if item.accessibility_description.length()>20:
 				check(h>item.font.get_height(item.rule_size),"long rule wraps for "+item.accessibility_name)
-		if page==0 or page==9:
+		if page==0 or page==page_count-1:
 			await _capture("card-"+str(page))
-		if page<9:
+		if page<page_count-1:
 			_tap(_button(table,"下一页"))
+	check(inspected.size()==Cards.CARDS.size(),"all augment descriptions available")
 	await _settle()
 	_tap(_button(table,"返回"))
 	check(not table.choosing_augment,"close test selection")
@@ -374,7 +398,7 @@ func _win(table) -> void:
 func _run() -> void:
 	Phone.active = true
 	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
-	for dimensions in [Vector2i(1280,720),Vector2i(1440,720),Vector2i(1600,720)]:
+	for dimensions in [Vector2i(960,720),Vector2i(1280,720),Vector2i(1440,720),Vector2i(1600,720),Vector2i(1680,720)]:
 		root.size = dimensions
 		await _settle()
 		var view := Rect2(Vector2.ZERO,dimensions)
@@ -385,6 +409,6 @@ func _run() -> void:
 		await _pages()
 		await _table()
 		print("Phone ",dimensions," → ",Phone.bounds())
-		check(absf(Phone.bounds().size.x-900.0*dimensions.x/dimensions.y)<2,"expanded width")
+		check(absf(Phone.bounds().size.x-maxf(1440,900.0*dimensions.x/dimensions.y))<2,"expanded width")
 	print("Phone UI: ",failures," failures.")
 	quit(1 if failures else 0)
