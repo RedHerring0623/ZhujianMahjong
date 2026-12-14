@@ -57,13 +57,27 @@ func _layout_phone() -> void:
 	var width := (safe.size.x-28)/2
 	phone_panels = [Rect2(safe.position.x+32,75,746,738),
 		Rect2(safe.position.x,124,width,700),Rect2(safe.end.x-width,124,width,700)]
-	place(notice,safe.position.x,831,safe.size.x,57)
-	notice.add_theme_font_size_override("font_size",27)
+	notice.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if is_instance_valid(board):
+		_place_phone_notice(board.room)
 		place(end_button,Phone.bounds().end.x-168,9,141,72)
 		board.refresh()
 	else:
 		render()
+
+func _place_phone_notice(room) -> void:
+	# The bottom of an active table is occupied by the hand or carry-over tiles.
+	if room != null and room.has("game") and room.game.stage != "draft":
+		notice.max_lines_visible = 2
+		notice.add_theme_font_size_override("font_size",24)
+		place(notice,866,7,292+Phone.extra,76)
+	else:
+		var safe := Phone.bounds().grow(-40)
+		notice.max_lines_visible = 1
+		notice.add_theme_font_size_override("font_size",27)
+		place(notice,safe.position.x,831,safe.size.x,57)
 
 func _process(_delta: float) -> void:
 	# Android keyboards have different heights in landscape. Pan only the form,
@@ -287,6 +301,8 @@ func column(x: int,y: int,w: int,h: int) -> VBoxContainer:
 
 func render() -> void:
 	var room = data.get("room")
+	if Phone.active:
+		_place_phone_notice(room)
 	if room != null and room.has("game") and board != null:
 		board.update_room(room)
 		end_button.visible = Phone.active or room.get("can_end_match",false)

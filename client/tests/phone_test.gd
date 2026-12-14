@@ -158,6 +158,18 @@ func _online_table(online) -> void:
 	_tap(_tiles(board)[2])
 	online.render()
 	check(_tiles(board)[2].armed,"a repeated poll preserves the selected copy")
+	online.token = "test-session"
+	online.pending = "state"
+	online._response(HTTPRequest.RESULT_CANT_CONNECT,0,PackedStringArray(),PackedByteArray())
+	await _settle()
+	var banner: Rect2 = online.notice.get_rect()
+	check(online.notice.text.contains("重连") and banner.end.y<=90 and banner.end.x<board.badges[0].position.x,
+		"reconnect message fits between the wildcard and the badge, away from the hand")
+	await _capture("reconnect")
+	online.pending = "state"
+	online._response(HTTPRequest.RESULT_SUCCESS,200,PackedStringArray(),JSON.stringify(online.data).to_utf8_buffer())
+	check(online.notice.text.is_empty() and _tiles(board)[2].armed,"reconnected poll keeps the selected tile")
+	online.token = ""
 	online._back()
 	_tap(online.end_button)
 	await _settle()
