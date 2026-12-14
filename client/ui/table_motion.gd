@@ -158,15 +158,16 @@ func _draw_augment(event: Dictionary, t: float) -> void:
 			size *= 0.62 + 0.38 * u
 		elif event.id == Augments.Id.LAST_DANCE:
 			target = Layout.WALL.lerp(target, ease(u, 0.38))
-		elif not event.before.is_empty():
-			size.x *= maxf(0.06,absf(cos(PI * u)))
+		var face := Rect2(target - size / 2, size)
+		var flip := 1.0
+		if not event.before.is_empty() and event.id not in [Augments.Id.DRAGONS,Augments.Id.LAST_DANCE]:
+			flip = 0.5+absf(u-0.5)
 			if u < 0.5:
 				tile = event.before[i]
-		var face := Rect2(target - size / 2, size)
-		Art.face(self, face, tile)
-		if tile == wildcard and size.x > 24:
+		Art.turn_tile(self,face,tile,flip)
+		if tile == wildcard and flip > 0.91:
 			Art.wildcard_corner(self, font, face)
-		if Augments.SUITS.has(event.id):
+		if Augments.SUITS.has(event.id) and flip > 0.91:
 			Art.lock_badge(self, font, face)
 
 func _draw_marker() -> void:
@@ -256,13 +257,10 @@ func _draw_throw(event: Dictionary, t: float) -> void:
 	_paint(center, size, event.tile, flip, event.locked, false)
 
 func _paint(center: Vector2, size: Vector2, tile: int, flip: float, locked: bool, mark_wild := true) -> void:
-	size.x *= maxf(0.05, absf(cos(PI * flip)))
 	var rect := Rect2(center - size / 2, size)
-	if flip < 0.5:
-		Art.back(self, rect)
-	else:
-		Art.face(self, rect, tile)
-		if mark_wild and tile == wildcard and flip > 0.8:
+	Art.turn_tile(self,rect,tile,flip,false,flip >= 1.0)
+	if flip > 0.91:
+		if mark_wild and tile == wildcard:
 			Art.wildcard_corner(self, font, rect)
 		if locked:
 			Art.lock_badge(self, font, rect)

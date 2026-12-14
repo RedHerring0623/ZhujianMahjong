@@ -3,12 +3,17 @@ extends RefCounted
 const Layout = preload("res://ui/table_layout.gd")
 const FACES: Texture2D = preload("res://assets/tiles/hongkong.png")
 const CELL_SIZE := Vector2(160, 224)
+const BODY: Texture2D = preload("res://assets/tiles/jade.png")
+const FRAME := Vector2(256,320)
+const LAST := 34
+const PITCH := deg_to_rad(13.0)
 const IVORY := Color("#f0e6cd")
 const GOLD := Color("#d7b978")
 const DIM := Color("#9eb5a8")
 const LINE := Color("#396058")
 const RED := Color("#ae4535")
 static var lock_style: StyleBoxFlat
+static var shadow: StyleBoxFlat
 
 static func box(canvas: CanvasItem, rect: Rect2, color: Color, radius := 8, border := Color.TRANSPARENT) -> void:
 	var style := StyleBoxFlat.new()
@@ -26,18 +31,47 @@ static func centered(canvas: CanvasItem, font: Font, bounds: Rect2, value: Strin
 	var base := bounds.get_center().y + (font.get_ascent(fontsize) - font.get_descent(fontsize)) * 0.5
 	label(canvas, font, Vector2(bounds.position.x, base), value, fontsize, color, bounds.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
+static func _contact(canvas: CanvasItem, rect: Rect2, raised: bool) -> void:
+	if shadow == null:
+		shadow = StyleBoxFlat.new()
+		shadow.bg_color = Color("#001011b0")
+		shadow.shadow_color = Color("#00080b94")
+		shadow.shadow_size = 4
+		shadow.set_corner_radius_all(6)
+	var offset := Vector2(0.8,rect.size.y*(0.15 if raised else 0.087))
+	canvas.draw_style_box(shadow,Rect2(rect.position+offset,rect.size).grow(-0.7))
+
+# Orthographic projection of the 2 x 2.8 x 1 body in artwork/tiles.py. The image
+# contains no tile IDs. Only the visible, viewer-specific face gets a decal.
+static func turn_tile(canvas: CanvasItem, rect: Rect2, tile: int, flip: float, raised := false, grounded := false) -> void:
+	var frame := clampi(roundi(flip*LAST),0,LAST)
+	if grounded:
+		_contact(canvas,rect,raised)
+	var pixel := rect.size / Vector2(200,280*cos(PITCH))
+	var center := rect.get_center() + Vector2(0,50*sin(PITCH)*pixel.y)
+	var body := Rect2(center-FRAME*pixel/2,FRAME*pixel)
+	var src := Rect2(Vector2(frame%7,frame/7)*FRAME,FRAME)
+	var tint := Color(1.12,1.12,1.09) if raised else Color(1.045,1.025,1.0)
+	canvas.draw_texture_rect_region(BODY,body,src,tint)
+	if frame <= LAST/2 or tile < 0:
+		return
+	var uv := Vector2(tile%9,tile/9)*CELL_SIZE
+	var size := CELL_SIZE*minf(rect.size.x/CELL_SIZE.x,rect.size.y/CELL_SIZE.y)
+	if frame == LAST:
+		canvas.draw_texture_rect_region(FACES,Rect2(rect.get_center()-size/2,size),Rect2(uv,CELL_SIZE))
+		return
+	var angle := PI*(1.0-float(frame)/LAST)
+	var origin := center + Vector2(50*sin(angle),-50*cos(angle)*sin(PITCH))*pixel
+	var x := Vector2(size.x*cos(angle),size.x*pixel.y/pixel.x*sin(angle)*sin(PITCH))/2
+	var y := Vector2(0,size.y/2)
+	var vertices := PackedVector2Array([origin-x-y,origin+x-y,origin+x+y,origin-x+y])
+	var start := uv/FACES.get_size()
+	var end := (uv+CELL_SIZE)/FACES.get_size()
+	var uvs := PackedVector2Array([start,Vector2(end.x,start.y),end,Vector2(start.x,end.y)])
+	canvas.draw_polygon(vertices,PackedColorArray([Color.WHITE]),uvs,FACES)
+
 static func face(canvas: CanvasItem, rect: Rect2, tile: int, raised := false) -> void:
-	var h := rect.size.y
-	var depth := maxf(2, h * 0.055)
-	var r := maxi(2, roundi(h * 0.075))
-	box(canvas, Rect2(rect.position + Vector2(0, depth + 2), rect.size), Color("#102e28"), r)
-	box(canvas, Rect2(rect.position + Vector2(0, depth), rect.size), Color("#b8a987"), r)
-	box(canvas, rect, Color("#fff5de") if raised else IVORY, r, Color("#fff6e0"))
-	# The atlas is indexed by game tile ID, including the eight flowers.
-	var region := Rect2(Vector2(tile % 9, tile / 9) * CELL_SIZE, CELL_SIZE)
-	var scale_factor := minf(rect.size.x / CELL_SIZE.x, rect.size.y / CELL_SIZE.y)
-	var size := CELL_SIZE * scale_factor
-	canvas.draw_texture_rect_region(FACES, Rect2(rect.get_center() - size / 2, size), region)
+	turn_tile(canvas,rect,tile,1,raised,true)
 
 static func leaf(canvas: CanvasItem, base: Vector2, direction: Vector2, color: Color) -> void:
 	var normal := direction.orthogonal() * 0.14
@@ -64,9 +98,7 @@ static func lock_badge(canvas: CanvasItem, font: Font, rect: Rect2) -> void:
 	centered(canvas, font, badge, "锁", maxi(1, roundi(15 * scale_factor)), GOLD)
 
 static func back(canvas: CanvasItem, rect: Rect2) -> void:
-	box(canvas, rect, Color("#9f9c77"), 3)
-	box(canvas, Rect2(rect.position, rect.size - Vector2(0, 3)), Color("#6b9b86"), 3, Color("#98b6a0"))
-	canvas.draw_line(rect.position + Vector2(3, 4), rect.end - Vector2(3, 7), Color("#82aa93"), 1, true)
+	turn_tile(canvas,rect,-1,0,false,true)
 
 static func public_face(canvas: CanvasItem, rect: Rect2, tile: int, hovered: int) -> void:
 	face(canvas, rect, tile)

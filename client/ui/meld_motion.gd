@@ -84,12 +84,8 @@ static func paint_own_kong(canvas: CanvasItem, font: Font, event: Dictionary, t:
 				Art.back(canvas,rect)
 				continue
 			var flip := smoothstep(0.16+0.05*i,LAND,t)
-			var width := rect.size.x * maxf(0.06,absf(cos(PI*flip)))
-			rect.position.x += (rect.size.x-width)/2
-			rect.size.x = width
-			if flip < 0.5:
-				Art.back(canvas,rect)
-				continue
+			Art.turn_tile(canvas,rect,int(event.tiles[i]),flip,false,flip >= 1)
+			continue
 		Art.face(canvas,rect,int(event.tiles[i]))
 	var anchor := slot.position + Vector2(4*spacing.x+26,slot.size.y/2)
 	if event.get("next_in_row",false):

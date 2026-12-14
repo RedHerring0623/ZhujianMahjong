@@ -44,13 +44,10 @@ static func paint(canvas: CanvasItem, font: Font, flips: Dictionary, wildcard: i
 		# Keep the rim outside the face and draw an edge-on silhouette at mid-turn.
 		Art.box(canvas,bounds.grow(2),Color("#14332e"),7,Color(ink,0.22 + 0.72 * strength))
 		var pivot := tile.get_center()
-		var stretch := maxf(0.055,absf(cos(PI*u)))
-		canvas.draw_set_transform(pivot,0,Vector2(stretch,1))
-		var local := Rect2(-tile.size * 0.5,tile.size)
-		Art.face(canvas,local,face)
-		if face == wildcard and stretch > 0.32:
-			Art.wildcard_corner(canvas,font,local)
-		canvas.draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
+		var flip := 0.5+absf(u-0.5)
+		Art.turn_tile(canvas,tile,face,flip,false,flip >= 1)
+		if face == wildcard and flip > 0.91:
+			Art.wildcard_corner(canvas,font,tile)
 		var beat := sin(PI*u)
 		if beat > 0.01:
 			canvas.draw_line(pivot-Vector2(0,33),pivot+Vector2(0,33),Color(ink,pow(beat,8)),2,true)
