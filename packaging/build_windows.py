@@ -1,11 +1,9 @@
 """Build the native scorer, export Godot, and publish one portable Windows x64 EXE."""
 import hashlib
-import ipaddress
 import json
 import msvcrt
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -13,63 +11,14 @@ import tempfile
 import zipfile
 import zlib
 
+from client_build import (
+    CLIENT, ROOT, TOOLS, VERSION, godot_editor, run, server_url, sha256, stage_project, unpack_tool,
+)
 
-ROOT = Path(__file__).resolve().parents[1]
-CLIENT = ROOT / "client"
+
 BUILD = ROOT / "build/windows"
-TOOLS = BUILD / "tools"
 OUTPUT = ROOT / "dist/windows-x64/竹间麻将.exe"
-VERSION = "4.7.2"
-RELEASE = f"https://github.com/godotengine/godot-builds/releases/download/{VERSION}-stable"
-EDITOR = f"Godot_v{VERSION}-stable_win64"
 TEMPLATE = "windows_release_x86_64.exe"
-
-
-def run(*args, **kwargs):
-    subprocess.run(args, check=True, **kwargs)
-
-
-def sha256(path):
-    with path.open("rb") as src:
-        digest = hashlib.sha256()
-        for data in iter(lambda: src.read(1024 * 1024), b""):
-            digest.update(data)
-    return digest.hexdigest()
-
-
-def archive(url, filename, expected):
-    path = TOOLS / filename
-    if not path.exists() or sha256(path) != expected:
-        part = path.with_suffix(".part")
-        run("curl.exe", "--fail", "--location", "--retry", "2", "--output", part, url)
-        if sha256(part) != expected:
-            raise RuntimeError(f"下载文件校验失败：{filename}")
-        part.replace(path)
-    return zipfile.ZipFile(path)
-
-
-def unpack_tool(url, filename, digest, directory, exe):
-    target = TOOLS / directory
-    if not (target / exe).is_file():
-        with tempfile.TemporaryDirectory(dir=TOOLS) as tmp, archive(url, filename, digest) as zipped:
-            staging = Path(tmp) / "unpacked"
-            zipped.extractall(staging)
-            if not (staging / exe).is_file():
-                raise RuntimeError(f"工具压缩包中缺少 {exe}")
-            staging.rename(target)
-    return target / exe
-
-
-def godot_editor():
-    for exe in [Path(os.environ["LOCALAPPDATA"]) / "Godot" / VERSION / (EDITOR + "_console.exe"),
-                shutil.which("godot"), shutil.which("godot4")]:
-        if exe and Path(exe).is_file():
-            version = subprocess.check_output([exe, "--version"], text=True)
-            if version.startswith(VERSION + ".stable"):
-                return exe
-    return unpack_tool(f"{RELEASE}/{EDITOR}.exe.zip", EDITOR + ".zip",
-                       "731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953",
-                       EDITOR, EDITOR + "_console.exe")
 
 
 def release_template():
@@ -149,70 +98,11 @@ def nsis():
                        "nsis", "nsis-3.11/makensis.exe")
 
 
-def parse_port(value):
-    if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 65535:
-        raise ValueError("请输入 1 到 65535 之间的端口号。")
-    return int(value)
-
-
-def parse_server_address(address):
-    scheme, prefix, host = address.partition("://")
-    if not prefix:
-        scheme, host = "http", address
-    host = host.removesuffix("/")
-    if scheme.lower() not in ("http", "https") or "%" in host:
-        raise ValueError("请输入有效的 HTTP 或 HTTPS 服务器地址。")
-    port = None
-    # In an IPv6 address only a colon after the closing bracket introduces a port.
-    if host.count(":") == 1 or "]:" in host:
-        host, value = host.rsplit(":", 1)
-        port = parse_port(value)
-    try:
-        ip = (ipaddress.IPv6Address(host[1:-1]) if host.startswith("[") and host.endswith("]")
-              else ipaddress.ip_address(host))
-        host = f"[{ip}]" if ip.version == 6 else str(ip)
-    except ValueError:
-        labels = host.removesuffix(".").split(".")
-        if (len(host) > 253 or labels[-1].isdigit()
-                or not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", s) for s in labels)):
-            raise ValueError("请输入有效的服务器 IP 或域名，可带端口。") from None
-    return f"{scheme.lower()}://{host}", port
-
-
-def prompt_server_url():
-    while True:
-        address = input("服务器地址（可含端口，例如 http://example.com:7999）[127.0.0.1]：").strip()
-        try:
-            base, port = parse_server_address(address or "127.0.0.1")
-            break
-        except ValueError as error:
-            print(error)
-    while port is None:
-        try:
-            port = parse_port(input("服务器端口 [8080]：").strip() or "8080")
-        except ValueError as error:
-            print(error)
-    return f"{base}:{port}"
-
-
-def export_game(stage, editor, template, extension, server_url):
+def export_game(stage, editor, template, extension, endpoint):
     project = stage / "project"
     payload = stage / "payload"
-    project.mkdir()
+    stage_project(project, endpoint, [extension])
     payload.mkdir()
-    for name in ["project.godot", "table.tscn", "menu.tscn", "online.tscn"]:
-        shutil.copy2(CLIENT / name, project / name)
-    with (project / "project.godot").open("a", encoding="utf-8") as settings:
-        settings.write(f'\n[online]\nserver_url={json.dumps(server_url)}\n')
-    for name in ["assets", "game", "ui"]:
-        shutil.copytree(CLIENT / name, project / name)
-    (project / "tests").mkdir()
-    shutil.copy2(CLIENT / "tests/scoring_test.gd", project / "tests")
-    addon = project / "addons/mcr"
-    (addon / "bin").mkdir(parents=True)
-    for src in (CLIENT / "addons/mcr").glob("mcr.gdextension*"):
-        shutil.copy2(src, addon)
-    shutil.copy2(extension, addon / "bin")
     preset = (CLIENT / "export_presets.cfg").read_text(encoding="utf-8")
     (project / "export_presets.cfg").write_text(
         preset + f'\ncustom_template/release="{template.as_posix()}"\n', encoding="utf-8")
@@ -231,8 +121,8 @@ def export_game(stage, editor, template, extension, server_url):
 
 
 def build():
-    server_url = prompt_server_url()
-    print(f"客户端联机地址：{server_url}", flush=True)
+    endpoint = server_url()
+    print(f"客户端联机地址：{endpoint}", flush=True)
     TOOLS.mkdir(parents=True, exist_ok=True)
     (ROOT / "build/.gdignore").touch()
     with (BUILD / "package.lock").open("a+b") as lock:
@@ -248,7 +138,7 @@ def build():
         with tempfile.TemporaryDirectory(prefix="package-", dir=BUILD) as tmp:
             stage = Path(tmp)
             print("[3/4] 导出游戏并封装单文件", flush=True)
-            payload = export_game(stage, editor, template, extension, server_url)
+            payload = export_game(stage, editor, template, extension, endpoint)
             portable = stage / OUTPUT.name
             run(packer, "/V2", "/INPUTCHARSET", "UTF8", f"/DPAYLOAD={payload}",
                 f"/DPACKAGE={portable}", ROOT / "packaging/portable.nsi")

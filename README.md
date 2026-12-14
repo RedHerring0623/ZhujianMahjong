@@ -47,11 +47,22 @@ tail -f data/server.log
 
 数据默认在启动脚本旁边的 `data/`，源码运行时即 `server/data/`。SQLite 保存账号、邀请码、好友、房间和牌局进度。服务器重启后再次执行启动脚本，使用同一数据目录即可恢复。切换部署目录时，可通过 `MAHJONG_DATA` 指向原数据目录。
 
-用 `HOST`、`PORT` 调整监听地址和端口。公网部署使用 HTTPS，可接入已有的 HTTPS 反向代理，或将 `MAHJONG_TLS_CERT` 与 `MAHJONG_TLS_KEY` 指向证书链和私钥。打包时输入带 `https://` 的服务器地址，再输入对玩家开放的端口。
+用 `HOST`、`PORT` 调整监听地址和端口。公网部署使用 HTTPS，可接入已有的 HTTPS 反向代理，或将 `MAHJONG_TLS_CERT` 与 `MAHJONG_TLS_KEY` 指向证书链和私钥。
+
+## 客户端联机地址
+
+本地调试和两个客户端的打包脚本共用 `client/override.cfg`。首次配置可复制 [override.example.cfg](client/override.example.cfg) 为 `client/override.cfg`，把地址改为玩家能访问的 HTTP 或 HTTPS 地址。使用非默认端口时写上端口，不要加 `/api` 路径。
+
+```ini
+[online]
+server_url="https://example.com:7999"
+```
+
+`127.0.0.1` 指当前设备，手机联调可填同一局域网内服务器的 IP。公网请使用 HTTPS 保护账号和密码。打包脚本不再询问地址，配置缺失或无效时会提示修正。打包只写入联机地址，修改配置后需要重新打包。实际配置文件由 Git 忽略。
 
 ## 一键打包 Windows 版
 
-在 Windows 上双击根目录的 `一键打包.cmd`，可直接输入带端口的服务器地址，例如 `http://example.com:7999/` 或 `example.com:7999`。只输入 IP 或域名时，脚本会继续询问端口。两次直接回车会使用 `127.0.0.1:8080`，用于本机联调。分发给其他玩家时，填写他们能访问的服务器地址。完成后即可把 `dist/windows-x64/竹间麻将.exe` 单独复制给玩家。双击成品即可进入开始菜单。Godot 运行时、游戏资源与原生算番 DLL 均随 exe 分发，启动时自动展开到当前用户的临时目录，正常退出后清理。
+配置联机地址后，在 Windows 上双击根目录的 `一键打包.cmd`。完成后即可把 `dist/windows-x64/竹间麻将.exe` 单独复制给玩家。双击成品即可进入开始菜单。Godot 运行时、游戏资源与原生算番 DLL 均随 exe 分发，启动时自动展开到当前用户的临时目录，正常退出后清理。
 
 编译机需要 Python 3、CMake 和 x64 C++ 工具链（本项目使用 MinGW-w64 GCC 11，也支持 Visual Studio 的 C++ 桌面开发工具）。脚本会查找 PATH、Visual Studio 和 Qt 默认安装目录中的工具，优先使用本机 Godot 4.7.2 和对应的 Windows 发布模板。首次缺少的 Godot 编辑器、模板、godot-cpp 和 NSIS 会自动下载，后续复用 `build/windows/` 缓存。玩家只需一台支持本游戏图形要求的 Windows x64 电脑。
 
