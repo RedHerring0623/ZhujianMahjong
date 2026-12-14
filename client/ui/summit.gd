@@ -2,6 +2,7 @@ extends Node2D
 
 const Art = preload("res://ui/art.gd")
 const SCROLL = preload("res://assets/ink/summit.png")
+const Phone = preload("res://ui/phone.gd")
 var clock := 0.0
 var light := GradientTexture2D.new()
 
@@ -18,6 +19,10 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 func _draw() -> void:
+	if Phone.active:
+		var zoom := maxf(Phone.screen.size.x/1440.0,Phone.screen.size.y/900.0)
+		var crop := (Phone.screen.size-Phone.BASE*zoom)*Vector2(0.5,0.25)
+		draw_set_transform(Phone.screen.position+crop,0,Vector2.ONE*zoom)
 	draw_texture_rect(SCROLL,Rect2(0,0,1440,900),false)
 	# Warm pinpricks in the windows and motes rising out of the mist.
 	for p in [Vector2(1270,512),Vector2(1230,494),Vector2(1158,528),Vector2(1184,460)]:

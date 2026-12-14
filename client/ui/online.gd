@@ -21,6 +21,7 @@ var registering := false
 var board: Board
 var end_button: Button
 var landscape := Summit.new()
+var phone_panels: Array[Rect2] = []
 
 func _ready() -> void:
 	super()
@@ -45,9 +46,95 @@ func _ready() -> void:
 		if not token.is_empty() and pending.is_empty(): request("state"))
 	add_child(interval)
 	interval.start()
+	set_process(Phone.active and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD))
+	if Phone.active:
+		Phone.mount(self,_layout_phone,_back)
+	else:
+		render()
+
+func _layout_phone() -> void:
+	var safe := Phone.bounds().grow(-40)
+	var width := (safe.size.x-28)/2
+	phone_panels = [Rect2(safe.position.x+32,75,746,738),
+		Rect2(safe.position.x,124,width,700),Rect2(safe.end.x-width,124,width,700)]
+	place(notice,safe.position.x,831,safe.size.x,57)
+	notice.add_theme_font_size_override("font_size",27)
+	if is_instance_valid(board):
+		place(end_button,Phone.bounds().end.x-168,9,141,72)
+		board.refresh()
+	else:
+		render()
+
+func _process(_delta: float) -> void:
+	# Android keyboards have different heights in landscape. Pan only the form,
+	# keeping its logical coordinates and the current focus/selection intact.
+	if is_instance_valid(board):
+		return
+	var shift := 0.0
+	var keyboard := DisplayServer.virtual_keyboard_get_height()
+	var field := get_viewport().gui_get_focus_owner()
+	if keyboard > 0 and field is LineEdit:
+		var to_pixels := get_viewport().get_screen_transform()*field.get_global_transform_with_canvas()
+		var bottom := (to_pixels*Vector2(0,field.size.y+26)).y
+		var top := DisplayServer.window_get_size().y-keyboard
+		shift = minf(0,page.position.y+(top-bottom)/to_pixels.y.y)
+	if absf(shift-page.position.y)>0.5:
+		page.position.y = shift
+		queue_redraw()
+
+func _menu() -> void:
+	get_tree().change_scene_to_file("res://menu.tscn")
+
+func _back() -> void:
+	if is_instance_valid(board):
+		_table_menu()
+	elif registering and pending.is_empty():
+		_toggle_registration()
+	elif data.get("room") != null:
+		Phone.dialog(self,"返回主菜单","座位将保留，重新登录后可以回到房间。",[["暂离房间",_menu]],"留在房间")
+	else:
+		_menu()
+
+func _table_menu() -> void:
+	var actions := [["暂离牌桌",_menu]]
+	if board.room.get("can_end_match",false):
+		actions.append(["提前结束对局",_confirm_end])
+	Phone.dialog(self,"牌桌菜单","暂离会保留座位，重新登录就可以回来。",actions,"继续对局")
+
+func _confirm_end() -> void:
+	Phone.dialog(self,"提前结束对局","只结算已打完的局，所有玩家将回到本房间。",
+		[["结束对局",_end_match]],"继续对局")
+
+func _end_match() -> void:
+	request("end_match",{"code":board.room.code,"rev":int(board.room.rev)})
+
+func _toggle_registration() -> void:
+	if not pending.is_empty():
+		return
+	registering = not registering
+	if registering:
+		account = ""
+		secret = ""
+	else:
+		_restore_login()
+	notice.text = ""
 	render()
 
 func _draw() -> void:
+	if Phone.active:
+		if is_instance_valid(board):
+			draw_rect(Phone.screen,Ink.SHADE)
+			return
+		if not data.is_empty():
+			draw_rect(Phone.screen,Color("#032126c7"))
+		draw_set_transform(page.position)
+		if data.is_empty():
+			Ink.panel(self,phone_panels[0])
+			Ink.rule(self,Vector2(phone_panels[0].get_center().x,204),322,Ink.LINE)
+		else:
+			Ink.panel(self,phone_panels[1])
+			Ink.panel(self,phone_panels[2])
+		return
 	if is_instance_valid(board):
 		draw_rect(Rect2(Vector2.ZERO,size),Ink.SHADE)
 	elif data.is_empty():
@@ -59,7 +146,7 @@ func _draw() -> void:
 		Ink.panel(self,Rect2(730,126,655,724))
 
 func _restore_login() -> void:
-	var saved: Dictionary = ClassDB.class_call_static(LOGIN_STORE,"read_login",endpoint) if ClassDB.class_exists(LOGIN_STORE) else {}
+	var saved: Dictionary = ClassDB.class_call_static(LOGIN_STORE,"read_login",endpoint) if not Phone.active and ClassDB.class_exists(LOGIN_STORE) else {}
 	remember_login = not saved.is_empty()
 	account = saved.get("name","")
 	secret = saved.get("password","")
@@ -144,17 +231,43 @@ func room_returned_to_waiting(code: String) -> bool:
 	return room is Dictionary and room.code == code and room.status == "waiting"
 
 func clear_page() -> void:
+	Phone.close_dialog(self)
+	page.position.y = 0
 	for n in page.get_children():
 		page.remove_child(n)
 		n.queue_free()
 	board = null
 
 func input_row(parent: Control, title: String, value: String, update: Callable, hide := false) -> LineEdit:
-	label(parent,title,18,Art.DIM)
+	if Phone.active:
+		var row := HBoxContainer.new()
+		parent.add_child(row)
+		parent = row
+		var caption := label(row,title,28,Art.DIM)
+		caption.custom_minimum_size.x = 186
+		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	else:
+		label(parent,title,18,Art.DIM)
 	var field := LineEdit.new()
 	field.text = value
 	field.secret = hide
-	field.custom_minimum_size.y = 48
+	field.custom_minimum_size.y = 86 if Phone.active else 48
+	if Phone.active:
+		field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		field.accessibility_name = title
+		field.clear_button_enabled = true
+		if hide:
+			field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_PASSWORD
+			if registering:
+				field.placeholder_text = "至少 8 位"
+		elif title == "房间码":
+			field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+			field.max_length = 6
+			field.placeholder_text = "6 位数字"
+		field.text_submitted.connect(func(_text):
+			field.release_focus()
+			if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+				DisplayServer.virtual_keyboard_hide())
 	field.text_changed.connect(update)
 	parent.add_child(field)
 	return field
@@ -174,7 +287,7 @@ func render() -> void:
 	var room = data.get("room")
 	if room != null and room.has("game") and board != null:
 		board.update_room(room)
-		end_button.visible = room.get("can_end_match",false)
+		end_button.visible = Phone.active or room.get("can_end_match",false)
 		return
 	clear_page()
 	landscape.visible = room == null or not room.has("game")
@@ -186,12 +299,16 @@ func render() -> void:
 		board.leave.connect(func(): request("leave",{"code":room.code}))
 		page.add_child(board)
 		board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if Phone.active:
+			end_button = button(page,"菜单",_table_menu)
+			place(end_button,Phone.bounds().end.x-168,9,141,72)
+			return
 		var confirm := ConfirmationDialog.new()
 		confirm.title = "提前结束对局"
 		confirm.dialog_text = "只结算已打完的局，所有玩家将回到本房间。"
 		confirm.ok_button_text = "结束对局"
 		confirm.cancel_button_text = "继续玩"
-		confirm.confirmed.connect(func(): request("end_match",{"code":board.room.code,"rev":int(board.room.rev)}))
+		confirm.confirmed.connect(_end_match)
 		page.add_child(confirm)
 		end_button = button(page,"提前结束对局",func(): confirm.popup_centered())
 		end_button.add_theme_font_size_override("font_size",17)
@@ -206,18 +323,26 @@ func render() -> void:
 		return
 	var mast := label(page,"竹间麻将·联机对战",32,Ink.PAPER)
 	mast.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var back := button(page,"返回主菜单",func(): get_tree().change_scene_to_file("res://menu.tscn"))
+	var back := button(page,"返回主菜单",_back if Phone.active else _menu)
 	place(mast,110 if data.is_empty() else 75,118 if data.is_empty() else 39,320,60)
 	place(back,460 if data.is_empty() else 1198,124 if data.is_empty() else 45,147,48)
+	if Phone.active:
+		var area := phone_panels[0] if data.is_empty() else Phone.bounds()
+		var y := 102 if data.is_empty() else 24
+		place(mast,area.position.x+48,y,418,79)
+		place(back,area.end.x-248,y,200,79)
+		if registering:
+			back.text = "返回登录"
+		mast.add_theme_font_size_override("font_size",37)
 	if data.is_empty():
-		var box := column(115,219 if registering else 250,484,546)
-		box.add_theme_constant_override("separation",16)
+		var box := column(int(phone_panels[0].position.x)+48,222 if registering else 252,650,563) if Phone.active else column(115,219 if registering else 250,484,546)
+		box.add_theme_constant_override("separation",22 if Phone.active else 16)
 		label(box,"邀请码注册" if registering else "登录牌桌",36,Ink.GOLD)
 		input_row(box,"用户名",account,func(v): account=v)
 		input_row(box,"密码",secret,func(v): secret=v,true)
 		if registering:
 			input_row(box,"一次性邀请码",invite,func(v): invite=v)
-		if ClassDB.class_exists(LOGIN_STORE):
+		if not Phone.active and ClassDB.class_exists(LOGIN_STORE):
 			var remember := CheckBox.new()
 			remember.text = "在这台电脑上记住用户名和密码"
 			remember.add_theme_font_size_override("font_size",18)
@@ -231,36 +356,35 @@ func render() -> void:
 		var enter := button(box,"注册并登录" if registering else "登录",func():
 			request("register" if registering else "login",{"name":account,"password":secret,"invite":invite}))
 		Ink.primary_button(enter)
-		button(box,"返回登录" if registering else "使用邀请码注册",func():
-			if not pending.is_empty(): return
-			registering = not registering
-			if registering:
-				account = ""
-				secret = ""
-			else:
-				_restore_login()
-			render())
+		if not (Phone.active and registering):
+			button(box,"返回登录" if registering else "使用邀请码注册",_toggle_registration)
 		return
-	var left := column(76,155,610,680)
-	var right := column(763,155,592,680)
+	var left := _phone_column(1) if Phone.active else column(76,155,610,680)
+	var right := _phone_column(2) if Phone.active else column(763,155,592,680)
 	label(left,"%s   ·   %d 积分" % [data.user.name,data.user.points],29,Art.GOLD)
 	if room == null:
-		button(left,"创建房间",func(): request("create"))
+		var create := button(left,"创建房间",func(): request("create"))
+		if Phone.active: Ink.primary_button(create)
 		input_row(left,"房间码",room_code,func(v): room_code=v)
 		button(left,"加入房间",func(): request("join",{"code":room_code}))
 		for c in data.challenges:
 			button(left,"%s 邀你加入 %s" % [c.name,c.code],func(): request("join",{"code":c.code}))
 		button(left,"退出账号",func(): request("logout"))
 	else:
-		label(left,"房间  "+room.code,34)
-		label(left,"入座 %d / 4" % room.members.size(),19,Art.DIM)
+		if Phone.active:
+			label(left,"房间 %s　　　%d / 4 人" % [room.code,room.members.size()],34)
+		else:
+			label(left,"房间  "+room.code,34)
+			label(left,"入座 %d / 4" % room.members.size(),19,Art.DIM)
 		for p in room.members:
 			var detail := "" if p.get("is_bot", false) else "　·　%d 积分" % p.points
 			label(left,"%d 号位　%s%s" % [p.seat+1,p.name,detail])
 		if room.get("host_seat", room.members[0].seat) == room.seat:
 			if room.members.size() < 4:
 				button(left,"添加人机",func(): request("add_bot",{"code":room.code,"rev":int(room.rev)}))
-			button(left,"开始五局对战",func(): request("start",{"code":room.code,"rev":int(room.rev)})).disabled = room.members.size()!=4
+			var start := button(left,"开始五局对战",func(): request("start",{"code":room.code,"rev":int(room.rev)}))
+			start.disabled = room.members.size()!=4
+			if Phone.active and not start.disabled: Ink.primary_button(start)
 		else:
 			label(left,"等待房主开局",20,Art.DIM)
 		button(left,"离开房间",func(): request("leave",{"code":room.code}))
@@ -279,3 +403,9 @@ func render() -> void:
 		else:
 			button(row,"接受",func(): request("friend",{"name":f.name}))
 			button(row,"拒绝",func(): request("decline",{"name":f.name}))
+
+func _phone_column(index: int) -> VBoxContainer:
+	var area := phone_panels[index].grow(-28)
+	var box := column(int(area.position.x),int(area.position.y),int(area.size.x),int(area.size.y))
+	box.add_theme_constant_override("separation",14)
+	return box

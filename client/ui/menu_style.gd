@@ -3,6 +3,7 @@ extends Control
 const Art = preload("res://ui/art.gd")
 const Ink = preload("res://ui/ink.gd")
 const Summit = preload("res://ui/summit.gd")
+const Phone = preload("res://ui/phone.gd")
 var font := SystemFont.new()
 var heading := SystemFont.new()
 
@@ -12,7 +13,7 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var skin := Theme.new()
 	skin.default_font = font
-	skin.default_font_size = 21
+	skin.default_font_size = 29 if Phone.active else 21
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		skin.set_stylebox(state,"Button",Ink.skin(state))
 	skin.set_color("font_color","Button",Art.IVORY)
@@ -31,7 +32,10 @@ func _ready() -> void:
 func button(parent: Control, caption: String, callback: Callable) -> Button:
 	var b := Button.new()
 	b.text = caption
-	b.custom_minimum_size.y = 47
+	b.custom_minimum_size.y = 82 if Phone.active and parent is BoxContainer else 47
+	if Phone.active and parent is BoxContainer:
+		b.custom_minimum_size.x = 120
+		b.clip_text = true
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	b.pressed.connect(callback)
 	parent.add_child(b)
@@ -40,6 +44,9 @@ func button(parent: Control, caption: String, callback: Callable) -> Button:
 func label(parent: Control, caption: String, pt := 22, ink := Color("#eee6d2")) -> Label:
 	var l := Label.new()
 	l.text = caption
+	if Phone.active and parent is BoxContainer:
+		pt = maxi(27,pt)
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	if pt >= 28:
 		l.add_theme_font_override("font",heading)
 	l.add_theme_font_size_override("font_size",pt)

@@ -25,11 +25,13 @@ var pause_button: Button
 var play_all: Button
 var replay_button: Button
 var back: Button
+var base := ColorRect.new()
+var side := Rect2()
+var swipe_start := Vector2.ZERO
 
 func _ready() -> void:
 	super()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var base := ColorRect.new()
 	base.color = Ink.SHADE
 	base.size = SCREEN.size
 	base.show_behind_parent = true
@@ -64,9 +66,41 @@ func _ready() -> void:
 		cards.append(b)
 		add_child(b)
 		place(b,70+188*i,722,172,118)
+	if Phone.active:
+		layout_phone()
 	_play(0)
 
+func layout_phone() -> void:
+	base.position = Phone.screen.position
+	base.size = Phone.screen.size
+	var safe := Phone.bounds().grow(-38)
+	var w := minf(1030,safe.size.x-474)
+	player.size = Vector2(w,w*900/1440)
+	player.position = Vector2(safe.position.x,348-player.size.y/2)
+	side = Rect2(safe.position.x+w+34,42,safe.size.x-w-34,617)
+	place(back,side.end.x-166,42,166,80)
+	place(pause_button,side.position.x,461,(side.size.x-20)/2,82)
+	place(replay_button,side.get_center().x+10,461,(side.size.x-20)/2,82)
+	place(play_all,side.position.x,561,side.size.x,85)
+	var step := safe.size.x/cards.size()
+	var zoom := minf(1.27,(step-20)/172)
+	for i in range(cards.size()):
+		cards[i].scale = Vector2.ONE*zoom
+		cards[i].position = Vector2(safe.position.x+(i+0.5)*step-86*zoom,791-59*zoom)
+		cards[i].tooltip_text = ""
+	back.tooltip_text = ""
+	queue_redraw()
+
 func _input(event: InputEvent) -> void:
+	if Phone.active and event is InputEventScreenTouch and event.index == 0:
+		var point: Vector2 = make_input_local(event).position
+		if event.pressed:
+			swipe_start = point
+		elif player.get_rect().has_point(swipe_start) and not event.canceled:
+			var delta: Vector2 = point-swipe_start
+			if absf(delta.x)>105 and absf(delta.x)>absf(delta.y)*1.5:
+				_play(posmod(active-signi(int(delta.x)),titles.size()))
+		return
 	if not is_visible_in_tree() or not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	match event.keycode:
@@ -122,6 +156,8 @@ func _sync_controls() -> void:
 	play_all.text = "停止连播" if sequence else "全部连播"
 	pause_button.text = "下一部" if ended else ("继续" if player.paused else "暂停")
 	pause_button.tooltip_text = "下一部  空格" if ended else "暂停或继续播放  空格"
+	if Phone.active:
+		pause_button.tooltip_text = ""
 	for b in cards:
 		b.queue_redraw()
 	queue_redraw()
@@ -162,6 +198,9 @@ func _shade(canvas: CanvasItem, r: Rect2, start: float, end: float) -> void:
 	canvas.draw_polygon(PackedVector2Array([r.position,Vector2(r.end.x,r.position.y),r.end,Vector2(r.position.x,r.end.y)]),PackedColorArray([a,a,b,b]))
 
 func _draw() -> void:
+	if Phone.active:
+		_draw_phone()
+		return
 	_shade(self,Rect2(0,416,1440,312),0,0.98)
 	draw_rect(Rect2(0,728,1440,172),Color(Ink.SHADE,0.98))
 	Ink.stroke(self,Rect2(17,17,365,72))
@@ -178,3 +217,19 @@ func _draw() -> void:
 	draw_line(start,point,Ink.GOLD,2)
 	Ink.diamond(self,point,4.8,Ink.PAPER)
 	Art.centered(self,font,Rect2(0,851,1440,36),"←  →  切换番型　　　空格  "+pause_button.text+"　　　Esc  返回菜单",17,Art.DIM)
+
+func _draw_phone() -> void:
+	var frame := player.get_rect()
+	draw_rect(frame.grow(3),Ink.LINE,false,2)
+	var start := Vector2(frame.position.x,689)
+	var amount := 1.0 if ended else clampf(player.stream_position/Limit.FILM_TIME,0,1)
+	var point := start+Vector2.RIGHT*frame.size.x*amount
+	draw_line(start,start+Vector2.RIGHT*frame.size.x,Ink.LINE,2)
+	draw_line(start,point,Ink.GOLD,3)
+	Ink.diamond(self,point,6,Ink.PAPER)
+	var x := side.position.x
+	Art.label(self,heading,Vector2(x,96),"番型鉴赏",36,Ink.PAPER)
+	Art.label(self,font,Vector2(x,188),"88 番   ·   %02d / %02d" % [active+1,cards.size()],27,Ink.GOLD)
+	Ink.rule(self,Vector2(side.get_center().x,214),side.size.x/2,Ink.LINE)
+	Art.label(self,heading,Vector2(x,291),titles[active],56,Ink.PAPER)
+	draw_multiline_string(font,Vector2(x,350),Guide.NOTES[titles[active]],HORIZONTAL_ALIGNMENT_LEFT,side.size.x,29,3,Art.IVORY)
