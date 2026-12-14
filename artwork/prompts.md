@@ -100,3 +100,19 @@ Use case: typography. Produce a precise 1024x1024 square transparent PNG game sp
 杠   胡
 Top left: 吃 (口 乞). Top right: 碰 (石 並). Bottom left: 杠 (木 工). Bottom right: 胡 (古 月). Write every character correctly and very legibly. Do not draw the radicals separately. Authentic bold semi-cursive xingkai, thick sweeping energetic hand-brushed strokes with a tapered flying-white dry-brush finish. Subtle amber and brilliant pale warm gold leaf texture, high value luminous, dimensional matte metal silk. A few tiny golden ink splatters extremely close to brush strokes, no outer shadows, no black anywhere, no effects or medallions. The game will place a dark jade background later. No seals, no explanation, no captions, no repeating, no other calligraphy. Leave transparent space between characters, preserve each whole character uncut and independent.
 ```
+
+## [dawn.webp](dawn.webp)
+
+用于 Blender 的远景，游戏仅播放成片。
+
+```text
+Use case: stylized-concept. A 2:1 ultra wide full bleed panoramic background painting for a 3D cinematic, an elevated open place above an ocean of clouds, a celestial fairy mountain palace realm at sunrise. Rich classical Chinese ink painting with mineral color pigments, inspired by gold leaf screens and xianxia. Compose the landscape in three bands. Upper 42 percent a gradient from a deep warm vermilion red sky fading to glowing antique pale gold near horizon, wispy streaks of cirrus touched by gold, very faint decorative golden linework reminiscent of auspicious Chinese ruyi clouds. Middle 30 percent: fantastically tall, thin, layered floating stone karst mountains with gnarled pines and beautifully detailed traditional Chinese temple roofs silhouetted on the far left and far right. Edge lighting from an ivory sun peeking over the cloud tops at the left third. The middle is open golden mist and distant mountains in ethereal light. Bottom quarter: a luminous thick ocean of soft rippling billowing blue-gray clouds seen from above, with golden touches. Dramatically beautiful with exceptional detail, realistic atmospheric perspective and painterly ink brushwork. It is a distant background plate. No characters, no creatures, no human-sized objects, no foreground architecture, no foreground objects or ground, no typography or text, no borders, no UI, no game symbols, no tiles, no water. Wide panoramic landscape.
+```
+
+## [stars.webp](stars.webp)
+
+用于 Blender 的远景，游戏仅播放成片。
+
+```text
+Use case: stylized-concept. An original celestial sky for a Chinese fantasy cinematic. Extra wide 2:1 panorama full bleed entirely hand-painted matte painting. A vast and otherworldly expanse of deep dark indigo-blue ink night. From bottom left to upper right of the painting a magnificent painterly, diffuse Milky Way, like a stroke of glowing turquoise and pale violet watercolor and splatters of finely powdered antique gold. A high contrast epic star field and a few exceptionally tiny distant falling meteor streaks. Keep the very center of the painting dark and spacious for a magical object that I will place myself. The bottom 18 percent of the painting is a dark sea of thin mist with layers of distant blue ink karst peaks, flowing silk-like silver and gold Chinese auspicious cloud contours lifting at lower left and right corners. Vibrant mineral colors, refined crisp brushwork, shimmering subtle highlights. Peaceful, mythical, noble. This is a distant sky background for a 3D scene. No central object, no circles, no moon, no planets, no constellation diagrams, no people, no animals, no typography, no text, no Chinese characters or glyphs, no game pieces, no frames, no UI. Wide landscape aspect ratio.
+```

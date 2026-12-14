@@ -23,6 +23,8 @@ python artwork/encode.py lotus
 godot --headless --path client --import
 ```
 
+可把命令里的 `lotus` 换成其他片名。`winds` 为大四喜，`orphans` 为十三幺。
+
 编码脚本使用 Python 3、NumPy 和带 libtheora、libvorbis 的 FFmpeg，可传 `--ffmpeg` 指定程序路径。脚本检查全部 102 张 PNG，合成 48 kHz 立体声，编码后做一遍完整解码，再写入 `client/assets/settlement/limit/`。原始帧、中间音频、预览均留在被 Git 忽略的 `build/films/`。
 
 正片为 1440 × 900、24 帧/秒、4.25 秒。画面上部留给主角，番名和本局手牌由 [limit_opening.gd](../client/ui/limit_opening.gd) 在播放时叠加，底部约 40% 的区域需留有余地。片长与脚本的 `FILM_TIME` 保持一致。
