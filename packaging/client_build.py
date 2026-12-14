@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 from urllib.parse import urlsplit
+from urllib.request import urlopen
 import zipfile
 import zlib
 
@@ -21,6 +22,13 @@ TOOLS = ROOT / "build/windows/tools"
 VERSION = "4.7.2"
 RELEASE = f"https://github.com/godotengine/godot-builds/releases/download/{VERSION}-stable"
 EDITOR = f"Godot_v{VERSION}-stable_win64"
+CLIENT_CHECKS = {
+    "scoring_test.gd": "Verified positive scoring coverage 81/81; failures 0.",
+    "local_store_test.gd": "Local SQLite: 0 failures.",
+    "local_hex_test.gd": "Offline five-hand matches: 0 failures.",
+    "local_room_test.gd": "Offline room UI: 0 failures.",
+    "local_history_test.gd": "Menu and local history: 0 failures.",
+}
 
 
 def run(*args, **kwargs):
@@ -39,10 +47,8 @@ def run_godot(editor, project, *args, env=None, timeout=None, expect=None):
 
 def check_project(editor, project, env=None, *, phone=False):
     run_godot(editor, project, "--import", env=env)
-    run_godot(editor, project, "--script", "res://tests/scoring_test.gd", env=env, timeout=90,
-              expect="Verified positive scoring coverage 81/81; failures 0.")
-    run_godot(editor, project, "--script", "res://tests/local_store_test.gd", env=env, timeout=30,
-              expect="Local SQLite: 0 failures.")
+    for script, success in CLIENT_CHECKS.items():
+        run_godot(editor, project, "--script", f"res://tests/{script}", env=env, timeout=90, expect=success)
     if phone:
         run_godot(editor, project, "--script", "res://tests/phone_test.gd", env=env, timeout=120,
                   expect="Phone UI: 0 failures.")
@@ -60,8 +66,17 @@ def archive(url, filename, expected, tools=TOOLS):
     path = tools / filename
     if not path.exists() or sha256(path) != expected:
         part = path.with_suffix(".part")
-        run("curl.exe", "--fail", "--location", "--retry", "2", "--connect-timeout", "30",
-            "--speed-limit", "4096", "--speed-time", "90", "--output", part, url)
+        try:
+            run("curl.exe", "--fail", "--location", "--retry", "2", "--connect-timeout", "30",
+                "--speed-limit", "4096", "--speed-time", "90", "--output", part, url)
+        except subprocess.CalledProcessError as exc:
+            # Schannel can fail during its online revocation check. Retry with
+            # Python's default HTTPS verification and the same pinned hash.
+            if exc.returncode != 35 or not url.startswith("https://"):
+                raise
+            print(f"使用 Python HTTPS 重试下载 {filename}", flush=True)
+            with urlopen(url, timeout=90) as response, part.open("wb") as out:
+                shutil.copyfileobj(response, out, 1024 * 1024)
         if sha256(part) != expected:
             raise RuntimeError(f"下载文件校验失败：{filename}")
         part.replace(path)
@@ -166,7 +181,7 @@ def stage_project(project, endpoint, extensions):
     for name in ["assets", "game", "ui"]:
         shutil.copytree(CLIENT / name, project / name)
     (project / "tests").mkdir()
-    for script in ["scoring_test.gd", "phone_test.gd", "local_store_test.gd"]:
+    for script in [*CLIENT_CHECKS, "phone_test.gd"]:
         shutil.copy2(CLIENT / "tests" / script, project / "tests")
     addon = project / "addons/mcr"
     (addon / "bin").mkdir(parents=True)

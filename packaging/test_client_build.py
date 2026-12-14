@@ -1,4 +1,6 @@
 """Run with python packaging/test_client_build.py (no editor, network or real credentials)."""
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,7 +12,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from client_build import run_godot, server_url, stage_project, write_presets
+from client_build import archive, run_godot, server_url, stage_project, write_presets
 
 
 class ClientBuildTest(unittest.TestCase):
@@ -53,6 +55,24 @@ class ClientBuildTest(unittest.TestCase):
         self.assertFalse((project / "override.cfg").exists())
         self.assertTrue((project / "local_room.tscn").is_file())
         self.assertTrue((project / "game/match_state.gd").is_file())
+        self.assertTrue((project / "ui/local_history.gd").is_file())
+        self.assertTrue((project / "tests/local_room_test.gd").is_file())
+
+    @patch("builtins.print")
+    @patch("client_build.run", side_effect=subprocess.CalledProcessError(35, "curl.exe"))
+    @patch("client_build.urlopen")
+    def test_https_retry_still_checks_the_pinned_digest(self, fetch, _run, _print):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as package:
+            package.writestr("tool", b"test")
+        digest = hashlib.sha256(data.getvalue()).hexdigest()
+        fetch.side_effect = [io.BytesIO(b"broken"), io.BytesIO(data.getvalue())]
+        args = ("https://example.org/tool.zip", "tool.zip", digest, self.cfg.parent)
+        with self.assertRaisesRegex(RuntimeError, "校验失败"):
+            archive(*args)
+        self.assertFalse((self.cfg.parent / "tool.zip").exists())
+        with archive(*args) as package:
+            self.assertEqual(package.read("tool"), b"test")
 
     def test_template_is_only_assigned_to_the_requested_platform(self):
         for index in (0, 1):
@@ -80,6 +100,27 @@ class AndroidBuildTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
+
+    @patch("builtins.print")
+    @patch("android_tools.time.sleep")
+    def test_locked_extracted_directory_is_retried(self, wait, _print):
+        import android_tools as tools
+        source = self.folder / "ndk.zip"
+        with zipfile.ZipFile(source, "w") as package:
+            package.writestr("ndk/bin/tool", b"test")
+        target = self.folder / "installed"
+        rename = Path.rename
+
+        def locked_once(path, destination):
+            if not wait.called:
+                raise PermissionError
+            return rename(path, destination)
+
+        with patch.object(tools, "BUILD", self.folder), patch.object(tools, "TOOLS", self.folder), \
+                patch.object(Path, "rename", locked_once):
+            tools.install(target, "bin/tool", source.name, tools.sha256(source), "ndk")
+        self.assertEqual(wait.call_count, 1)
+        self.assertEqual((target / "bin/tool").read_bytes(), b"test")
 
     def test_apk_endpoint_is_exact_and_local_files_are_excluded(self):
         apk = self.folder / "test.apk"

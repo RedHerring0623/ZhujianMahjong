@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 from client_build import CLIENT, ROOT, archive, run, sha256, unpack_tool
 
@@ -30,7 +31,16 @@ def install(target, check, filename, digest, folder="", base=GOOGLE):
         package.extractall(tree)
         if not (tree / folder / check).is_file():
             raise RuntimeError(f"{filename} 中缺少 {check}")
-        (tree / folder).rename(target)
+        # Windows can briefly keep files in a freshly extracted NDK open.
+        # Keep the cache atomic even when a scanner delays the directory rename.
+        for attempt in range(6):
+            try:
+                (tree / folder).rename(target)
+                break
+            except PermissionError:
+                if attempt == 5 or target.exists():
+                    raise
+                time.sleep(0.25 * 2**attempt)
     return target
 
 
@@ -78,10 +88,15 @@ def native_extensions(sdk):
         bindings = unpack_tool(f"https://codeload.github.com/godotengine/godot-cpp/zip/{commit}",
                                "godot-cpp-check.zip", "6faf8f6318d16368a964c457f529ca40b052eed2c0e11efe53d095c1c74e79e1",
                                "godot-cpp", f"godot-cpp-{commit}/CMakeLists.txt").parent
-    return [compile_abi(cmake / "bin", ndk, bindings, abi, arch) for abi, arch in ABIS.items()]
+    # Share one verified source tree across all three NDK toolchains.
+    sqlite = unpack_tool("https://sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+                         "sqlite-amalgamation-3550000.zip",
+                         "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782",
+                         "sqlite-3550000", "sqlite-amalgamation-3550000/sqlite3.c").parent
+    return [compile_abi(cmake / "bin", ndk, bindings, sqlite, abi, arch) for abi, arch in ABIS.items()]
 
 
-def compile_abi(bin_dir, ndk, bindings, abi, arch):
+def compile_abi(bin_dir, ndk, bindings, sqlite, abi, arch):
     print(f"编译算番库 {abi}", flush=True)
     directory = BUILD / arch
     output = BUILD / "bin"
@@ -90,6 +105,7 @@ def compile_abi(bin_dir, ndk, bindings, abi, arch):
                f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}",
                f"-DANDROID_ABI={abi}", "-DANDROID_PLATFORM=android-24", "-DANDROID_STL=c++_static",
                f"-DPython3_EXECUTABLE={sys.executable}", f"-DFETCHCONTENT_SOURCE_DIR_GODOTCPP={bindings}",
+               f"-DFETCHCONTENT_SOURCE_DIR_SQLITE={sqlite}",
                f"-DMAHJONG_EXTENSION_DIR={output}"]
     signature = json.dumps([str(cmake), *options, sha256(CLIENT / "native/profile.json")])
     config = directory / "package-config.json"

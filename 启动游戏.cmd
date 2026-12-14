@@ -2,6 +2,8 @@
 setlocal
 set "mahjong_engine=%LOCALAPPDATA%\Godot\4.7.2\Godot_v4.7.2-stable_win64.exe"
 if exist "%mahjong_engine%" goto play
+set "mahjong_engine=%~dp0build\windows\tools\Godot_v4.7.2-stable_win64\Godot_v4.7.2-stable_win64.exe"
+if exist "%mahjong_engine%" goto play
 for %%G in (godot.exe godot4.exe) do if not "%%~$PATH:G"=="" (
     set "mahjong_engine=%%~$PATH:G"
     goto play
