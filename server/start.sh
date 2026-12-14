@@ -125,7 +125,7 @@ if [[ -z "${GODOT:-}" ]]; then
   fi
 fi
 if [[ "$("$GODOT" --version)" != 4.7.2.* ]]; then echo "需要 Godot 4.7.2" >&2; exit 1; fi
-args=(-DCMAKE_BUILD_TYPE=Release "-DMAHJONG_EXTENSION_DIR=$MAHJONG_PROJECT/addons/mcr/bin")
+args=(-DCMAKE_BUILD_TYPE=Release -DMAHJONG_LOCAL_DB=OFF "-DMAHJONG_EXTENSION_DIR=$MAHJONG_PROJECT/addons/mcr/bin")
 if [[ -n "${GODOT_CPP_SOURCE:-}" ]]; then args+=("-DFETCHCONTENT_SOURCE_DIR_GODOTCPP=$GODOT_CPP_SOURCE"); fi
 config="$(printf '%s\n' "${args[@]}"; sha256sum "$root/client/native/profile.json")"
 if [[ ! -f "$cache/native/CMakeCache.txt" || ! -f "$cache/native-settings" || "$config" != "$(cat "$cache/native-settings")" ]]; then

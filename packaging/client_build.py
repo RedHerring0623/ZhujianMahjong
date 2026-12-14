@@ -41,6 +41,8 @@ def check_project(editor, project, env=None, *, phone=False):
     run_godot(editor, project, "--import", env=env)
     run_godot(editor, project, "--script", "res://tests/scoring_test.gd", env=env, timeout=90,
               expect="Verified positive scoring coverage 81/81; failures 0.")
+    run_godot(editor, project, "--script", "res://tests/local_store_test.gd", env=env, timeout=30,
+              expect="Local SQLite: 0 failures.")
     if phone:
         run_godot(editor, project, "--script", "res://tests/phone_test.gd", env=env, timeout=120,
                   expect="Phone UI: 0 failures.")
@@ -164,7 +166,7 @@ def stage_project(project, endpoint, extensions):
     for name in ["assets", "game", "ui"]:
         shutil.copytree(CLIENT / name, project / name)
     (project / "tests").mkdir()
-    for script in ["scoring_test.gd", "phone_test.gd"]:
+    for script in ["scoring_test.gd", "phone_test.gd", "local_store_test.gd"]:
         shutil.copy2(CLIENT / "tests" / script, project / "tests")
     addon = project / "addons/mcr"
     (addon / "bin").mkdir(parents=True)

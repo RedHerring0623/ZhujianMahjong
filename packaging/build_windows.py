@@ -49,7 +49,8 @@ def native_extension():
         os.environ["PATH"] = str(compiler.parent) + os.pathsep + os.environ["PATH"]
         ninja = shutil.which("ninja") or Path(cmake).parent.parent.parent / "Ninja/ninja.exe"
         generator = "Ninja" if Path(ninja).is_file() else "MinGW Makefiles"
-        options += ["-G", generator, f"-DCMAKE_CXX_COMPILER={compiler}"]
+        options += ["-G", generator, f"-DCMAKE_CXX_COMPILER={compiler}",
+                    f"-DCMAKE_C_COMPILER={compiler.with_name('gcc.exe')}"]
         if generator == "Ninja":
             options.append(f"-DCMAKE_MAKE_PROGRAM={ninja}")
         build_dir = BUILD / f"client-mcr-{generator.split()[0].lower()}-gcc{versions[compiler][0]}"

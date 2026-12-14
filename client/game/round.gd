@@ -942,6 +942,17 @@ func _finish_win(seat: int, payer: int, score: Dictionary) -> void:
 		scores[payer] -= fan
 		payment = "%s付 %d 分，另外两家各付 8 分" % [seat_name(payer), fan + 8]
 
+# One hand's net transfers, independent of any scores carried in from earlier hands.
+func hand_result() -> Dictionary:
+	if phase != Phase.FINISHED or number == 0:
+		return {}
+	var delta := []
+	for seat in range(4):
+		delta.append(scores[seat] - opening_scores[seat])
+	return {"winner":winner,"result":result,"delta":delta,"payment":payment,
+		"details":winning_score.get("details",{}),"tile":winning_tile,
+		"hand":[] if winner < 0 else hands[winner].duplicate()}
+
 func _different_tile(old: int) -> int:
 	var face := rng.randi_range(0, 32)
 	return face + 1 if face >= old else face

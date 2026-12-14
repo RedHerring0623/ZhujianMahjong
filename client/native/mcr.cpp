@@ -12,6 +12,9 @@ using namespace godot;
 #ifdef _WIN32
 void register_mahjong_login_store();
 #endif
+#ifdef MAHJONG_LOCAL_DB
+void register_mahjong_database();
+#endif
 
 namespace {
 using namespace mahjong;
@@ -338,6 +341,9 @@ public:
 void initialize(ModuleInitializationLevel level) {
     if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
     ClassDB::register_class<McrCalculator>();
+#ifdef MAHJONG_LOCAL_DB
+    register_mahjong_database();
+#endif
 #ifdef _WIN32
     register_mahjong_login_store();
 #endif
