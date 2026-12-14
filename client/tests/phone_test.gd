@@ -278,8 +278,10 @@ func _table() -> void:
 		var choices: Array = table.controls.get_child(0).get_children().filter(func(c): return c is Choice)
 		check(choices.size()==(1 if page==9 else 3),"test page %d" % page)
 		for item in choices:
-			var h: float = item.font.get_multiline_string_size(item.accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,Choice.RULE_BOUNDS.size.x,item.rule_size).y
+			var h: float = item.font.get_multiline_string_size(item.accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,Choice.RULE_BOUNDS.size.x,item.rule_size,-1,Choice.Art.WRAP).y
 			check(h<=Choice.RULE_BOUNDS.size.y,"rule fits for "+item.accessibility_name)
+			if item.accessibility_description.length()>20:
+				check(h>item.font.get_height(item.rule_size),"long rule wraps for "+item.accessibility_name)
 		if page==0 or page==9:
 			await _capture("card-"+str(page))
 		if page<9:

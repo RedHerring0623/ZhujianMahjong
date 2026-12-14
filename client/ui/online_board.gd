@@ -260,12 +260,15 @@ func _update_hover() -> void:
 func _seat_title(owner: int) -> String:
 	var wind: String = Tiles.WINDS[posmod(owner-int(g.dealer),4)]
 	var nickname: String = room.members[owner].name
-	if Phone.active and nickname.length() > 5:
-		nickname = nickname.left(4)+"…"
-	elif owner != int(g.seat) and nickname.length() > 6:
-		nickname = nickname.left(5)+"…"
 	if Phone.active:
+		var available := 125 if owner == int(g.seat) else 105
+		if font.get_string_size(nickname,HORIZONTAL_ALIGNMENT_LEFT,-1,24).x > available:
+			while nickname.length()>1 and font.get_string_size(nickname+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,24).x > available:
+				nickname = nickname.left(-1)
+			nickname += "…"
 		return "%s %s · %d分 %d花" % [wind,nickname,g.scores[owner],g.flowers[owner].size()]
+	if owner != int(g.seat) and nickname.length() > 6:
+		nickname = nickname.left(5)+"…"
 	return "%s  %s  %d 分 · %d 花" % [wind,nickname,g.scores[owner],g.flowers[owner].size()]
 
 func _update_badges() -> void:

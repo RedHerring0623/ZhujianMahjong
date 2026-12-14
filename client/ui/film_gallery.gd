@@ -232,4 +232,4 @@ func _draw_phone() -> void:
 	Art.label(self,font,Vector2(x,188),"88 番   ·   %02d / %02d" % [active+1,cards.size()],27,Ink.GOLD)
 	Ink.rule(self,Vector2(side.get_center().x,214),side.size.x/2,Ink.LINE)
 	Art.label(self,heading,Vector2(x,291),titles[active],56,Ink.PAPER)
-	draw_multiline_string(font,Vector2(x,350),Guide.NOTES[titles[active]],HORIZONTAL_ALIGNMENT_LEFT,side.size.x,29,3,Art.IVORY)
+	draw_multiline_string(font,Vector2(x,350),Guide.NOTES[titles[active]],HORIZONTAL_ALIGNMENT_LEFT,side.size.x,29,3,Art.IVORY,Art.WRAP)

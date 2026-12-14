@@ -54,7 +54,7 @@ func _ready() -> void:
 	else:
 		tooltip_text = accessibility_name
 	accessibility_description = Cards.rule(card_id)
-	while rule_size > 15 and font.get_multiline_string_size(accessibility_description, HORIZONTAL_ALIGNMENT_LEFT, RULE_BOUNDS.size.x, rule_size).y > RULE_BOUNDS.size.y:
+	while rule_size > 15 and font.get_multiline_string_size(accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.WRAP).y > RULE_BOUNDS.size.y:
 		rule_size -= 1
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	for state in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
@@ -85,7 +85,7 @@ func _draw() -> void:
 	Art.centered(self,brush,Rect2(15,213,size.x-30,57),Cards.CARDS[card_id].title,33,Ink.PAPER)
 	Ink.rule(self,Vector2(center,276),center-32,Color(tint,0.8))
 	var baseline := RULE_BOUNDS.position+Vector2(0,font.get_ascent(rule_size))
-	draw_multiline_string(font,baseline,accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.IVORY)
+	draw_multiline_string(font,baseline,accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.IVORY,Art.WRAP)
 	Ink.rule(self,Vector2(center,470),77,Color(tint,0.73),34)
 	Art.centered(self,brush,Rect2(0,451,size.x,38),RANK[tier],22,tint)
 	if highlight > 0.0:

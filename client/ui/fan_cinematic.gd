@@ -86,7 +86,7 @@ func _draw() -> void:
 func _draw_inscription() -> void:
 	Art.label(inscription,brush,Vector2(0,69),key,69,Color("#fff0ce"))
 	inscription.draw_line(Vector2(3,93),Vector2(398,93),Color("#8a744b"),1,true)
-	inscription.draw_multiline_string(font,Vector2(4,137),Guide.NOTES[key],HORIZONTAL_ALIGNMENT_LEFT,598,20,2,Art.IVORY)
+	inscription.draw_multiline_string(font,Vector2(4,137),Guide.NOTES[key],HORIZONTAL_ALIGNMENT_LEFT,598,20,2,Art.IVORY,Art.WRAP)
 	Art.label(inscription,font,Vector2(5,-18),"%d 番" % amount,32,Art.GOLD)
 
 func _draw_sparks() -> void:

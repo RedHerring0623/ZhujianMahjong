@@ -13,6 +13,9 @@ const GOLD := Color("#d7b978")
 const DIM := Color("#9eb5a8")
 const LINE := Color("#396058")
 const RED := Color("#ae4535")
+# Some export templates have no dictionary for breaking unspaced CJK runs.
+# Allow character boundaries when a word would exceed its text column.
+const WRAP := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
 static var lock_style: StyleBoxFlat
 static var shadow: StyleBoxFlat
 
