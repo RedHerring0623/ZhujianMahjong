@@ -11,7 +11,7 @@ import zipfile
 import zlib
 
 from client_build import (
-    CLIENT, ROOT, TOOLS, copy_licenses, godot_editor, release_template, run, server_url, sha256, stage_project,
+    CLIENT, ROOT, TOOLS, check_project, copy_licenses, godot_editor, release_template, run, run_godot, server_url, sha256, stage_project,
     unpack_tool, write_presets,
 )
 
@@ -81,9 +81,8 @@ def export_game(stage, editor, template, extension, endpoint):
     stage_project(project, endpoint, [extension])
     payload.mkdir()
     write_presets(project, 0, template)
-    run(editor, "--headless", "--path", project, "--import")
-    run(editor, "--headless", "--path", project, "--script", "res://tests/scoring_test.gd", timeout=60)
-    run(editor, "--headless", "--path", project, "--export-release", "Windows Desktop", payload / "Mahjong.exe")
+    check_project(editor, project)
+    run_godot(editor, project, "--export-release", "Windows Desktop", payload / "Mahjong.exe")
     if not (payload / "Mahjong.exe").is_file() or not list(payload.rglob(extension.name)):
         raise RuntimeError("导出缺少游戏主程序或算番 DLL。")
     copy_licenses(payload)

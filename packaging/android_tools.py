@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,11 @@ def install(target, check, filename, digest, folder="", base=GOOGLE):
 def java_home():
     if os.getenv("JAVA_HOME"):
         home = Path(os.environ["JAVA_HOME"])
-        if all((home / f"bin/{name}.exe").is_file() for name in ("java", "javac", "keytool")):
+        release = home / "release"
+        metadata = release.read_text(encoding="utf-8") if release.is_file() else ""
+        version = re.search(r'^JAVA_VERSION="(\d+)', metadata, re.MULTILINE)
+        if (version and int(version.group(1)) >= 17
+                and all((home / f"bin/{name}.exe").is_file() for name in ("java", "javac", "keytool"))):
             return home
     return install(TOOLS / "jdk17", "bin/java.exe", "amazon-corretto-17.0.21.1.2-windows-x64-jdk.zip",
                    "2c8f079d861a42574718085186dccd0a15376dd6922f6abd395b4be436d780c2", "jdk17.0.21_1",
@@ -46,8 +51,9 @@ def java_home():
 def android_sdk():
     for path in [os.getenv("ANDROID_HOME"), os.getenv("ANDROID_SDK_ROOT"),
                  Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk"]:
-        if path and (Path(path) / "platform-tools/adb.exe").is_file() and (
-                Path(path) / "build-tools" / BUILD_TOOLS / "lib/apksigner.jar").is_file():
+        if path and (Path(path) / "platform-tools/adb.exe").is_file() and all(
+                (Path(path) / "build-tools" / BUILD_TOOLS / name).is_file()
+                for name in ("lib/apksigner.jar", "zipalign.exe", "aapt.exe")):
             return Path(path)
     sdk = BUILD / "sdk"
     install(sdk / "platform-tools", "adb.exe", "platform-tools_r37.0.3-win.zip",

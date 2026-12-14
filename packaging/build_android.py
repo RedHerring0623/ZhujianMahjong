@@ -4,6 +4,7 @@ import msvcrt
 import os
 from pathlib import Path
 import secrets
+import struct
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,7 @@ import zlib
 
 from android_tools import ABIS, BUILD, BUILD_TOOLS, TOOLS, android_sdk, java_home, native_extensions
 from client_build import (
-    CLIENT, ROOT, VERSION, copy_licenses, godot_editor, release_template, run, server_url,
+    CLIENT, ROOT, VERSION, check_project, copy_licenses, godot_editor, release_template, run, run_godot, server_url,
     stage_project, write_presets,
 )
 
@@ -65,11 +66,9 @@ def export_game(stage, editor, template, java, sdk, extensions, endpoint):
         f'export/android/android_sdk_path = {json.dumps(sdk.as_posix(), ensure_ascii=False)}\n', encoding="utf-8")
     env = {**os.environ, "APPDATA": str(profile), "LOCALAPPDATA": str(profile),
            "JAVA_HOME": str(java), "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk)}
-    base = [editor, "--headless", "--path", project]
-    run(*base, "--import", env=env)
-    run(*base, "--script", "res://tests/scoring_test.gd", env=env, timeout=60)
+    check_project(editor, project, env, phone=True)
     unsigned = stage / "unsigned.apk"
-    run(*base, "--export-release", "Android", unsigned, env=env)
+    run_godot(editor, project, "--export-release", "Android", unsigned, env=env)
     return unsigned
 
 
@@ -80,9 +79,16 @@ def verify_contents(apk, endpoint):
             for library in ("libgodot_android.so", f"libmahjong_mcr.{arch}.so"):
                 if f"lib/{abi}/{library}" not in files:
                     raise RuntimeError(f"APK 缺少 {abi} 的 {library}")
-        if any(p.endswith((".dll", ".keystore", ".p12", "override.cfg")) for p in files):
+        if any(p.lower().endswith((".dll", ".jks", ".keystore", ".p12", "password.txt", "override.cfg"))
+               or p.startswith("assets/tests/") for p in files):
             raise RuntimeError("APK 含有不应发布的本机文件。")
-        if "assets/project.binary" not in files or endpoint.encode() not in package.read("assets/project.binary"):
+        # Godot 4.7 encodes the key, then a length-prefixed STRING Variant with
+        # four-byte padding. A plain substring also accepts a different port or host.
+        address = endpoint.encode("utf-8")
+        key = b"online/server_url"
+        setting = (struct.pack("<I", len(key)) + key
+                   + struct.pack("<III", 8 + (len(address) + 3) // 4 * 4, 4, len(address)) + address)
+        if "assets/project.binary" not in files or setting not in package.read("assets/project.binary"):
             raise RuntimeError("APK 联机地址与 client/override.cfg 不一致。")
 
 

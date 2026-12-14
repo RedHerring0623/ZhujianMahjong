@@ -27,6 +27,25 @@ def run(*args, **kwargs):
     subprocess.run(args, check=True, **kwargs)
 
 
+def run_godot(editor, project, *args, env=None, timeout=None, expect=None):
+    """Godot can exit with status 0 after a script failed to compile or stopped early."""
+    result = subprocess.run([editor, "--headless", "--path", project, *args], env=env, timeout=timeout,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+    output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+    print(output, end="", flush=True)
+    if result.returncode or "ERROR:" in output or (expect and expect not in output):
+        raise RuntimeError(f"Godot 验证失败，请检查上方日志（{args[0]}）。")
+
+
+def check_project(editor, project, env=None, *, phone=False):
+    run_godot(editor, project, "--import", env=env)
+    run_godot(editor, project, "--script", "res://tests/scoring_test.gd", env=env, timeout=90,
+              expect="Verified positive scoring coverage 81/81; failures 0.")
+    if phone:
+        run_godot(editor, project, "--script", "res://tests/phone_test.gd", env=env, timeout=120,
+                  expect="Phone UI: 0 failures.")
+
+
 def sha256(path):
     with path.open("rb") as src:
         digest = hashlib.sha256()
@@ -110,6 +129,8 @@ def server_url(path=CONFIG):
     config.optionxform = str
     try:
         config.read_string(path.read_text(encoding="utf-8-sig"))
+        if "server_url" in config.defaults():
+            raise ValueError
         value = json.loads(config["online"]["server_url"])
         if not isinstance(value, str):
             raise ValueError
@@ -143,7 +164,8 @@ def stage_project(project, endpoint, extensions):
     for name in ["assets", "game", "ui"]:
         shutil.copytree(CLIENT / name, project / name)
     (project / "tests").mkdir()
-    shutil.copy2(CLIENT / "tests/scoring_test.gd", project / "tests")
+    for script in ["scoring_test.gd", "phone_test.gd"]:
+        shutil.copy2(CLIENT / "tests" / script, project / "tests")
     addon = project / "addons/mcr"
     (addon / "bin").mkdir(parents=True)
     for src in (CLIENT / "addons/mcr").glob("mcr.gdextension*"):
