@@ -55,6 +55,17 @@ def mix(name, destination):
     if name == "lotus":
         drip = np.sin(2 * math.pi * (470 * time + 4560 * time**2))
         add(start, 0.31 * drip * (1 - np.exp(-time * 1200)) * np.exp(-time * 20))
+    if name == "dragons":
+        # Gong-like chords as the three seals turn toward the camera.
+        for j, pan in enumerate([0, -0.62, 0.62]):
+            base = 0.76 + 0.43 * j
+            bell(base, [45, 48, 52][j], 0.31, pan, 1.7)
+            frequencies = [119, 184, 292, 406, 520, 646]
+            gong = sum(
+                np.sin(2 * math.pi * f * time) * np.exp(-(1.5 + f / 300) * time)
+                for f in frequencies
+            )
+            add(base, gong * (1 - np.exp(-time * 32)) * 0.042, pan)
     if name == "pillars":
         # Four bronze drum strokes travel left to right with the pillars.
         for j in range(4):

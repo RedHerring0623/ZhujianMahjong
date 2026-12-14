@@ -12,6 +12,7 @@ import bpy
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from dragons import dragons
 from heaven import orphans, winds
 from lotus import lotus
 from palace import pillars
@@ -20,7 +21,13 @@ from studio import setup
 
 LENGTH = 102
 FPS = 24
-SCENES = {"lotus": lotus, "winds": winds, "orphans": orphans, "pillars": pillars}
+SCENES = {
+    "lotus": lotus,
+    "winds": winds,
+    "orphans": orphans,
+    "pillars": pillars,
+    "dragons": dragons,
+}
 
 
 def main():
