@@ -10,12 +10,17 @@ const BENCH_FACE := Rect2(3,3,52,70)
 static func bench_slot(index: int) -> Rect2:
 	return Rect2(41 + 66 * index,765,58,81)
 
+# Large pools need two rows to leave both seat labels and their badges visible.
 static func augment_tray(slots: int) -> Rect2:
-	var width := maxf(295, slots * 48 + 56)
-	return Rect2(720 - width / 2, 292, width, 146)
+	var columns := 10 if slots > 12 else slots
+	var width := maxf(310,columns*48+56)
+	return Rect2(720-width/2,255 if slots>12 else 292,width,222 if slots>12 else 146)
 
-static func augment_slot(index: int, slots: int) -> Rect2:
-	return Rect2(700 + (index - (slots - 1) * 0.5) * 48, 353.5, 40, 55)
+static func augment_slot(index: int, count: int) -> Rect2:
+	var row := index/10 if count>12 else 0
+	var columns := mini(10,count-row*10) if count>12 else count
+	var x := 700.0 + (index-row*10-(columns-1)*0.5)*48
+	return Rect2(x,320+75*row if count>12 else 353.5,40,55)
 
 # Keep the actual drawn copies together, even if they match existing tiles or the joker.
 static func right_draws(hand: Array, drawn: int, pair: Array, supplement: bool, separate_single: bool) -> Array:

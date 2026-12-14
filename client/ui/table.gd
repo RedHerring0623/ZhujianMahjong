@@ -692,7 +692,10 @@ func _draw() -> void:
 		Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
 		Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)
 	Art.label(self, font, Vector2(920, 51), "%s风圈 · 第 %02d 局     /     %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 318, HORIZONTAL_ALIGNMENT_RIGHT)
-	felt.paint(self,font,motion.shown.wall,game.dealer,-1 if game.phase == Round.Phase.FINISHED else motion.active_seat())
+	if motion.actions_ready() and tray.inline_active():
+		felt.surface(self)
+	else:
+		felt.paint(self,font,motion.shown.wall,game.dealer,-1 if game.phase == Round.Phase.FINISHED else motion.active_seat())
 	for seat in range(1,4):
 		_draw_opponent(seat, Layout.SEAT_POS[seat])
 	motion.paint_tiles(self,game.phase == Round.Phase.CARRY)

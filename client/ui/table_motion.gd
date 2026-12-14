@@ -148,7 +148,7 @@ func _draw_augment(event: Dictionary, t: float) -> void:
 	# Only animate information recorded for this viewer. Other seats can get a
 	# caption without any tiles, even when the same effect changes our own hand.
 	var width := maxf(Layout.augment_tray(count).size.x,font.get_string_size(event.caption,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x+56)
-	var h := 144.0 if count > 0 else 105.0
+	var h := Layout.augment_tray(count).size.y if count > 0 else 105.0
 	var box := Rect2(720-width/2+0.75*(h-20),368-h/2,width,h)
 	var offset := 1.0-smoothstep(0,0.18,t)
 	var fade := smoothstep(0.86,1,t)

@@ -4,6 +4,7 @@ signal changed
 
 const Round = preload("res://game/round.gd")
 const Augments = preload("res://game/augments.gd")
+const Ink = preload("res://ui/ink.gd")
 const Art = preload("res://ui/art.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
@@ -49,7 +50,8 @@ func populate(parent: Control, font: Font) -> void:
 		var title := "下盘起手" if game.phase == Round.Phase.CARRY else "变形区"
 		caption = "%s · %d / %d" % [title, staged.size(), count]
 	tray.draw.connect(func():
-		Art.box(tray,Rect2(Vector2.ZERO,rect.size),Color("#112e2d"),16,ink)
+		Ink.panel(tray,Rect2(Vector2.ZERO,rect.size),Ink.INK,ink)
+		Ink.rule(tray,Vector2(rect.size.x/2,48),rect.size.x/2-29,Color(ink,0.5))
 		Art.centered(tray,font,Rect2(0,0,rect.size.x,48),caption,22,ink))
 	bind_tile(tray,area,-1)
 	parent.add_child(tray)
@@ -64,7 +66,8 @@ func populate(parent: Control, font: Font) -> void:
 		slot.draw.connect(func():
 			var tile_rect := Rect2(Vector2.ZERO,slot.size)
 			if face < 0:
-				Art.box(slot,tile_rect,Color("#193d36"),5,Art.LINE)
+				Art.box(slot,tile_rect,Ink.SHADE,4,Ink.LINE)
+				Ink.diamond(slot,tile_rect.get_center(),4.5,Color(ink,0.46))
 			else:
 				Art.face(slot,tile_rect,face)
 				if face == game.wildcard:

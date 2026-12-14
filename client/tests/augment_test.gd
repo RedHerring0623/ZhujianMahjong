@@ -31,6 +31,7 @@ func _run() -> void:
 	_bonuses()
 	_first_pung()
 	_claim_effects()
+	_check_tray_layout()
 	_stargaze()
 	_guided_draw()
 	_oracle()
@@ -546,6 +547,16 @@ func _claim_effects() -> void:
 	g.hands[0] = [4,4,4,4]
 	g.wall = [3,2]
 	check(g.declare_kong({"kind":"concealed","tile":4}), "solo may declare concealed kong")
+
+func _check_tray_layout() -> void:
+	for count in range(1,21):
+		var panel := Layout.augment_tray(count)
+		check(panel.position.x>=300 and panel.end.x<=1140,"exchange panel leaves room for side seats")
+		for i in range(count):
+			var slot := Layout.augment_slot(i,count)
+			check(panel.encloses(slot.grow(10)),"raised exchange tile stays inside the panel")
+			for j in range(i):
+				check(not slot.grow(3).intersects(Layout.augment_slot(j,count).grow(3)),"each exchange tile can be picked")
 
 func _stargaze() -> void:
 	var g := Round.new()

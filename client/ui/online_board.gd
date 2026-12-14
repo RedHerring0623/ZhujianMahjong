@@ -275,7 +275,10 @@ func _draw() -> void:
 	if g.stage != "play": return
 	Art.face(self,Rect2(1132,17,32,43),g.wildcard)
 	Art.label(self,font,Vector2(1179,51),"癞子 · "+Tiles.title(g.wildcard),20,Art.IVORY)
-	felt.paint(self,font,g.wall,_relative(g.dealer),motion.active_seat())
+	if motion.actions_ready() and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE:
+		felt.surface(self)
+	else:
+		felt.paint(self,font,g.wall,_relative(g.dealer),motion.active_seat())
 	for abs_seat in range(4):
 		var rel := posmod(abs_seat-int(g.seat),4)
 		var title := _seat_title(abs_seat)
@@ -435,12 +438,19 @@ func table_controls() -> void:
 	if own and g.phase == Round.Phase.REFORGE:
 		button(actions,"确认变形（%d）" % selected.size(),send.bind("reforge",-1,-1,selected.map(func(i):return int(g.hand[i]))))
 	if own and g.phase == Round.Phase.EXCHANGE:
-		var panel := Panel.new()
+		var bounds := Layout.augment_tray(g.pool.size())
+		var panel := Control.new()
 		controls.add_child(panel)
-		place(panel,125,320,1190,117)
-		var width := minf(53,1120.0/maxi(1,g.pool.size()))
+		place(panel,bounds.position.x,bounds.position.y,bounds.size.x,bounds.size.y)
+		panel.draw.connect(func():
+			Ink.panel(panel,Rect2(Vector2.ZERO,panel.size),Ink.INK,Ink.GOLD)
+			Art.centered(panel,font,Rect2(0,0,panel.size.x,48),"换牌区 · %d 张" % g.pool.size(),22,Ink.GOLD)
+			Ink.rule(panel,Vector2(panel.size.x/2,48),panel.size.x/2-30,Ink.LINE)
+		)
 		for i in range(g.pool.size()):
-			var rect := Rect2(720-g.pool.size()*width/2+i*width,346-12*int(i==pool_slot),width-3,67)
+			var rect := Layout.augment_slot(i,g.pool.size())
+			if i == pool_slot:
+				rect.position.y -= 10
 			var b := tile_button(-1,g.pool[i],rect,pool_click.bind(i),true)
 			_bind_exchange_drag(b,true,i)
 		button(actions,"完成交换",send.bind("finish_exchange")).disabled = g.needs_draw

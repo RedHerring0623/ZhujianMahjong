@@ -2,6 +2,7 @@ extends HBoxContainer
 
 signal used(source: int, target: int)
 
+const Ink = preload("res://ui/ink.gd")
 const Cards = preload("res://game/augments.gd")
 const CardPanel = preload("res://ui/augment_panel.gd")
 var card: int
@@ -17,15 +18,25 @@ func configure(id: int, wait_count: int, can_use := true) -> void:
 	alignment = BoxContainer.ALIGNMENT_END
 	var title := Label.new()
 	title.text = "道具栏"
+	title.add_theme_color_override("font_color",Ink.GOLD)
+	prompt.add_theme_color_override("font_color",Ink.PAPER)
 	add_child(title)
 	add_child(prompt)
 	add_child(suits)
 	for i in range(4):
 		var choice := Button.new()
+		for state in ["normal","hover","pressed","focus"]:
+			choice.add_theme_stylebox_override(state,Ink.skin(state))
+		choice.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 		choice.text = ["万", "筒", "条", "字"][i]
 		choice.pressed.connect(func(): used.emit(source, i))
 		suits.add_child(choice)
 	suits.hide()
+	for state in ["normal","hover","pressed","focus","disabled"]:
+		toggle.add_theme_stylebox_override(state,Ink.skin(state))
+	toggle.add_theme_color_override("font_color",Ink.PAPER)
+	toggle.add_theme_color_override("font_disabled_color",Color("#96ada9"))
+	toggle.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	toggle.icon = CardPanel.ICONS[card]
 	toggle.expand_icon = true
 	toggle.custom_minimum_size = Vector2(158, 40)

@@ -4,6 +4,7 @@ const Tiles = preload("res://game/tiles.gd")
 const Scoring = preload("res://game/scoring.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
+const Ink = preload("res://ui/ink.gd")
 const Art = preload("res://ui/art.gd")
 
 var board: Dictionary
@@ -50,6 +51,10 @@ func start(view: Dictionary, discards: Array, right: Array, table_font: Font, su
 	cancel.text = "取消听牌"
 	cancel.position = Vector2(1190,680)
 	cancel.size = Vector2(160,50)
+	cancel.add_theme_font_override("font",font)
+	cancel.add_theme_font_size_override("font_size",19)
+	cancel.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	Ink.primary_button(cancel)
 	cancel.pressed.connect(_close)
 	add_child(cancel)
 	_mark_discards()
@@ -147,7 +152,8 @@ func _draw() -> void:
 	var hint := "点击高亮手牌，打出并听牌"
 	if choices[0].size() == 2:
 		hint = "英姿 · 选择第一张弃牌" if first < 0 else "已选%s · 点击第二张打出并听牌" % Tiles.title(buttons[first].tile)
-	Art.box(self,Rect2(40,663,1350,81),Color("#173b32"),12,Art.LINE)
+	Ink.panel(self,Rect2(40,663,1350,81))
+	Ink.diamond(self,Vector2(60,705),4.5,Ink.GOLD)
 	Art.label(self,font,Vector2(72,714),hint,24,Art.IVORY)
 	if preview.is_empty(): return
 	var faces := preview.keys()
@@ -157,7 +163,8 @@ func _draw() -> void:
 		total += remaining[face]
 	var rows := ceili(faces.size()/7.0)
 	var y := 652 - (64 + rows*58)
-	Art.box(self,Rect2(40,y,1350,64+rows*58),Color("#173b32"),12,Art.GOLD)
+	Ink.panel(self,Rect2(40,y,1350,64+rows*58),Ink.INK,Ink.GOLD)
+	draw_line(Vector2(67,y+44),Vector2(1362,y+44),Ink.LINE,1,true)
 	var title := "打%s后可胡" % Tiles.title(buttons[hovered].tile)
 	if choices[0].size() == 2:
 		title = "选作第一张时的可能听张" if first < 0 else "打%s、%s后可胡" % [Tiles.title(buttons[first].tile),Tiles.title(buttons[hovered].tile)]
@@ -166,6 +173,8 @@ func _draw() -> void:
 	for i in range(faces.size()):
 		var face: int = faces[i]
 		var pos := Vector2(68+i%7*186,y+52+i/7*58)
+		if i%7:
+			draw_line(pos-Vector2(13,-3),pos+Vector2(-13,42),Color(Ink.GOLD,0.3),1,true)
 		Art.face(self,Rect2(pos,Vector2(33,46)),face)
 		Art.label(self,font,pos+Vector2(40,17),"%s ×%d" % [Tiles.title(face),remaining[face]],17,Art.GOLD)
 		Art.label(self,font,pos+Vector2(40,41),preview[face],15,Art.DIM)

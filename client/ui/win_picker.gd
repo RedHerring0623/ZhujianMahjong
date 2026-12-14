@@ -2,6 +2,7 @@ extends Control
 
 signal selection_changed(available: bool)
 
+const Ink = preload("res://ui/ink.gd")
 const Art = preload("res://ui/art.gd")
 const Tiles = preload("res://game/tiles.gd")
 const PAPER := Color("#f0ebd9")
@@ -28,7 +29,10 @@ func _ready() -> void:
 	search.clear_button_enabled = true
 	search.add_theme_font_override("font", font)
 	search.add_theme_font_size_override("font_size", 17)
-	search.add_theme_stylebox_override("normal", _skin(Color("#102d27")))
+	search.add_theme_stylebox_override("normal", _skin(Ink.SHADE))
+	search.add_theme_stylebox_override("focus", Ink.skin("focus"))
+	search.add_theme_color_override("font_color", Ink.PAPER)
+	search.add_theme_color_override("font_placeholder_color", Art.DIM)
 	search.text_changed.connect(_filter)
 	add_child(search)
 	list.position = Vector2(160, 294)
@@ -37,9 +41,11 @@ func _ready() -> void:
 	list.add_theme_font_size_override("font_size", 18)
 	list.add_theme_constant_override("v_separation", 12)
 	list.add_theme_color_override("font_color", PAPER)
-	list.add_theme_stylebox_override("panel", _skin(Color("#102d27")))
+	list.add_theme_stylebox_override("panel", _skin(Ink.SHADE))
+	list.add_theme_stylebox_override("focus", Ink.skin("focus"))
+	list.add_theme_color_override("font_selected_color", Ink.PAPER)
 	for state in ["selected", "selected_focus"]:
-		list.add_theme_stylebox_override(state, _skin(Color("#396452")))
+		list.add_theme_stylebox_override(state, _skin(Color("#23605a")))
 	add_child(list)
 	for score in options:
 		var title := "%d 番　%s" % [score.fan, score.details.keys()[0]]
@@ -65,7 +71,9 @@ func _ready() -> void:
 func _skin(color: Color) -> StyleBoxFlat:
 	var skin := StyleBoxFlat.new()
 	skin.bg_color = color
-	skin.set_corner_radius_all(6)
+	skin.set_corner_radius_all(4)
+	skin.set_border_width_all(1)
+	skin.border_color = Ink.LINE
 	skin.content_margin_left = 12
 	skin.content_margin_top = 8
 	skin.content_margin_right = 10
@@ -115,11 +123,16 @@ func _select(row: int) -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.06, 0.05, 0.85))
-	Art.box(self, Rect2(124,116,1192,668), Color("#14342c"), 18, Art.GOLD)
+	Ink.panel(self,Rect2(124,116,1192,668),Ink.INK,Ink.GOLD)
+	draw_texture_rect(Ink.LAKE,Rect2(132,124,1176,652),false,Color(0.74,0.82,0.82,0.28))
+	Ink.stroke(self,Rect2(139,132,390,74))
 	Art.label(self, heading, Vector2(160,184), "选择胡牌牌型", 38, PAPER)
 	var winning_face: int = options[selected].get("winning_face", winning_tile) if selected >= 0 else winning_tile
 	Art.label(self, font, Vector2(160,221), "%s%s　·　共 %d 种和法" % [method, Tiles.title(winning_face), options.size()], 18, Art.DIM)
-	draw_line(Vector2(546,240), Vector2(546,665), Art.LINE, 1)
+	draw_line(Vector2(546,240),Vector2(546,665),Ink.LINE,1)
+	Ink.diamond(self,Vector2(546,240),3.5,Ink.GOLD)
+	Ink.diamond(self,Vector2(546,665),3.5,Ink.GOLD)
+	Ink.rule(self,Vector2(914,302),343,Ink.LINE)
 	if selected < 0:
 		Art.label(self, font, Vector2(570,283), "没有匹配的和法", 22, Art.DIM)
 		return

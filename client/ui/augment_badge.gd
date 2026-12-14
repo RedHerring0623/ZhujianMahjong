@@ -2,6 +2,7 @@ extends TextureRect
 
 const Cards = preload("res://game/augments.gd")
 const CardPanel = preload("res://ui/augment_panel.gd")
+const Ink = preload("res://ui/ink.gd")
 const Art = preload("res://ui/art.gd")
 const SLOT_WIDTH := 320
 const SLOT_PADDING := 12
@@ -25,17 +26,19 @@ func _make_custom_tooltip(_text: String) -> Object:
 	for i in range(3):
 		var slot := PanelContainer.new()
 		var style := StyleBoxFlat.new()
-		style.set_corner_radius_all(8)
+		style.set_corner_radius_all(4)
 		style.set_border_width_all(1)
 		style.set_content_margin_all(SLOT_PADDING)
-		style.bg_color = Color("#102c24")
-		style.border_color = Art.LINE
+		style.bg_color = Ink.SHADE
+		style.border_color = Ink.LINE
 		slot.add_theme_stylebox_override("panel",style)
 		slot.custom_minimum_size = Vector2(SLOT_WIDTH,96)
 		slots.add_child(slot)
 		if i >= cards.size() or not Cards.CARDS.has(cards[i]):
 			continue
 		var card := cards[i]
+		style.bg_color = Ink.INK
+		style.border_color = Cards.CARDS[card].color.darkened(0.23)
 		var column := VBoxContainer.new()
 		slot.add_child(column)
 		var header := HBoxContainer.new()

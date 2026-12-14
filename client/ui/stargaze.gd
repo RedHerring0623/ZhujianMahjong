@@ -11,20 +11,24 @@ var slots: Array[HandTile] = []
 
 func _ready() -> void:
 	super()
-	size = Vector2(72 * tiles.size() + 64, 226)
+	size = Vector2(maxi(300,72 * tiles.size() + 64), 250)
 	position = Vector2(720, 375) - size / 2
 	order = range(tiles.size())
-	place(label(self, "观星", 24, Art.GOLD), 32, 8, 100, 40)
+	place(label(self,"观星",30,Ink.PAPER),33,14,88,37)
+	if tiles.size()>1:
+		place(label(self,"拖动交换顺序",16,Art.DIM),size.x-138,14,125,39)
+	var start := 0.5*(size.x-72*tiles.size()+8)
 	for i in range(order.size()):
 		var slot := HandTile.new()
 		slots.append(slot)
 		add_child(slot)
-		place(slot, 32 + 72*i, 48, 64, 103)
+		place(slot,start+72*i,60,64,103)
 		slot.mouse_default_cursor_shape = Control.CURSOR_DRAG
 		slot.set_drag_forwarding(_drag.bind(i), _can_drop.bind(i), _drop.bind(i))
 		_show_tile(i)
 	var confirm := button(self, "确认顺序并摸牌", func(): confirmed.emit(order.duplicate()))
-	place(confirm, (size.x - 202) / 2, 165, 202, 45)
+	Ink.primary_button(confirm)
+	place(confirm,(size.x-202)/2,182,202,45)
 
 func _show_tile(i: int) -> void:
 	var slot := slots[i]
@@ -66,4 +70,11 @@ func _notification(what: int) -> void:
 			slot.modulate.a = 1.0
 
 func _draw() -> void:
-	Art.box(self, Rect2(Vector2.ZERO, size), Color("#14342c"), 12, Art.GOLD)
+	Ink.panel(self,Rect2(Vector2.ZERO,size),Ink.INK,Ink.GOLD)
+	Ink.stroke(self,Rect2(17,8,152,51))
+	Ink.rule(self,Vector2(size.x/2,54),size.x/2-28,Ink.LINE)
+	for i in range(slots.size()):
+		var p := Vector2(slots[i].position.x+32,167)
+		Ink.diamond(self,p,4.5 if i==0 else 2.6,Ink.GOLD if i==0 else Ink.LINE)
+		if i>0:
+			draw_line(p-Vector2(64,0),p-Vector2(8,0),Ink.LINE,1,true)
