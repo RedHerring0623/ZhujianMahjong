@@ -37,4 +37,8 @@ godot --headless --path client --import
 
 编码脚本使用 Python 3、NumPy 和带 libtheora、libvorbis 的 FFmpeg，可传 `--ffmpeg` 指定程序路径。脚本检查全部 102 张 PNG，合成 48 kHz 立体声，编码后做一遍完整解码，再写入 `client/assets/settlement/limit/`。原始帧、中间音频、预览均留在被 Git 忽略的 `build/films/`。
 
+编码时还会从第 87 帧生成鉴赏页的 WebP 封面。只更新封面可运行 `python artwork/encode.py lotus --poster-only`。
+
+在有显示设备的机器上运行 `godot --path client --fixed-fps 12 --script res://tests/film_test.gd` 可在引擎内连播七部，核对帧内容、尺寸、暂停、重播和退出行为。`--headless` 只检查控制逻辑，跳过实际解码画面对比。
+
 正片为 1440 × 900、24 帧/秒、4.25 秒。画面上部留给主角，番名和本局手牌由 [limit_opening.gd](../client/ui/limit_opening.gd) 在播放时叠加，底部约 40% 的区域需留有余地。片长与脚本的 `FILM_TIME` 保持一致。

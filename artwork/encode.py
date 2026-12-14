@@ -130,6 +130,30 @@ def mix(name, destination):
         file.writeframes(samples.tobytes())
 
 
+def poster(name, ffmpeg):
+    """A lightweight gallery preview from the final camera composition."""
+    folder = HERE.parent / "build" / "films" / name
+    dest = HERE.parent / "client/assets/settlement/limit" / f"{name}.webp"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(folder / "087.png"),
+            "-vf",
+            "scale=360:224:flags=lanczos",
+            "-c:v",
+            "libwebp",
+            "-quality",
+            "93",
+            str(dest),
+        ],
+        check=True,
+    )
+
+
 def encode(name, ffmpeg):
     folder = HERE.parent / "build" / "films" / name
     output = folder / (name + ".ogv")
@@ -175,6 +199,7 @@ def encode(name, ffmpeg):
     shutil.copyfile(
         output, HERE.parent / "client/assets/settlement/limit" / output.name
     )
+    poster(name, ffmpeg)
     print(name, output.stat().st_size, "bytes")
 
 
@@ -182,5 +207,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name", choices=MELODIES)
     parser.add_argument("--ffmpeg", default="ffmpeg")
+    parser.add_argument("--poster-only", action="store_true")
     opt = parser.parse_args()
-    encode(opt.name, opt.ffmpeg)
+    if opt.poster_only:
+        poster(opt.name, opt.ffmpeg)
+    else:
+        encode(opt.name, opt.ffmpeg)

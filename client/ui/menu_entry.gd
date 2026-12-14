@@ -2,7 +2,7 @@ extends Button
 
 const Art = preload("res://ui/art.gd")
 const Ink = preload("res://ui/ink.gd")
-enum Mode { SOLO, ONLINE, TRIAL }
+enum Mode { SOLO, ONLINE, TRIAL, GALLERY }
 var mode: Mode
 var emphasis := 0.0
 
@@ -62,4 +62,7 @@ func _draw() -> void:
 			for i in range(8):
 				star.append(Vector2.UP.rotated(i*PI/4)*(10 if i%2 == 0 else 3.8))
 			draw_colored_polygon(star,ink)
+		Mode.GALLERY:
+			draw_circle(Vector2.ZERO,15,ink,false,1.7,true)
+			draw_colored_polygon(PackedVector2Array([Vector2(-4,-8),Vector2(8,0),Vector2(-4,8)]),ink)
 	draw_set_transform(Vector2.ZERO,0,Vector2.ONE)

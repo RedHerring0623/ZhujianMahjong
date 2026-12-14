@@ -11,6 +11,7 @@ func _ready() -> void:
 	_entry("人机对战",MenuEntry.Mode.SOLO,_solo.bind(false))
 	_entry("联机对战",MenuEntry.Mode.ONLINE,func(): get_tree().change_scene_to_file("res://online.tscn"))
 	_entry("测试海克斯",MenuEntry.Mode.TRIAL,_solo.bind(true))
+	_entry("番型鉴赏",MenuEntry.Mode.GALLERY,_gallery)
 
 func _entry(caption: String, mode: MenuEntry.Mode, callback: Callable) -> void:
 	var b := MenuEntry.new()
@@ -19,7 +20,18 @@ func _entry(caption: String, mode: MenuEntry.Mode, callback: Callable) -> void:
 	b.add_theme_font_override("font",heading)
 	b.pressed.connect(callback)
 	add_child(b)
-	place(b,134,409+mode*94,385,76)
+	place(b,134,390+mode*87,385,74)
+
+func _gallery() -> void:
+	for child in get_children():
+		child.hide()
+	var viewer := preload("res://ui/film_gallery.gd").new()
+	add_child(viewer)
+	viewer.closed.connect(func():
+		for child in get_children():
+			if child != viewer:
+				child.show()
+	)
 
 func _solo(testing: bool) -> void:
 	get_tree().set_meta("open_hex_test",testing)
