@@ -16,7 +16,7 @@ func _ready() -> void:
 	landscape.show_behind_parent = true
 	add_child(landscape)
 	_title(landscape)
-	_entry("人机对战",MenuEntry.Mode.SOLO,_solo.bind(false))
+	_entry("人机对战(标准)",MenuEntry.Mode.SOLO,_solo.bind(false))
 	_entry("联机对战",MenuEntry.Mode.ONLINE,func(): get_tree().change_scene_to_file("res://online.tscn"))
 	_entry("测试海克斯",MenuEntry.Mode.TRIAL,_solo.bind(true))
 	_entry("番型鉴赏",MenuEntry.Mode.GALLERY,_gallery)
@@ -66,7 +66,7 @@ func _entry(caption: String, mode: MenuEntry.Mode, callback: Callable) -> void:
 	b.add_theme_font_override("font",heading)
 	b.pressed.connect(callback)
 	add_child(b)
-	place(b,134,390+mode*87,385,74)
+	place(b,109,390+mode*87,436,74)
 
 func _gallery() -> void:
 	for child in get_children():

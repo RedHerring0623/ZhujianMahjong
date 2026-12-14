@@ -58,6 +58,7 @@ func _test_river_layout() -> void:
 func _run() -> void:
 	_test_river_layout()
 	table = Table.instantiate()
+	table.store = table.Store.new(":memory:")
 	root.add_child(table)
 	await process_frame
 	table.set_process(false)
@@ -176,6 +177,7 @@ func _run() -> void:
 		paintings[index] = true
 	var points: int = g.scores[0]
 	_check(g.phase == Round.Phase.FINISHED and points == (8 + g.winning_score.fan) * 3, "self-win from table")
+	_check(table.store.profile().points == points and table.store.profile().matches == 1, "standard win credited before the animation")
 	var result = table.settlement
 	_check(g.winning_tile == 30 and result._hand_groups()[0].size() == 13, "one self-drawn tile displayed separately")
 	_check(result.intro.visible and not result.fan_scroll.visible and _button("开始下一局") == null, "win sweep opens before the fan list")
@@ -205,6 +207,7 @@ func _run() -> void:
 	_check(result.finished() and not result.pop.visible and _button("开始下一局") == null, "finished fan breakdown waits for the player")
 	_click(_button("下一步"))
 	_check(result.payment_visible and not result.fan_scroll.visible, "next opens the separate payment page")
+	_check(result.account_text.contains("player") and table.store.profile().matches == 1,"payment page displays the single receipt")
 	var old_number: int = g.number
 	_click(_button("开始下一局"))
 	_check(g.number == old_number+1 and g.hands[g.dealer].size() == 14 and g.scores[0] == points, "restart and carry score")
@@ -226,6 +229,7 @@ func _run() -> void:
 	_check(waiting_tiles[-1].disabled and table.hovered_face == 26, "hover still works while waiting for a claim")
 	_click(_button("胡牌"))
 	_check(g.winner == 0 and g.winning_score.get("fan",0) == 9, "five fan plus four flowers on 9 bamboo")
+	_check(table.store.profile().points == points + 33 and table.store.profile().matches == 2,"second hand only credits its own delta")
 	_check(g.winning_tile == 26 and table.settlement._hand_groups()[0] == [9,10,11,26], "claimed tile split from hand and melds")
 	_click(_button("跳过动画"))
 	_check(table.settlement.finished() and _button("开始下一局") == null, "skip stops on the fan breakdown")
@@ -240,10 +244,37 @@ func _run() -> void:
 	table._refresh()
 	table._process(1)
 	_check(table.settlement.finished() and table.settlement.names.is_empty() and g.opening_scores == g.scores, "drawn hand reveals unchanged scores")
+	_check(table.store.records(1)[0].net == 0 and table.store.profile().points == g.scores[0],"standard draw saved with zero change")
+	_test_account()
 	_test_listen_controls()
 	_test_pair_listen_preview()
 	print("Table mouse-input checks: %d failures." % failures)
 	quit(1 if failures else 0)
+
+func _test_account() -> void:
+	var account: Dictionary = table.store.profile()
+	var previous_id: String = table.hand_id
+	table._start_test(Round.Augments.Id.ONES)
+	table.motion.reset()
+	table.game.wall.clear()
+	table.game._draw(0)
+	table._refresh()
+	_check(table.settlement.account_text.contains("测试模式") and table.store.profile() == account,"a trial draw does not affect the account")
+	table._leave_tests()
+	_check(table.hand_id == previous_id and table.store.profile() == account,"restoring a finished table does not settle twice")
+	var store = table.store
+	table.store = table.Store.new("user://missing-"+table.Store.new_id()+"/test.sqlite3")
+	table._new_hand()
+	table.motion.reset()
+	table.game.wall.clear()
+	table.game._draw(1)
+	table._refresh()
+	table._process(1)
+	_click(_button("下一步"))
+	_check(_button("开始下一局") == null and _button("测试模式").disabled,"unwritten hand cannot be silently lost")
+	table.store = store
+	_click(_button("重试保存"))
+	_check(_button("开始下一局") != null and store.profile().matches == account.matches+1,"retry records exactly one hand")
 
 func _test_listen_controls() -> void:
 	var g: Round = table.game

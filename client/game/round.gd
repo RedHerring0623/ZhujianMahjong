@@ -1,6 +1,7 @@
 extends RefCounted
 
 signal opening_dealt(player_tiles: Array)
+signal hand_finished
 signal tiles_drawn(seat: int, tiles: Array)
 signal guided_draw_selected(seat: int, pool: int, available: int, held_pace: bool)
 signal meld_formed(seat: int, meld: Dictionary)
@@ -370,6 +371,7 @@ func _draw(seat: int, supplement := false) -> void:
 		if powers[seat].dance_finished:
 			phase = Phase.FINISHED
 			result = "四家舞毕 · 流局"
+			hand_finished.emit()
 			return
 	turn = seat
 	offered_pair.clear()
@@ -441,6 +443,7 @@ func _perform_draw(seat: int, supplement: bool) -> void:
 		drawn = -1
 		phase = Phase.FINISHED
 		result = "牌墙摸尽 · 流局"
+		hand_finished.emit()
 		return
 	if pickup.size() == 2:
 		double_draws = pickup.duplicate()
@@ -941,6 +944,7 @@ func _finish_win(seat: int, payer: int, score: Dictionary) -> void:
 		scores[seat] += fan
 		scores[payer] -= fan
 		payment = "%s付 %d 分，另外两家各付 8 分" % [seat_name(payer), fan + 8]
+	hand_finished.emit()
 
 # One hand's net transfers, independent of any scores carried in from earlier hands.
 func hand_result() -> Dictionary:

@@ -42,6 +42,7 @@ var pop: Node2D
 var active_fan := -1
 var total_at := 0.0
 var payment_visible := false
+var account_text := ""
 var fan_scroll: ScrollContainer
 
 static func next_button() -> Rect2:
@@ -315,7 +316,7 @@ func _draw_payment(layer: Node2D) -> void:
 		Art.centered(layer,font,Rect2(x+10,95,285,37),seat_titles[seat],28 if Phone.active else 23,Ink.PAPER)
 		Ink.rule(layer,Vector2(x+152,145),117,Color(ink,0.6))
 		Art.centered(layer,heading,Rect2(x,158,305,78),value,56,Ink.GOLD if change > 0 else PAPER)
-		Art.centered(layer,font,Rect2(x,252,305,40),"累计 %d 分" % game.scores[seat],25 if Phone.active else 19,Art.DIM)
+		Art.centered(layer,font,Rect2(x,252,305,40),"本桌累计 %d 分" % game.scores[seat],25 if Phone.active else 19,Art.DIM)
 
 func _draw() -> void:
 	draw_texture_rect(Ink.LAKE,Phone.screen,false,Color(0.64,0.83,0.93))
@@ -325,6 +326,7 @@ func _draw() -> void:
 	Art.label(self,font,Vector2(82,56),"%s风圈　/　第 %02d 局" % [Tiles.WINDS[game.round_wind()],game.number],26 if Phone.active else 20,Art.GOLD)
 	if payment_visible:
 		Art.label(self, heading, Vector2(80,120), "本局分数结算", 42, PAPER)
+		Art.centered(self,font,Rect2(80,625,1280,62),account_text,31 if Phone.active else 26,Ink.GOLD)
 		return
 	var title := "牌墙摸尽 · 流局"
 	if game.winner >= 0:

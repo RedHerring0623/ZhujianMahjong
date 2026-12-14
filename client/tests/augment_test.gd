@@ -685,6 +685,7 @@ func _pick_test_card(id: int) -> void:
 
 func _table_flow() -> void:
 	table=preload("res://table.tscn").instantiate()
+	table.store = table.Store.new(":memory:")
 	root.add_child(table)
 	await process_frame
 	table.set_process(false)

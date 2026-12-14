@@ -32,8 +32,13 @@ func _draw() -> void:
 	Ink.stroke(self,Rect2(Vector2(-8,-5),size+Vector2(16,10)),tint)
 	var ink := Ink.GOLD.lerp(Color("#fff5c4"),emphasis)
 	draw_line(Vector2(102,y-13),Vector2(102,y+13),Color(ink,0.54),1,true)
-	Art.centered(self,get_theme_font("font"),Rect2(103,0,203,size.y),text,30,Ink.PAPER)
-	var tip := Vector2(315+emphasis*13,y)
+	var caption := Rect2(108,0,size.x-198,size.y)
+	var brush := get_theme_font("font")
+	var pt := 30
+	while pt > 20 and brush.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x > caption.size.x:
+		pt -= 1
+	Art.centered(self,brush,caption,text,pt,Ink.PAPER)
+	var tip := Vector2(size.x-60+emphasis*13,y)
 	draw_line(tip-Vector2(22,0),tip,ink,1.3,true)
 	Ink.diamond(self,tip,4.5,ink)
 	if emphasis > 0.0:

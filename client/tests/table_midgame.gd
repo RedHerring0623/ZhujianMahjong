@@ -9,6 +9,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var table = Table.instantiate()
+	table.store = table.Store.new(":memory:")
 	root.add_child(table)
 	var g: Round = table.game
 	var pung_example := OS.get_cmdline_user_args().has("--pung")

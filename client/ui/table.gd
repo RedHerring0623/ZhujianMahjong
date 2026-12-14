@@ -8,6 +8,7 @@ var waiting_self_win := false
 const ItemBar = preload("res://ui/item_bar.gd")
 var item_bar: ItemBar
 const Round = preload("res://game/round.gd")
+const Store = preload("res://game/local_store.gd")
 const Tiles = preload("res://game/tiles.gd")
 const Art = preload("res://ui/art.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
@@ -25,6 +26,9 @@ const ACTIONS := {"win":"胡牌", "pung":"碰", "kong":"明杠", "chow":"吃", "
 const CREAM := Color("#f0ebd9")
 
 var game := Round.new()
+var store := Store.new()
+var hand_id := ""
+var receipt := {}
 var font := SystemFont.new()
 var heading := SystemFont.new()
 var controls := Control.new()
@@ -57,6 +61,8 @@ func _ready() -> void:
 	motion.font = font
 	tray.changed.connect(_on_tray_changed)
 	_connect_round(game)
+	# Only the standard round has this connection. A trial runs on its own Round.
+	game.hand_finished.connect(_settle_standard)
 	game.rng.randomize()
 	Phone.mount(self,_layout_phone,_back)
 	_new_hand()
@@ -94,9 +100,37 @@ func _back() -> void:
 				return
 		_leave_table()
 
+func _unsaved() -> bool:
+	return normal_game == null and game.phase == Round.Phase.FINISHED and receipt.is_empty()
+
 func _leave_table() -> void:
-	Phone.dialog(self,"返回主菜单","离开后，本地牌局的进度会丢失。",
-		[["离开牌桌",func(): get_tree().change_scene_to_file("res://menu.tscn")]],"继续对局")
+	if _unsaved():
+		Phone.dialog(self,"本局积分尚未保存","离开后将无法补记本局积分。",[
+			["重试保存",_retry_save],["放弃并离开",_menu]],"返回牌桌")
+	elif not Phone.active or (normal_game == null and game.phase == Round.Phase.FINISHED):
+		_menu()
+	else:
+		Phone.dialog(self,"返回主菜单","未完成的牌局不会计分，离开后将丢失进度。",[["离开牌桌",_menu]],"继续对局")
+
+func _menu() -> void:
+	get_tree().change_scene_to_file("res://menu.tscn")
+
+func _settle_standard() -> void:
+	receipt = store.settle_standard(hand_id,Store.hand_record(game))
+
+func _account_text() -> String:
+	if normal_game != null:
+		return "测试模式 · 本局不计入本地积分"
+	if receipt.is_empty():
+		return store.error
+	return "%s　·　本地积分　%d → %d　（%+d）" % [Store.PLAYER,receipt.balance-receipt.net,receipt.balance,receipt.net]
+
+func _retry_save() -> void:
+	_settle_standard()
+	if is_instance_valid(settlement):
+		settlement.account_text = _account_text()
+		settlement.queue_redraw()
+	_refresh()
 
 func _connect_round(round_state: Round) -> void:
 	round_state.opening_dealt.connect(_on_deal)
@@ -184,6 +218,9 @@ func _clear_settlement() -> void:
 		settlement = null
 
 func _on_deal(tiles: Array) -> void:
+	if normal_game == null:
+		hand_id = Store.new_id()
+		receipt = {}
 	_clear_settlement()
 	motion.wildcard = game.wildcard
 	var revealed := {}
@@ -472,6 +509,7 @@ func _refresh() -> void:
 	if game.phase == Round.Phase.FINISHED and not busy and settlement == null:
 		settlement = Settlement.new()
 		settlement.game = game
+		settlement.account_text = _account_text()
 		settlement.font = font
 		settlement.heading = heading
 		add_child(settlement)
@@ -485,14 +523,17 @@ func _refresh() -> void:
 		var edge := Phone.bounds().end.x-25
 		_button("主菜单",Rect2(edge-138,9,138,72),_leave_table)
 		_button("玩法说明",Rect2(edge-313,9,160,72),_toggle_rules)
-		_button(test_title,Rect2(edge-514,9,186,72),_show_tests)
+		_button(test_title,Rect2(edge-514,9,186,72),_show_tests).disabled = _unsaved()
 	else:
-		_button("主菜单",Rect2(1268,861,120,35),func(): get_tree().change_scene_to_file("res://menu.tscn"))
+		_button("主菜单",Rect2(1268,861,120,35),_leave_table)
 		_button("玩法说明",Rect2(1266,20,122,41),_toggle_rules)
-		_button(test_title,Rect2(754,20,145,41),_show_tests)
+		_button(test_title,Rect2(754,20,145,41),_show_tests).disabled = _unsaved()
 	if game.phase == Round.Phase.FINISHED and not busy:
 		if settlement.payment_visible:
-			_button("开始下一局",Settlement.next_button(),_continue_hand,true)
+			if _unsaved():
+				_button("重试保存",Settlement.next_button(),_retry_save,true)
+			else:
+				_button("开始下一局",Settlement.next_button(),_continue_hand,true)
 		elif settlement.finished():
 			_button("下一步",Settlement.next_button(),func(): settlement.show_payment(); _refresh(),true)
 		else:
@@ -772,7 +813,7 @@ func _draw() -> void:
 	if Phone.active:
 		Felt.phone_header(self,font,"%s风圈 · 第 %d 局 · %s坐庄" % [Tiles.WINDS[game.round_wind()],game.number,SEATS[game.dealer]],game.wildcard)
 	else:
-		Art.label(self, font, Vector2(294, 51), "四人牌桌" if normal_game == null else Augments.CARDS[game.augment].title, 18, Art.DIM)
+		Art.label(self, font, Vector2(294, 51), "标准场 · 每局结算" if normal_game == null else Augments.CARDS[game.augment].title, 18, Art.DIM)
 		if game.wildcard >= 0:
 			Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
 			Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)
