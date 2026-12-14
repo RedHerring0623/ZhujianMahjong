@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from client_build import server_url, stage_project
+from client_build import server_url, stage_project, write_presets
 
 
 class ClientBuildTest(unittest.TestCase):
@@ -44,6 +44,13 @@ class ClientBuildTest(unittest.TestCase):
         self.assertIn('[online]\nserver_url="https://example.org:443"', settings)
         self.assertNotIn("secret", settings)
         self.assertFalse((project / "override.cfg").exists())
+
+    def test_template_is_only_assigned_to_the_requested_platform(self):
+        for index in (0, 1):
+            write_presets(self.cfg.parent, index, Path("templates/release"))
+            settings = (self.cfg.parent / "export_presets.cfg").read_text(encoding="utf-8")
+            self.assertEqual(settings.count("custom_template/release"), 1)
+            self.assertIn(f'[preset.{index}.options]\ncustom_template/release="templates/release"', settings)
 
 
 if __name__ == "__main__":

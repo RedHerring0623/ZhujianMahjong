@@ -1,5 +1,4 @@
 """Build the native scorer, export Godot, and publish one portable Windows x64 EXE."""
-import hashlib
 import json
 import msvcrt
 import os
@@ -12,36 +11,14 @@ import zipfile
 import zlib
 
 from client_build import (
-    CLIENT, ROOT, TOOLS, VERSION, godot_editor, run, server_url, sha256, stage_project, unpack_tool,
+    CLIENT, ROOT, TOOLS, copy_licenses, godot_editor, release_template, run, server_url, sha256, stage_project,
+    unpack_tool, write_presets,
 )
 
 
 BUILD = ROOT / "build/windows"
 OUTPUT = ROOT / "dist/windows-x64/竹间麻将.exe"
 TEMPLATE = "windows_release_x86_64.exe"
-
-
-def release_template():
-    installed = Path(os.environ["APPDATA"]) / "Godot/export_templates" / (VERSION + ".stable") / TEMPLATE
-    if installed.is_file():
-        return installed
-    cached = TOOLS / ("templates-" + VERSION) / TEMPLATE
-    expected = "d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562"
-    if cached.is_file() and sha256(cached) == expected:
-        return cached
-    # Compressed ZIP member templates/windows_release_x86_64.exe in the pinned
-    # official TPZ. Download its 38 MB range instead of all platforms (1.28 GB).
-    part = TOOLS / "windows-template.deflate"
-    url = f"https://godot-releases.nbg1.your-objectstorage.com/{VERSION}-stable/Godot_v{VERSION}-stable_export_templates.tpz"
-    run("curl.exe", "--fail", "--location", "--retry", "2", "--range", "1243455810-1281346115",
-        "--max-filesize", "37890306", "--output", part, url)
-    data = zlib.decompress(part.read_bytes(), -zlib.MAX_WBITS)
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise RuntimeError("Windows 导出模板校验失败")
-    cached.parent.mkdir(parents=True, exist_ok=True)
-    cached.write_bytes(data)
-    part.unlink()
-    return cached
 
 
 def native_extension():
@@ -103,20 +80,13 @@ def export_game(stage, editor, template, extension, endpoint):
     payload = stage / "payload"
     stage_project(project, endpoint, [extension])
     payload.mkdir()
-    preset = (CLIENT / "export_presets.cfg").read_text(encoding="utf-8")
-    (project / "export_presets.cfg").write_text(
-        preset + f'\ncustom_template/release="{template.as_posix()}"\n', encoding="utf-8")
+    write_presets(project, 0, template)
     run(editor, "--headless", "--path", project, "--import")
     run(editor, "--headless", "--path", project, "--script", "res://tests/scoring_test.gd", timeout=60)
     run(editor, "--headless", "--path", project, "--export-release", "Windows Desktop", payload / "Mahjong.exe")
     if not (payload / "Mahjong.exe").is_file() or not list(payload.rglob(extension.name)):
         raise RuntimeError("导出缺少游戏主程序或算番 DLL。")
-    notices = payload / "licenses"
-    notices.mkdir()
-    (notices / "Godot.txt").write_text("Godot Engine and third-party licenses: https://godotengine.org/license/\n",
-                                      encoding="utf-8")
-    for name in ["addons/mcr/MAHJONG-LICENSE.txt", "addons/mcr/GODOT-CPP-LICENSE.md", "assets/tiles/LICENSE.md"]:
-        shutil.copy2(CLIENT / name, notices)
+    copy_licenses(payload)
     return payload
 
 
@@ -134,7 +104,9 @@ def build():
         print("[1/4] 编译 Windows x64 算番扩展", flush=True)
         extension = native_extension()
         print("[2/4] 准备导出工具和运行时", flush=True)
-        editor, template, packer = godot_editor(), release_template(), nsis()
+        editor, packer = godot_editor(), nsis()
+        template = release_template(TEMPLATE, TOOLS, 1243455810, 37890306,
+                                    "d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562")
         with tempfile.TemporaryDirectory(prefix="package-", dir=BUILD) as tmp:
             stage = Path(tmp)
             print("[3/4] 导出游戏并封装单文件", flush=True)

@@ -68,6 +68,14 @@ server_url="https://example.com:7999"
 
 每次打包都会按当前源码增量编译算番扩展，再用发布模式导出游戏。脚本在独立目录启动新 exe，通过验证后才替换上一次的成品。
 
+## 一键打包 Android APK
+
+在 Windows x64 编译机上安装 Python 3.9+，按上文设置 `client/override.cfg`，双击根目录的 **`一键打包APK.cmd`**。也可在根目录运行 `py -3 packaging/build_android.py`。成功后将 **`dist/android/竹间麻将.apk`** 复制到手机安装。APK 适用于 Android 7.0（API 24）及以上，包含 ARM64、32 位 ARM 和 x86-64 三种原生算番库，联机沿用 Windows 的服务器和账号。
+
+首次构建需要联网和数 GB 可用空间。脚本使用 Godot 4.7.2，优先复用 `GODOT`、`JAVA_HOME`、`ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 下的工具，缺少时下载并校验固定版本到 `build/`。默认使用 JDK 17、Android Build Tools 36.1.0、NDK r29 和 CMake 3.22.1，无需 Android Studio。编译后依次执行发布导出、对齐、签名和验证，并核对 APK 内的联机地址、联网权限和原生库。任一步失败都会保留上次成功的 APK。
+
+**首次打包后请单独备份仓库根目录下的 `.android-signing/`**，其中包含自动生成的本地密钥库和随机密码。该目录由 Git 忽略，不能随安装包分发。换机打包时先恢复该目录，保持应用签名一致才能覆盖安装。如已有签名，可同时设置环境变量 `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`、`GODOT_ANDROID_KEYSTORE_RELEASE_USER` 和 `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`，分别提供密钥库路径、别名和密码（密钥与密钥库同密码）。发布新版本可修改 `client/export_presets.cfg` 中 Android 的 `version/code` 和 `version/name`。
+
 ## 海克斯测试模式
 
 **生成牌的默认规则**：除非海克斯效果另有说明，所有由海克斯生成的麻将牌都不计入牌库。生成时不从牌墙扣牌，也不占用该牌面在牌库中的张数。

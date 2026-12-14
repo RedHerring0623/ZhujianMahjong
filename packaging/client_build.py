@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from urllib.parse import urlsplit
 import zipfile
+import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,11 +35,12 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def archive(url, filename, expected):
-    path = TOOLS / filename
+def archive(url, filename, expected, tools=TOOLS):
+    path = tools / filename
     if not path.exists() or sha256(path) != expected:
         part = path.with_suffix(".part")
-        run("curl.exe", "--fail", "--location", "--retry", "2", "--output", part, url)
+        run("curl.exe", "--fail", "--location", "--retry", "2", "--connect-timeout", "30",
+            "--speed-limit", "4096", "--speed-time", "90", "--output", part, url)
         if sha256(part) != expected:
             raise RuntimeError(f"下载文件校验失败：{filename}")
         part.replace(path)
@@ -58,6 +60,7 @@ def unpack_tool(url, filename, digest, directory, exe):
 
 
 def godot_editor():
+    TOOLS.mkdir(parents=True, exist_ok=True)
     for exe in [os.getenv("GODOT"), Path(os.environ["LOCALAPPDATA"]) / "Godot" / VERSION / (EDITOR + "_console.exe"),
                 shutil.which("godot"), shutil.which("godot4")]:
         if exe and Path(exe).is_file():
@@ -67,6 +70,36 @@ def godot_editor():
     return unpack_tool(f"{RELEASE}/{EDITOR}.exe.zip", EDITOR + ".zip",
                        "731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953",
                        EDITOR, EDITOR + "_console.exe")
+
+
+def release_template(name, tools, offset, length, expected):
+    installed = Path(os.environ["APPDATA"]) / "Godot/export_templates" / (VERSION + ".stable") / name
+    if installed.is_file():
+        return installed
+    cached = tools / ("templates-" + VERSION) / name
+    if cached.is_file() and sha256(cached) == expected:
+        return cached
+    # Download only this deflated member from the official 1.28 GB export archive.
+    part = tools / (name + ".deflate")
+    url = f"https://godot-releases.nbg1.your-objectstorage.com/{VERSION}-stable/Godot_v{VERSION}-stable_export_templates.tpz"
+    run("curl.exe", "--fail", "--location", "--retry", "2", "--range", f"{offset}-{offset + length - 1}",
+        "--max-filesize", str(length), "--output", part, url)
+    data = zlib.decompress(part.read_bytes(), -zlib.MAX_WBITS)
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise RuntimeError(f"导出模板校验失败：{name}")
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    cached.write_bytes(data)
+    part.unlink()
+    return cached
+
+
+def write_presets(project, index, template):
+    preset = (CLIENT / "export_presets.cfg").read_text(encoding="utf-8")
+    section = f"[preset.{index}.options]"
+    if preset.count(section) != 1:
+        raise RuntimeError(f"导出配置中缺少唯一的 {section}")
+    preset = preset.replace(section, section + f'\ncustom_template/release="{template.as_posix()}"')
+    (project / "export_presets.cfg").write_text(preset, encoding="utf-8")
 
 
 def server_url(path=CONFIG):
@@ -117,3 +150,12 @@ def stage_project(project, endpoint, extensions):
         shutil.copy2(src, addon)
     for extension in extensions:
         shutil.copy2(extension, addon / "bin")
+
+
+def copy_licenses(folder):
+    notices = folder / "licenses"
+    notices.mkdir()
+    (notices / "Godot.txt").write_text("Godot Engine and third-party licenses: https://godotengine.org/license/\n",
+                                      encoding="utf-8")
+    for name in ["addons/mcr/MAHJONG-LICENSE.txt", "addons/mcr/GODOT-CPP-LICENSE.md", "assets/tiles/LICENSE.md"]:
+        shutil.copy2(CLIENT / name, notices)
