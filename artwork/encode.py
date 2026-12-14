@@ -55,6 +55,19 @@ def mix(name, destination):
     if name == "lotus":
         drip = np.sin(2 * math.pi * (470 * time + 4560 * time**2))
         add(start, 0.31 * drip * (1 - np.exp(-time * 1200)) * np.exp(-time * 20))
+    if name == "bamboo":
+        # A breathy, gently bent flute above the rustle of leaves.
+        for j, (at, midi) in enumerate(
+            [(0.34, 74), (0.96, 78), (1.39, 81), (1.96, 83), (2.46, 81)]
+        ):
+            freq = 440 * 2 ** ((midi - 69) / 12)
+            phase = 2 * math.pi * freq * (
+                time - 0.0018 * (1 - np.exp(-38 * time))
+            ) + 0.34 * np.sin(time * 31)
+            flute = np.sin(phase) + 0.16 * np.sin(phase * 2) + 0.06 * np.sin(phase * 3)
+            breath = rng.standard_normal(len(time)) * 0.042
+            env = (1 - np.exp(-time * 15)) * np.exp(-(4.6 if j < 4 else 1.8) * time)
+            add(at, 0.17 * (flute + breath) * env, 0.16)
     if name == "dragons":
         # Gong-like chords as the three seals turn toward the camera.
         for j, pan in enumerate([0, -0.62, 0.62]):

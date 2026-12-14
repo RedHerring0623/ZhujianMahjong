@@ -12,6 +12,7 @@ import bpy
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from bamboo import bamboo
 from dragons import dragons
 from heaven import orphans, winds
 from lotus import lotus
@@ -27,6 +28,7 @@ SCENES = {
     "orphans": orphans,
     "pillars": pillars,
     "dragons": dragons,
+    "bamboo": bamboo,
 }
 
 
