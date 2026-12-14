@@ -17,6 +17,7 @@ func _ready() -> void:
 	add_child(landscape)
 	_title(landscape)
 	_entry("人机对战(标准)",MenuEntry.Mode.SOLO,_solo.bind(false))
+	_entry("人机对战(海克斯)",MenuEntry.Mode.HEX,func(): get_tree().change_scene_to_file("res://local_room.tscn"))
 	_entry("联机对战",MenuEntry.Mode.ONLINE,func(): get_tree().change_scene_to_file("res://online.tscn"))
 	_entry("测试海克斯",MenuEntry.Mode.TRIAL,_solo.bind(true))
 	_entry("番型鉴赏",MenuEntry.Mode.GALLERY,_gallery)
@@ -27,8 +28,8 @@ func _layout_phone() -> void:
 	title_art.position = Vector2(69,142)+menu_offset
 	for entry in get_children():
 		if entry is MenuEntry:
-			entry.position = Vector2(81,339+entry.mode*120)+Vector2(menu_offset.x,0)
-			entry.scale = Vector2.ONE*1.28
+			entry.position = Vector2(65,326+entry.mode*106)+Vector2(menu_offset.x,0)
+			entry.scale = Vector2.ONE*1.2
 	if is_instance_valid(gallery):
 		gallery.layout_phone()
 

@@ -132,6 +132,7 @@ func _test_early_end(checkpoint: Dictionary, points: int) -> void:
 	var copy := Store.new(":memory:")
 	copy.save_hex("other",0,checkpoint.state)
 	var session := Hex.new(copy)
-	check(session.load_room() and session.enter() and session.play({"op":"next"},1),"take a copy into hand two")
+	check(session.load_room() and session.room.between and session.room.pending_points == points,"room shows the pending total after a hand")
+	check(session.enter() and session.play({"op":"next"},1),"take a copy into hand two")
 	check(session.end_early() and session.room.status == "waiting","end in the next draft")
 	check(copy.profile().points == points and copy.records(1)[0].hand_count == 1,"only the completed hand counts")

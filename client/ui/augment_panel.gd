@@ -45,6 +45,7 @@ var selecting := false
 var submitted := false
 var status: Label
 var online := false
+var local_draft := false
 var offers := []
 var ready_count := 0
 var hand_number := 1
@@ -139,6 +140,8 @@ func _build_choices() -> void:
 func update_ready(count: int) -> void:
 	ready_count = count
 	status.text = "第 %d 局　·　已选择 %d / 4" % [hand_number, ready_count]
+	if local_draft:
+		status.text = "第 %d / 5 局　·　选择一张加入本场" % hand_number
 	if not owned_titles.is_empty():
 		status.text += "　　 已持有　" + "、".join(owned_titles)
 

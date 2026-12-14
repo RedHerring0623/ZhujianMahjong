@@ -159,7 +159,7 @@ def server_url(path=CONFIG):
 
 def stage_project(project, endpoint, extensions):
     project.mkdir()
-    for name in ["project.godot", "table.tscn", "menu.tscn", "online.tscn"]:
+    for name in ["project.godot", "table.tscn", "menu.tscn", "local_room.tscn", "online.tscn"]:
         shutil.copy2(CLIENT / name, project / name)
     with (project / "project.godot").open("a", encoding="utf-8") as settings:
         settings.write(f'\n[online]\nserver_url={json.dumps(endpoint)}\n')

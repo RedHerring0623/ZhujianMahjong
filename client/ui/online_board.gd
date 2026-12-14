@@ -307,7 +307,8 @@ func _draw() -> void:
 	if g.is_empty(): return
 	Felt.surround(self)
 	Felt.masthead(self,heading)
-	var title_text := "房间 %s  ·  第 %d / %d 局" % [room.code,g.number,g.get("total_hands",3)]
+	var room_name := "人机海克斯" if room.get("local",false) else "房间 %s" % room.code
+	var title_text := "%s  ·  第 %d / %d 局" % [room_name,g.number,g.get("total_hands",3)]
 	if Phone.active:
 		Felt.phone_header(self,font,title_text,g.wildcard if g.stage=="play" else -1)
 	else:
@@ -363,6 +364,7 @@ func draft_controls() -> void:
 	var panel := CardPanel.new()
 	draft_panel = panel
 	panel.online = true
+	panel.local_draft = room.get("local",false)
 	panel.offers = g.offers
 	panel.ready_count = g.ready
 	panel.hand_number = g.number
@@ -782,6 +784,13 @@ func _next_hand() -> Button:
 	next.disabled = not selected.is_empty() and selected.size()!=5
 	return next
 
+func _balance_text(seat: int) -> String:
+	var title := "本地积分" if room.get("local",false) else "账户积分"
+	return "%s  %d" % [title,room.members[seat].points]
+
+func _leave_button() -> Button:
+	return button(controls,"返回房间" if room.get("local",false) else "返回大厅",func(): leave.emit())
+
 func score_controls() -> void:
 	if g.has("settlement") and settled_round != int(g.number):
 		_show_settlement()
@@ -802,14 +811,14 @@ func score_controls() -> void:
 		place(label(controls,room.members[i].name,25),x,210,294,45)
 		place(label(controls,"%+d 分" % g.scores[i],36,Art.GOLD),x,267,294,55)
 		if final_hand and not room.members[i].get("is_bot", false):
-			place(label(controls,"账户积分  %d" % room.members[i].points,19,Art.DIM),x,329,294,36)
+			place(label(controls,_balance_text(i),19,Art.DIM),x,329,294,36)
 	for i in range(g.history.size()):
 		place(label(controls,_history_line(i),22),100,370+41*i,1240,40)
 	var summary := label(controls,_last_payment(),18,Art.DIM)
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	place(summary,100,580,1230,69)
 	if final_hand:
-		place(button(controls,"返回大厅",func(): leave.emit()),1040,735,275,56)
+		place(_leave_button(),1040,735,275,56)
 	elif g.confirmed:
 		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready),90,732,640,55)
 	else:
@@ -836,7 +845,7 @@ func _phone_score(title: String, final_hand: bool, pool_titles: PackedStringArra
 		place(nickname,26,10,column-64,41)
 		place(label(panel,"%+d 分" % g.scores[i],36,Art.GOLD),26,51,column-64,57)
 		if final_hand and not room.members[i].get("is_bot",false):
-			place(label(panel,"账户积分  %d" % room.members[i].points,24,Art.DIM),26,110,column-64,40)
+			place(label(panel,_balance_text(i),24,Art.DIM),26,110,column-64,40)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	controls.add_child(scroll)
@@ -853,7 +862,7 @@ func _phone_score(title: String, final_hand: bool, pool_titles: PackedStringArra
 		line.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if final_hand:
-		var leave_button := button(controls,"返回大厅",func(): leave.emit())
+		var leave_button := _leave_button()
 		place(leave_button,safe.end.x-267,759,267,84)
 		Ink.primary_button(leave_button)
 	elif g.confirmed:

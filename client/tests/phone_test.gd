@@ -2,6 +2,7 @@ extends SceneTree
 
 const Phone = preload("res://ui/phone.gd")
 const Menu = preload("res://menu.tscn")
+const LocalRoom = preload("res://local_room.tscn")
 const Online = preload("res://online.tscn")
 const Table = preload("res://table.tscn")
 const Layout = preload("res://ui/table_layout.gd")
@@ -72,6 +73,9 @@ func _pages() -> void:
 	root.add_child(menu)
 	await _settle()
 	_controls_fit(menu)
+	var standard := _button(menu,"人机对战(标准)")
+	var hex := _button(menu,"人机对战(海克斯)")
+	check(standard.visible and hex.visible and not standard.get_global_rect().intersects(hex.get_global_rect()),"separate bot modes")
 	await _capture("menu")
 	_button(menu,"番型鉴赏").pressed.emit()
 	await _settle()
@@ -82,6 +86,7 @@ func _pages() -> void:
 	await _settle()
 	check(menu.gallery==null and _button(menu,"人机对战(标准)").visible,"return from gallery")
 	menu.free()
+	await _local_room()
 	var online := Online.instantiate()
 	root.add_child(online)
 	online.interval.stop()
@@ -119,6 +124,33 @@ func _pages() -> void:
 	check(not online.has_node("PhoneDialog"),"cancel preserves the room")
 	await _online_table(online)
 	online.free()
+	await process_frame
+
+func _local_room() -> void:
+	var page = LocalRoom.instantiate()
+	page.store = page.Store.new(":memory:")
+	root.add_child(page)
+	await _settle()
+	_controls_fit(page)
+	await _capture("local-room")
+	_tap(_button(page,"开始五局对战"))
+	while page.worker != null:
+		await process_frame
+	await _settle()
+	_controls_fit(page)
+	check(page.board.g.offers.size() == 3 and page.board.g.ready == 3,"offline mobile draft")
+	_tap(page.table_menu)
+	await _settle()
+	_tap(_button(page,"暂离牌桌"))
+	await _settle()
+	_controls_fit(page)
+	check(page.board == null and _button(page,"继续第 1 局") != null,"offline mobile resume button")
+	_tap(_button(page,"提前结束"))
+	_tap(_button(page,"结束对局"))
+	while page.worker != null:
+		await process_frame
+	check(_button(page,"开始五局对战") != null and page.store.profile().matches == 0,"mobile end before first hand")
+	page.free()
 	await process_frame
 
 func _online_table(online) -> void:

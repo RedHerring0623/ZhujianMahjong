@@ -39,6 +39,8 @@ func load_room() -> bool:
 			return false
 		lobby.resume_hand = state.game.number + int(state.stage == "draft")
 		lobby.completed = state.history.size()
+		lobby.pending_points = state.game.scores[0]
+		lobby.between = state.stage == "between"
 	room = lobby
 	return true
 

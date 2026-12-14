@@ -2,7 +2,7 @@ extends Button
 
 const Art = preload("res://ui/art.gd")
 const Ink = preload("res://ui/ink.gd")
-enum Mode { SOLO, ONLINE, TRIAL, GALLERY }
+enum Mode { SOLO, HEX, ONLINE, TRIAL, GALLERY }
 var mode: Mode
 var emphasis := 0.0
 
@@ -52,6 +52,14 @@ func _draw() -> void:
 			draw_line(Vector2(0,8),Vector2(2,-9),ink,1.6,true)
 			Art.leaf(self,Vector2(1,-4),Vector2(7,-3),ink)
 			Art.leaf(self,Vector2(1,1),Vector2(-6,-5),ink)
+		Mode.HEX:
+			for i in range(3):
+				var origin := Vector2.UP.rotated(i*TAU/3)*9
+				var outline := PackedVector2Array()
+				for j in range(7):
+					outline.append(origin+Vector2.UP.rotated(j*PI/3)*7.5)
+				draw_polyline(outline,ink,1.7,true)
+				Ink.diamond(self,origin,3,ink)
 		Mode.ONLINE:
 			for i in range(4):
 				var corner := Vector2.from_angle(i*PI/2)*12

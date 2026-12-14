@@ -51,6 +51,8 @@ class ClientBuildTest(unittest.TestCase):
         self.assertIn('[online]\nserver_url="https://example.org:443"', settings)
         self.assertNotIn("secret", settings)
         self.assertFalse((project / "override.cfg").exists())
+        self.assertTrue((project / "local_room.tscn").is_file())
+        self.assertTrue((project / "game/match_state.gd").is_file())
 
     def test_template_is_only_assigned_to_the_requested_platform(self):
         for index in (0, 1):
