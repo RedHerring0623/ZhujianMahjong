@@ -5,7 +5,11 @@ const ART := [
 	preload("res://assets/ink/cards1.webp"),preload("res://assets/ink/cards2.webp"),
 	preload("res://assets/ink/cards3.webp"),preload("res://assets/ink/cards4.webp"),
 	preload("res://assets/ink/cards5.webp"),preload("res://assets/ink/cards6.webp"),
-	preload("res://assets/ink/cards7.webp"),
+	preload("res://assets/ink/cards7.webp"),preload("res://assets/ink/cards8.webp"),
+	preload("res://assets/ink/cards9.webp"),preload("res://assets/ink/cards10.webp"),
+	preload("res://assets/ink/cards11.webp"),preload("res://assets/ink/cards12.webp"),
+	preload("res://assets/ink/cards13.webp"),preload("res://assets/ink/cards14.webp"),
+	preload("res://assets/ink/cards15.webp"),
 ]
 static var _textures := {}
 
@@ -14,8 +18,11 @@ static func ink(number: int) -> AtlasTexture:
 	var index := number - 1
 	var result := AtlasTexture.new()
 	result.atlas = ART[index/4]
-	var cell := result.atlas.get_size()/2
-	result.region = Rect2(Vector2(index%2,(index/2)%2)*cell,cell).grow(-6)
+	# A full sheet is 2 × 2. A portrait half-sheet stacks two landscapes.
+	var columns := 1 if result.atlas.get_height() > result.atlas.get_width() else 2
+	var cell := result.atlas.get_size()/Vector2(columns,2)
+	var slot := index%4
+	result.region = Rect2(Vector2(slot%columns,slot/columns)*cell,cell).grow(-6)
 	result.filter_clip = true
 	return result
 

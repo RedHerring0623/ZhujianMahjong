@@ -98,6 +98,10 @@ func _validation() -> void:
 	data.effects[0].value = 6
 	_write(dir+"/augments/card.json",data)
 	check(Cards.Packs.discover(base,Cards.CARDS).signature != signature,"changed effect changes signature even at same version")
+	data.icon = "ink:%d" % Cards.Catalog.INK_COUNT
+	_write(dir+"/augments/card.json",data)
+	result = Cards.Packs.discover(base,Cards.CARDS)
+	check(result.cards.size()==1 and result.cards.values()[0].data.icon==data.icon,"last built-in illustration loads in an external pack")
 	for pair in [["id","official"],["api_version",2],["augments",["../card.json"]],["augments",["augments/card.json","bad.gd"]],["enabled","yes"]]:
 		var bad := manifest.duplicate(true)
 		bad[pair[0]] = pair[1]

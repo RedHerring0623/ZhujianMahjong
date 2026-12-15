@@ -30,12 +30,13 @@ class Thumbnail extends Button:
 		draw_rect(frame.grow(3),Color(tint,0.36) if hot else Color("#020e1180"))
 		draw_rect(frame,base)
 		draw_rect(frame,Ink.PAPER if hot else tint,false,2 if hot else 1.5,true)
-		var scene := Rect2(5,5,size.x-10,size.y-54)
+		# Keep the 3:2 illustration clear, including details in its corners.
+		var scene := Rect2(5,5,size.x-10,size.y-41)
 		Choice.paint_scene(self,card_id,scene)
-		var tag := Rect2(5,5,60,32)
-		draw_rect(tag,Color(base,0.94))
+		var tag := Rect2(5,scene.end.y,56,size.y-scene.end.y)
 		Art.centered(self,get_theme_default_font(),tag,Choice.RANK[data.tier],20,tint)
-		var title := Rect2(10,scene.end.y,size.x-20,48)
+		draw_line(Vector2(tag.end.x,tag.position.y+8),tag.end-Vector2(0,8),Color(tint,0.5),1,true)
+		var title := Rect2(tag.end.x+5,tag.position.y,size.x-tag.end.x-10,tag.size.y)
 		var pt := mini(28,int(title.size.x / data.title.length()))
 		Art.centered(self,brush,title,data.title,pt,Ink.PAPER)
 

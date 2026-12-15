@@ -5,7 +5,7 @@ const CUSTOM := "res://assets/augments/custom/"
 const TIERS := ["silver","gold","prismatic"]
 const MAX_TITLE := 10
 const MAX_RULE := 88
-const INK_COUNT := 28
+const INK_COUNT := 58
 
 static func valid_text(value: Variant, limit: int) -> bool:
 	if not value is String or value.strip_edges().is_empty() or value.length() > limit:

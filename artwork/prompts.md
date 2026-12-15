@@ -90,6 +90,104 @@ TOP LEFT: a small luminous sapling erupting into a huge magnificent ancient gold
 TOP LEFT: a vivid scarlet ink calligraphy brush transforming into a flight of glowing golden butterflies, red autumn leaves. No writing. TOP RIGHT: a magical round blue jade disk splitting into tiny golden flying butterflies against dark indigo waves. BOTTOM LEFT: a sheaf of green bamboo transforming into a cloud of glowing golden butterflies and emerald green leaves. BOTTOM RIGHT: a gigantic translucent golden apparition of a wise ancient Chinese immortal with a long beard and flowing robes, manifesting behind a seated adult male disciple viewed from behind in meditation above a sea of clouds and purple stars.
 ```
 
+## 第 29 至 58 张海克斯的选卡插画
+
+这 30 幅插画用内置 imagegen 生成，按 WebP 质量 93 编码。`cards8` 至 `cards14` 按左上、右上、左下、右下排列，`cards15` 按上、下排列。每幅插画的 `ink` 编号与初始官方卡片 ID 相同。[官方清单](../modding/官方海克斯.md)记录当前卡面与插画的对应关系。
+
+前七张图集共用以下提示词，再分别追加场景描述。
+
+```text
+Use case: stylized-concept. Create ONE game texture atlas for a premium original Chinese fantasy mahjong game. A LANDSCAPE 3:2 image consisting of exactly FOUR breathtaking independent scene paintings, in a perfectly uniform 2 by 2 contact sheet. The FOUR equal rectangular landscape panels meet precisely halfway horizontally and vertically, packed edge to edge, no grid lines, no borders, no margins, no gutters. Each quadrant is a separate full bleed hand-painted work with its own scene and background extending to the edges, absolutely no content crossing from one quadrant into another. Same cohesive art direction in all four: mystical Chinese xianxia, exquisite gongbi and expressive ink wash with mineral colors on silk, luminous gold dust streaks and fine gold leaf details, strong sweeping brushwork, layered atmospheric perspective, auspicious cloud swirls, midnight petrol and jade teal at outer edges, pale warm ivory mist, dramatic backlight, contrasting gemstone palettes. One big, clearly readable central silhouette in the middle of EACH quadrant, crisply outlined, rich painterly textures, distinct color accents per scene. Keep all important details away from the outer 10 percent of each panel. No writing, calligraphy, text, letters, numerals, characters, seals, logos, UI, borders, decorative frames or watermark anywhere. Not 3D or photography.
+```
+
+### [cards8.webp](../client/assets/ink/cards8.webp)
+
+双喜临门、三门报喜、连环扣、差一口气
+
+```text
+TOP LEFT — Double Joy. A pair of joyful black, white and iridescent indigo Chinese magpies facing one another, perched above a festive red lacquer courtyard door on an arch of flowering plum. Two glowing scarlet silk lanterns and tiny gold petals, snowy turquoise dawn in the distance. The two birds and two lanterns form lively matching pairs.
+TOP RIGHT — Tidings from three gates. Three majestic Chinese paifang archways standing side by side on a floating marble terrace in a sea of glowing ivory and golden clouds. Vermilion, jade, and deep lapis roofs, respectively; a golden sun behind the taller central gate. Rich gold architectural details and tiny fluttering ribbons, blank lintels, no inscriptions.
+BOTTOM LEFT — Interlocked rings. A spectacular close view of exactly four thick, interlocked, luminous carved jade rings forming a gently curving chain from lower left to upper right, each ring lit a subtly different shade of emerald, turquoise, sapphire or amethyst, gilded cloud engraving. They float above a dark pine valley with iridescent mountain mist, gold sparks and a single elegant silk tassel.
+BOTTOM RIGHT — A breath away. A single magnificent vermilion and ivory koi frozen mid-leap up a roaring dark cyan waterfall; its whiskered nose just a hair's breadth from a radiant gold pearl, both clearly visible. Sweeping fin and tail, dynamic diagonal burst of pale gold spray against blue-green rocks, no other fish.
+```
+
+### [cards9.webp](../client/assets/ink/cards9.webp)
+
+移花接木、如意算盘、后悔药、顺水推舟
+
+```text
+TOP LEFT — Graft. A single thick gnarled, dark pine bough has been neatly grafted with a blooming peach twig. The conspicuous junction in the center is wrapped with bright vermilion silk and fine gold thread; from that seam jade leaves, long pine needles and a spray of large blush coral blossoms erupt together. A swirling golden arc carries loose petals over misty malachite cliffs in the distance.
+TOP RIGHT — The heavenly abacus. A large antique Chinese suanpan, viewed in flattering three-quarter view, fills the middle of this panel. Lacquered dark rosewood rectangular frame, luminous gold dividing bar, rows of chunky round emerald and honey-amber beads on parallel brass rods; several beads gliding in a shower of golden sparks. Indigo-violet cloud vortex and distant mountain pavilions behind, incredibly intricate corners. Absolutely no numbers or markings.
+BOTTOM LEFT — Elixir of second chances. A single squat translucent cobalt glass Chinese medicine flask, bound by fine silver filigree and red knotted cord, glowing with pale blue magical liquid, levitating above a dark lily pond under a crescent moon. A small silver-blue droplet impossibly rises back up towards the bottle opening along a shining curving trail. Lotus leaves and ripples. No label, no writing.
+BOTTOM RIGHT — Following the current. One elegant Chinese river junk with a single billowing golden ochre battened sail and red pennant, surging towards the viewer down a curving jade river with swift dramatic brushstroke waves. Steep dark ink mountains and a few autumn maples under apricot sunset light. The sail and prow dominate the center.
+```
+
+### [cards10.webp](../client/assets/ink/cards10.webp)
+
+百川归海、花红、借花献佛、满城花雨
+
+```text
+TOP LEFT — All rivers reach the sea. From an elevated perspective, many sinuous jade and bright turquoise rivers thread through misty dark ink mountains and join in a rich deep ultramarine estuary near the center, spiraling into a broad luminous golden whirlpool of crested white waves. A great scope of land and water under pale golden dawn, with jade pine-covered islands. No boats, no architecture.
+TOP RIGHT — Crimson dividend. An exquisite close-up of one spectacular lush fully open scarlet red Chinese peony, with heavy silken ruffled petals dusted with dewdrops, glowing golden pollen, a few glistening dark green leaves in luminous midnight teal fog, gold butterflies in the air. The single flower dominates the center. Sumptuous vermilion and gold.
+BOTTOM LEFT — Presenting a borrowed flower. A tranquil monumental stone Buddha head with closed downcast eyes in profile and gilded details fills the central rear of the composition, golden halo of sunlight behind, against distant dark teal temple eaves. In front of it a single pristine white lotus flower with a warm pink center is offered up on a delicate golden pedestal amid curling incense smoke and golden dusk. The white lotus and kind face form one powerful central silhouette.
+BOTTOM RIGHT — Rain of flowers on the whole city. A magnificent traditional Chinese walled city of upturned blue tiled rooftops glowing with countless tiny golden lanterns, with one splendid pagoda in center. A shower of rose pink blossom petals pours from pearly lilac clouds into the city, a huge sweeping spiral of luminous petals glowing in the moonlight. Surround with a few close, sharply detailed peach blossom sprays at foreground corners, panorama under lavender and violet night.
+```
+
+### [cards11.webp](../client/assets/ink/cards11.webp)
+
+荤素搭配、隔桌夹菜、流水席、杠上添彩
+
+```text
+TOP LEFT — Meat and greens in harmony. Close-up of a single beautiful round blue and white porcelain platter on a dark lacquered table piled with appetizing glossy ruby caramelized cubes of Chinese red-braised pork AND vibrant jade baby bok choy. The meats and the greens each occupy half the plate, curved into a striking balanced yin-yang composition. A beautiful curl of steam becomes golden cloud wisps, misty cultivated terraces in the distance.
+TOP RIGHT — A long reach. Exactly TWO long parallel red lacquer chopsticks with gold trim coming in diagonally from the upper right, pinching and lifting a plump golden pleated crescent dumpling high above an open circular bamboo steamer on the far side of a table. Big readable hero dumpling with warm steam rising around it, more smaller dumplings in the basket below. A pavilion in warm golden backlight, teal atmosphere. No hands.
+BOTTOM LEFT — Flowing banquet. A winding blue brook in an exquisite old Chinese garden at twilight, carrying many floating red lacquer trays of sumptuous tiny traditional dishes and small white porcelain wine cups. One tray is large and brimming with delicacies near center foreground. The trail of red trays curves into the distance under a slender arched stone bridge, glowing gold lanterns hanging in willows in the moonlight, lavish festival atmosphere.
+BOTTOM RIGHT — Splendid four of a kind. Exactly FOUR matching upright ivory Chinese mahjong tiles, each has one red round disk inlaid in the face, standing touching side by side in a straight horizontal row on an ornate gilded jade dais. All four clearly visible, same height, large, perfectly centered. A burst of spectacular multicolored fireworks and prismatic rainbow silk ribbons overhead in the midnight sky, confetti of cascading gold leaf. No other tiles anywhere, no inscriptions.
+```
+
+### [cards12.webp](../client/assets/ink/cards12.webp)
+
+三缺一、杠开两路、一言为定、回心转意
+
+```text
+TOP LEFT — Waiting for the fourth tile. A close-up of a beautiful dark bronze puzzle tray with four matching rectangular tile recesses in a single row. Exactly three ivory mahjong tiles with circular turquoise jade inlays lie fitted in the first three sockets, side by side. The last empty slot is illuminated, and just above it a levitating matching fourth glowing tile of radiant amber is descending. Golden beams, dark blue haze, embossed cloud motifs, no glyphs.
+TOP RIGHT — Two roads after a kong. Dramatic symmetrical landscape seen over FOUR small golden mahjong tiles at the base of a crystal mountain. Two streams of glowing winding steps fork out to left and right like a letter Y, a sunlit gold path to a vermilion temple on the left, a cool turquoise path to a moonlit sapphire temple on the right. Sunset and moonrise meet in a magnificent misty sky. Make the two diverging luminous paths the main subject.
+BOTTOM LEFT — A promise sealed. A monumental ornate cuboid vermilion-red stone stamp with carved gold cloud reliefs, crowned with an intricate little golden guardian qilin sculpture, resting on a partially rolled blank silk scroll tied with a red ribbon on a dark green scholar's desk. Golden window light and floating red maple leaves, radiant warm dust around the stamp. No writing or seal impressions anywhere.
+BOTTOM RIGHT — Change of heart. A gorgeous elegant ivory egret with wings in motion abruptly turning back in flight, long neck curved back to look over its shoulder. Soft white plumage and flowing tail feathers along a spectacular loop of fine gold wind that traces the reversal. Rich plum violet twilight and blush sunset over distant ink silhouette hills. One unmistakable bird in a dramatic mid-air turn.
+```
+
+### [cards13.webp](../client/assets/ink/cards13.webp)
+
+等的就是你、风声紧、试水温、空城计
+
+```text
+TOP LEFT — The long awaited tile. One large radiant white ivory mahjong tile with a single round red coral jewel inlaid on its face, suspended just above a waiting open palm extended from a beautifully embroidered blue Chinese sleeve. A vertical streak of exactly three brilliant falling stars leaves trailing amber particles above the falling tile. Behind them is a starry dark blue sky over distant peaks. Focus on the glowing tile and elegantly cupped hand, correct anatomy, no lettering.
+TOP RIGHT — Sound of urgent wind. Close-up of a single swinging antique Chinese bronze wind bell hanging from upturned tiled eaves. The bell has a catching highlight and a long vivid scarlet tassel which streams sideways in the gust. Flying bamboo leaves, sweeping gusts of silver rain, a distant flash of lightning silhouetting ink mountains in the cold teal storm. Dynamic strong diagonal.
+BOTTOM LEFT — Testing the waters. Close-up detailed view of a single exquisite amber dragonfly skimming the glass-still surface of a moonlit silver-blue pond with the tip of its tail just touching the water. Two luminous golden concentric ripples spreading from that point, reflected wings. Emerald lotus leaves to one side, quiet and restrained, with luminous blue-green mist.
+BOTTOM RIGHT — The empty city stratagem. A huge ancient Chinese city gate strangely left wide open in a tall stone fortress wall among mountains, a traditional two-tier gatehouse above it. A small lone scholar calmly playing a guqin zither on the balcony above the gateway. Both red doors wide open onto glowing, mysterious golden mist. An empty stone road leads up from the foreground, several red pennants above the empty ramparts. Dramatic atmospheric light and vastness, no other people.
+```
+
+### [cards14.webp](../client/assets/ink/cards14.webp)
+
+小顺风、三路出击、九宫连珠、存点本钱
+
+```text
+TOP LEFT — A small favorable breeze. One large traditional hand-painted Chinese swallow-shaped paper kite, with painted red, gold and indigo plumage and brilliant split tail, flying diagonally up into a fresh pale jade spring sky over emerald rice terraces. A clearly visible taut golden kite string with three red bows, curling ribbons of wind and floating willow leaves. Warm morning sun, joyous sense of lift.
+TOP RIGHT — Three paths forward. Exactly three grand silk banners flying in parallel in the wind above three distinct winding mountain trails emerging from a sea of clouds. One vermilion, one cyan, one golden yellow. Each embroidered with the same swirling gold cloud motif, each at the crest of its own peak on a slender flagpole, standing proudly together in strong sunrise light. The three banners are large and clearly separated, the trails catching the wind, no writing or glyphs.
+BOTTOM LEFT — Nine connected pearls. Front view of a SQUARE constellation of exactly NINE large iridescent luminous pearls. Three perfectly straight horizontal rows of three shining pearls each, evenly spaced, with the central pearl especially bright. Thin glowing gold lines connecting the orbs horizontally, vertically, and diagonally to trace a neat three by three square lattice. A halo of magical gold stardust, deep indigo and violet celestial clouds. The NINE pearls in a 3 by 3 arrangement are critical. No extra orbs.
+BOTTOM RIGHT — Savings. Beautiful round smiling antique Chinese celadon ceramic piggy bank in three-quarter view, green with delicate gold swirl decoration, small ruby silk knot on its neck. A big glowing golden cash coin with a square hole is about to drop into the slot on its back. Strings of gold coins and gold ingots piled around it, warm honey lantern light. Blank, uninscribed coins.
+```
+
+### [cards15.webp](../client/assets/ink/cards15.webp)
+
+东山再起、岁寒三友
+
+```text
+Use case: stylized-concept. Create ONE game texture atlas for a premium original Chinese fantasy mahjong game. A PORTRAIT image with 3:4 aspect ratio, a diptych of exactly TWO independent horizontal landscape paintings, one stacked directly on top of the other. One column by two rows, with each image occupying the FULL width and exactly HALF the height of the canvas. Two separate full bleed panels meet at the exact horizontal halfway point, no lines, borders, margins, frames or gutters. No overlap between the two horizontal scenes. Same cohesive art direction in both: mystical Chinese xianxia, exquisite gongbi and expressive ink wash with mineral colors on silk, luminous gold dust streaks and fine gold leaf details, strong sweeping brushwork, layered atmospheric perspective, auspicious cloud swirls, midnight petrol and jade teal at outer edges, pale warm ivory mist, dramatic backlight, contrasting gemstone palettes. One big, clearly readable central silhouette in the middle of EACH half, crisply outlined, rich painterly textures, distinct color accents per scene. Keep all important details away from the outer 10 percent of each panel. No writing, calligraphy, text, letters, numerals, characters, seals, logos, UI, borders, decorative frames or watermark anywhere. Not 3D or photography.
+
+TOP HALF — Rising again in the east. A great golden eagle with dark gold-edged feathers rises triumphantly with both wings spread wide directly in front of a massive fiery amber rising sun. Below it stands a majestic pinnacle of the eastern mountains bursting from a sea of luminous apricot clouds, with a windswept pine on a crag. Brilliant gold radiance, dramatic brush strokes sweeping upwards, sublime hope after adversity. Center the eagle and sun, well clear of all edges.
+BOTTOM HALF — Three friends of winter. An elegant luminous wintry still life of three equally distinct entwined plants. A snow-laden dark pine branch with abundant clusters of long needles at left, tall emerald green jointed bamboo stalks with graceful pointed leaves in the middle, and a rich spray of brilliant scarlet five-petal plum blossoms with golden stamens growing on a twisting black bough at right. They gather closely at center over an icy stream, framed by distant misty blue snowy mountains. Delicate falling snowflakes and pale silver sunlight, peaceful and exquisite. All three plants equally prominent. No animals.
+```
+
 ## [night.webp](night.webp)
 
 用于 Blender 的远景，游戏仅播放成片。

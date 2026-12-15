@@ -25,6 +25,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var titles := {}
+	_check_ink_sheets()
 	var badge := Badge.new()
 	badge.font = SystemFont.new()
 	root.add_child(badge)
@@ -65,6 +66,20 @@ func _run() -> void:
 	_check_reusable_hooks()
 	print("Official augment registry, art and hook checks: %d failures." % failures)
 	quit(int(failures>0))
+
+func _check_ink_sheets() -> void:
+	var regions := {}
+	for n in range(1,Cards.Catalog.INK_COUNT+1):
+		var texture := Art.ink(n)
+		var sheet := texture.atlas
+		var area := texture.region
+		check(area.size.x > area.size.y and area.has_area()
+			and Rect2(Vector2.ZERO,sheet.get_size()).encloses(area),"landscape in bounds ink:%d" % n)
+		if not regions.has(sheet):
+			regions[sheet] = []
+		for other in regions[sheet]:
+			check(not area.intersects(other),"overlapping artwork ink:%d" % n)
+		regions[sheet].append(area)
 
 func _check_reusable_hooks() -> void:
 	# Register aliases with unrelated numeric IDs. No behavior may rely on
