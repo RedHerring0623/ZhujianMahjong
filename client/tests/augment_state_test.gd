@@ -3,6 +3,8 @@ extends SceneTree
 const Cards = preload("res://game/augments.gd")
 const Game = preload("res://game/round.gd")
 const MatchState = preload("res://game/match_state.gd")
+const Item = preload("res://game/augments/item.gd")
+const Bar = preload("res://ui/item_bar.gd")
 const Fx = Game.Effects
 var failures := 0
 var flower: int
@@ -27,6 +29,8 @@ func _initialize() -> void:
 	_resources()
 	_seats()
 	_collection()
+	_items()
+	_conditional_opening()
 	print("Augment counters, costs and private checkpoints: %d failures." % failures)
 	quit(int(failures>0))
 
@@ -126,3 +130,59 @@ func _collection() -> void:
 	for pair in [[5,6],[7,8]]:
 		Fx.discard(restored.game,pair,false)
 	check(_score(restored.game)==28,"last threshold excludes the first one")
+
+func _items() -> void:
+	var id := 4050
+	for kind in ["shift","resuit","echo"]:
+		id += 1
+		var item := {"on":"before_discard","action":"item","kind":kind,"name":"测试","cooldown":2}
+		var data := {"title":kind,"rule":"测试","icon":"ink:1","key":"test:"+kind}
+		Cards.register(id,data,Cards.Spec.compile_rules([item]))
+		var g := Game.new()
+		g.augment = id
+		g.phase = Game.Phase.DISCARD
+		g.wildcard = 1
+		g.hands[0] = [0,1,2,8,27]
+		g.drawn = 2
+		if kind == "echo":
+			check(g.item_wait(0,id)==-2 and not g.use_item(2),"empty river cannot be echoed")
+			g.rivers[0] = [6,1]
+			check(g.item_wait(0,id)==-2 and not g.use_item(2),"cannot echo wildcard")
+		g.rivers[0] = [4,6]
+		var snapshot := g.powers.duplicate(true)
+		check(not g.use_item(1,0) and not g.use_item(2,3) and g.powers==snapshot,"invalid item targets do not spend resources")
+		var target: int = {"shift":1,"resuit":2,"echo":-1}[kind]
+		var expected: int = {"shift":3,"resuit":20,"echo":6}[kind]
+		if kind == "shift":
+			check(not g.use_item(0,0) and not g.use_item(3,1) and not g.use_item(2,0),"rank boundaries and new wildcard are forbidden")
+		if kind != "echo":
+			check(not g.use_item(4,1),"honors have no suit or rank to change")
+		var bot := Item.bot(kind,id,g.hands[0],2,g.wildcard,g.rivers[0])
+		check(not bot.is_empty() and Item.transform(kind,2,bot.get("extra",-1),1,6)>=0,"bot chooses a legal transformation")
+		var bar := Bar.new()
+		bar.configure(id,0)
+		var sent := []
+		bar.used.connect(func(index,to): sent.append([index,to]))
+		bar.select_tile(2,2,1,[4.0,6.0])
+		if kind != "echo":
+			check(bar.suits.visible and bar.suits.get_child(0).disabled and not bar.suits.get_child(target).disabled,"UI excludes illegal choices")
+			bar.suits.get_child(target).pressed.emit()
+		check(sent==[[2,target]],"client input "+kind)
+		bar.free()
+		check(g.use_item(2,target) and g.drawn==expected and g.item_wait(0,id)==2,"referee item result "+kind)
+		check(g.rivers[0]==[4,6] and g.hands[0].has(expected),"river is read-only")
+
+func _conditional_opening() -> void:
+	var rules := [
+		{"on":"on_round_end","action":"add_counter","name":"印","scope":"match","value":1},
+		{"on":"on_opening","action":"give_tiles","tiles":[9,9],"if":{"counter_gte":{"印":1}}}]
+	Cards.register(4080,{"title":"隔局","key":"test:opening"},Cards.Spec.compile_rules(rules))
+	var g := Game.new()
+	g.augment = 4080
+	var gifts := [[],[],[],[]]
+	Fx.opening(g,[[],[],[],[]],gifts,[[],[],[],[]])
+	check(gifts[0].is_empty(),"conditional gift not yet earned")
+	Fx.finish(g)
+	g.powers[0] = Fx.power(4080,g.powers[0])
+	Fx.opening(g,[[],[],[],[]],gifts,[[],[],[],[]])
+	check(gifts[0]==[9,9],"a saved match counter may grant next hand's gift")

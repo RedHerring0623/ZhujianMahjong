@@ -3,6 +3,7 @@ extends RefCounted
 # API v1. Shared by the built-in catalog and data-only player packs.
 # Each schema declares the hook and accepted arguments. Unknown fields fail closed.
 const Catalog = preload("res://game/augments/catalog.gd")
+const Item = preload("res://game/augments/item.gd")
 # Each extra guaranteed wildcard multiplies the native division search space.
 # Keep the same maximum as the official dragon + trick bag combination.
 const MAX_GIFT_JOKERS := 2
@@ -15,10 +16,10 @@ const TRIGGERS := ["if","every","limit","per_tile","max","scope","distinct"]
 const TILE_EVENTS := ["after_draw","on_discard","on_other_discard","on_chow","on_pung","on_kong",
 	"on_discard_claimed","on_win","on_item","on_meld"]
 const ACTIONS := {
-	"give_tiles":[["on_opening"],["tiles"],["animation"]],
-	"give_set":[["on_opening"],["count"],[]],
-	"give_pairs":[["on_opening"],["count"],[]],
-	"give_suit":[["on_opening"],["suit","count"],["lock"]],
+	"give_tiles":[["on_opening"],["tiles"],["animation","if"]],
+	"give_set":[["on_opening"],["count"],["if"]],
+	"give_pairs":[["on_opening"],["count"],["if"]],
+	"give_suit":[["on_opening"],["suit","count"],["lock","if"]],
 	"carry":[["on_round_end"],[],[]],
 	"reforge":[["after_deal"],[],[]],
 	"exchange":[["after_deal"],["numbers","honors"],[]],
@@ -116,7 +117,7 @@ static func _validate(e: Variant) -> String:
 			"suit":
 				if not integer(e.suit,0,2): return "suit 需为 0～2"
 			"kind":
-				if e.kind not in ["wildcard","suit","copy"]: return "道具种类无效"
+				if not e.kind is String or not Item.TARGETS.has(e.kind): return "道具种类无效"
 			"from":
 				if e.from not in ["across","any"]: return "吃牌方位需为 across 或 any"
 			"name":

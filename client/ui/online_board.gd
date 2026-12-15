@@ -657,7 +657,7 @@ func pool_click(i: int) -> void:
 func hand_click(idx: int, locked: bool, tile: HandTile = null) -> void:
 	var face: int = g.hand[idx]
 	if is_instance_valid(item_bar) and item_bar.active:
-		item_bar.select_tile(idx, face, g.wildcard)
+		item_bar.select_tile(idx,face,g.wildcard,g.rivers[int(g.seat)])
 		return
 	if bench_slot>=0: send("bench",bench_slot,face)
 	elif g.phase==Round.Phase.REFORGE: toggle(idx,7)

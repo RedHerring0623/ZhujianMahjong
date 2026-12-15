@@ -3,6 +3,7 @@ extends RefCounted
 const Cards = preload("res://game/augments.gd")
 const Draw = preload("res://game/augments/draw.gd")
 const Effects = preload("res://game/augments/effects.gd")
+const Item = preload("res://game/augments/item.gd")
 
 static func may_chow(g, seat: int) -> bool:
 	var distance := posmod(seat-g.turn,4)
@@ -62,6 +63,10 @@ static func use_item(g, source: int, target := -1, card := -1) -> bool:
 			if target < 0 or target >= hand.size() or target == source or before == g.wildcard or hand[target] == g.wildcard:
 				return false
 			after = hand[target]
+		"shift","resuit","echo":
+			after = Item.transform(item.kind,before,target,g.wildcard,Item.last(g.rivers[g.turn]))
+			if after < 0:
+				return false
 		_:
 			return false
 	Effects.consume(g.powers[g.turn],card,item)

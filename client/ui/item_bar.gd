@@ -6,6 +6,7 @@ signal selecting
 const Ink = preload("res://ui/ink.gd")
 const Phone = preload("res://ui/phone.gd")
 const Cards = preload("res://game/augments.gd")
+const Item = preload("res://game/augments/item.gd")
 const Illustrations = preload("res://ui/augment_art.gd")
 var card: int
 var active := false
@@ -33,12 +34,13 @@ func configure(id: int, wait_count: int, can_use := true) -> void:
 		prompt.add_theme_font_size_override("font_size",26)
 	add_child(prompt)
 	add_child(suits)
-	for i in range(4):
+	var labels: Array = Item.TARGETS[Cards.item_kind(card)]
+	for i in labels.size():
 		var choice := Button.new()
 		for state in ["normal","hover","pressed","focus"]:
 			choice.add_theme_stylebox_override(state,Ink.skin(state))
 		choice.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-		choice.text = ["万", "筒", "条", "字"][i]
+		choice.text = labels[i]
 		if Phone.active:
 			choice.custom_minimum_size = Vector2(79,74)
 			choice.add_theme_font_size_override("font_size",27)
@@ -90,18 +92,31 @@ func _toggle() -> void:
 			selecting.emit()
 	queue_redraw()
 
-func select_tile(index: int, face: int, wildcard: int) -> void:
-	if Cards.item_kind(card) != "suit" and face == wildcard:
-		prompt.text = "请选择非癞子手牌"
+func select_tile(index: int, face: int, wildcard: int, river := []) -> void:
+	var kind := Cards.item_kind(card)
+	var error := Item.source_error(kind,face,wildcard,Item.last(river))
+	if not error.is_empty():
+		if kind != "copy":
+			source = -1
+			suits.hide()
+		prompt.text = error
 		return
-	if Cards.item_kind(card) == "wildcard":
+	if kind in ["wildcard","echo"]:
 		used.emit(index, -1)
-	elif Cards.item_kind(card) == "copy" and source >= 0:
+	elif kind == "copy" and source >= 0:
 		if index != source:
 			used.emit(source, index)
 		else:
 			prompt.text = "请选择另一张手牌作为复制目标"
 	else:
 		source = index
-		suits.visible = Cards.item_kind(card) == "suit"
-		prompt.text = "选择目标类别" if suits.visible else "选择要复制的另一张手牌"
+		suits.visible = suits.get_child_count() > 0
+		if kind in ["shift","resuit"]:
+			var any := false
+			for i in suits.get_child_count():
+				var valid := Item.transform(kind,face,i,wildcard) >= 0
+				suits.get_child(i).disabled = not valid
+				any = any or valid
+			prompt.text = ("调整点数" if kind=="shift" else "选择新花色") if any else "请换一张手牌"
+		else:
+			prompt.text = "选择目标类别" if suits.visible else "选择要复制的另一张手牌"

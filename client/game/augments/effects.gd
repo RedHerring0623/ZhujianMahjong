@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Cards = preload("res://game/augments.gd")
+const Item = preload("res://game/augments/item.gd")
 
 static func _fresh(amount := 0) -> Dictionary:
 	return {"match_bonus":amount,"round_bonus":0,"counts":{},"seen":{},"counters":{}}
@@ -70,6 +71,8 @@ static func item_status(g, seat: int, card: int, wait: int) -> int:
 		return wait
 	if not matches(g,seat,item.get("if",{}),{},card):
 		return -2
+	if item.kind == "echo" and Item.last(g.rivers[seat]) in [-1,g.wildcard]:
+		return -2
 	for name in item.get("cost",{}):
 		if counter(p,card,name) < item.cost[name]:
 			return -2
@@ -112,6 +115,8 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 			if Cards.has(card,"carry"):
 				generated.append_array(carried[seat])
 			for e in Cards.hooks(card,"on_opening"):
+				if not matches(g,seat,e.get("if",{}),{},card):
+					continue
 				var group := []
 				match e.action:
 					"give_tiles":

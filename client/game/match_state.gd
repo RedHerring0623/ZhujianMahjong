@@ -2,6 +2,7 @@ extends RefCounted
 
 const Round = preload("res://game/round.gd")
 const Cards = preload("res://game/augments.gd")
+const Item = preload("res://game/augments/item.gd")
 const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_scores","dealer","number",
 	"turn","phase","drawn","offered","rob_kong","kong_draw","opening_draw","winner","winning_tile","winning_river_index",
 	"wildcard","winning_score","result","payment","last_play","last_river_seat","powers","opening_queue",
@@ -318,12 +319,9 @@ func bot_command(seat: int) -> Dictionary:
 				if not Cards.ITEMS.has(card) or game.item_wait(seat,card) != 0 or first == game.wildcard:
 					continue
 				var hand: Array = game.hands[seat]
-				var source := hand.find(first)
-				if Cards.item_kind(card) == "wildcard":
-					return {"op":"item","card":card,"value":source}
-				for target in range(hand.size()):
-					if hand[target] != first and hand[target] != game.wildcard:
-						return {"op":"item","card":card,"value":source,"extra":target if Cards.item_kind(card) == "copy" else int(hand[target])/9}
+				var cmd := Item.bot(Cards.item_kind(card),card,hand,hand.find(first),game.wildcard,game.rivers[seat])
+				if not cmd.is_empty():
+					return cmd
 			if not game.double_draws.is_empty():
 				return {"op":"discard_pair","tiles":[first,game.bot_discard(first)]}
 			return {"op":"discard","value":first}

@@ -317,7 +317,7 @@ func _discard(button: HandTile) -> void:
 		return
 	if is_instance_valid(item_bar) and item_bar.active:
 		var order := Layout.hand_order(game.hands[0], game.wildcard, _right_draws())
-		item_bar.select_tile(order[button.get_meta("hand_index")], button.tile, game.wildcard)
+		item_bar.select_tile(order[button.get_meta("hand_index")],button.tile,game.wildcard,game.rivers[0])
 		return
 	if bench_target >= 0:
 		_store_bench(button.tile, bench_target)
