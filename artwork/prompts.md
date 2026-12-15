@@ -34,6 +34,12 @@ Composition: dark ink turquoise teal silk paper occupies most of the entire pict
 Use case: stylized-concept. A single exquisite, refined circular Chinese xianxia luopan compass game piece, PNG on truly transparent background. An exact overhead, front-on round emblem, precisely circular, centered in a square. Completely empty deep dark translucent teal-jade center round disk, perfectly clean area occupying 58% of the diameter, bounded by a thin pristine polished gold ring. Surround it with beautiful concentric layered bevels of inlaid antique brushed luminous fine gold filigree, cloud motifs, delicate engraved arcs, thin precise brass tick marks, stylized gilt bamboo leaves, and four tiny symmetrical leaf-shaped turquoise gemstones in the diagonal directions, with the 4 cardinal positions left free for wind directions I will add. The outer edge of the ring is perfectly smooth and round, no protruding points. Fine, readable, high contrast, crisp polished reflections, dimensional 3D gold relief on dark petrol-jade enamel with very subtle grain. A ceremonial instrument for a premium Chinese fantasy mahjong tabletop. The center MUST be empty plain very dark teal. No symbols, no text, no numbers, no letters, no arrows or pointer, no hands, no gradients outside the circular object. Use transparent background, no scene or drop shadow behind it. Almost fills the full image, only 3 percent clear border.
 ```
 
+## 海克斯刷新图标
+
+[refresh.png](../client/assets/augments/refresh.png) 由内置 image_gen 生成，勾选透明背景。Godot 导入时限制长边为 160 像素并生成多级纹理，按钮底板和旋转由 [augment_reroll.gd](../client/ui/augment_reroll.gd) 绘制。
+
+> 为中国水墨风麻将游戏绘制一枚正方形透明底的刷新按钮图标。两支饱满的金色弯箭头沿同一圆周顺时针首尾相接，箭头尖端辨识度高，箭身像两道遒劲的金粉毛笔弧线，边缘少量清晰飞白，内部淡金高光与琥珀金阴影。透明的圆心，轮廓简练，居中占画布的 88%，在深墨青色界面上缩至 32 像素仍易读。只画双箭头，不要文字、背景色、按钮底板、圆框、外发光、投影或其他装饰。
+
 ## 海克斯选卡插画
 
 七张图集按存档 ID 排列，每张依次为左上、右上、左下、右下。使用内置 imagegen 分别生成，再以 WebP 质量 93 编码。以下公共提示词与每行的场景描述组合使用。

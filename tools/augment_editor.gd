@@ -1,7 +1,8 @@
 extends SceneTree
 
-# Source project tool. Writes display metadata, illustrations and their generated index only.
+# Source project tool for the catalog, illustrations and draft probabilities.
 const Cards = preload("res://game/augments.gd")
+const Draft = preload("res://game/augments/draft.gd")
 const Catalog = Cards.Catalog
 const Choice = preload("res://ui/augment_choice.gd")
 const Images = preload("res://ui/augment_art.gd")
@@ -9,6 +10,16 @@ const Ink = preload("res://ui/ink.gd")
 const Art = preload("res://ui/art.gd")
 
 var canvas := Control.new()
+var odds_page := Control.new()
+var destination := canvas
+var odds_path := Draft.PATH
+var original_odds := ""
+var saved_odds := {}
+var odds_fields := {}
+var percentages := {}
+var odds_status := Label.new()
+var save_odds := Button.new()
+var odds_dirty := false
 var search := LineEdit.new()
 var filter := OptionButton.new()
 var list := ItemList.new()
@@ -48,8 +59,12 @@ func _open() -> void:
 	root.close_requested.connect(_close)
 	var args := OS.get_cmdline_user_args()
 	original = FileAccess.get_file_as_string(target)
+	original_odds = FileAccess.get_file_as_string(odds_path)
+	saved_odds = Draft.settings()
 	if args.has("--self-test"):
 		target = "user://catalog-test.json"
+		odds_path = "user://draft-test.json"
+		_replace_file(odds_path,original_odds)
 		asset_dir = "user://art-test/"
 		index_path = "user://catalog-test.md"
 		var copy := FileAccess.open(target,FileAccess.WRITE)
@@ -71,6 +86,7 @@ func _open() -> void:
 	canvas.theme = theme
 	_build()
 	_select(0)
+	_build_odds()
 	if args.has("--write-list") or args.has("--check-list"):
 		var ok := _save_index() if args.has("--write-list") else original_index.replace("\r\n","\n")==_markdown()
 		print("官方清单已同步。" if ok else "清单不一致或写入失败，请检查 modding/官方海克斯.md。")
@@ -81,6 +97,10 @@ func _open() -> void:
 		if args.has("--capture") and DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../build/mod-tests/editor.png"))
+			_show_odds(true)
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../build/mod-tests/draft.png"))
+			_show_odds(false)
 		_test()
 
 func _paint() -> void:
@@ -93,7 +113,7 @@ func _paint() -> void:
 func _place(node: Control, x: int, y: int, w: int, h: int) -> void:
 	node.position = Vector2(x,y)
 	node.size = Vector2(w,h)
-	canvas.add_child(node)
+	destination.add_child(node)
 
 func _label(text: String, x: int, y: int, w: int, pt := 19, ink := Art.DIM, node := Label.new()) -> void:
 	node.text = text
@@ -106,14 +126,15 @@ func _button(text: String, x: int, y: int, w: int, callback: Callable, b := Butt
 	b.text = text
 	b.pressed.connect(callback)
 	for state in ["normal","hover","pressed","focus","disabled"]:
-		b.add_theme_stylebox_override(state,Ink.skin(state,b==save))
-	b.add_theme_color_override("font_color",Ink.INK if b==save else Ink.PAPER)
+		b.add_theme_stylebox_override(state,Ink.skin(state,b in [save,save_odds]))
+	b.add_theme_color_override("font_color",Ink.INK if b in [save,save_odds] else Ink.PAPER)
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_place(b,x,y,w,50)
 
 func _build() -> void:
 	_label("竹间  /  海克斯图鉴",39,33,480,34,Ink.PAPER)
-	_label("卡面管理    ·    规则与编号只读",552,36,630,21,Ink.GOLD)
+	_label("卡面管理    ·    规则与编号只读",552,36,395,21,Ink.GOLD)
+	_button("选卡概率",985,34,192,_show_odds.bind(true))
 	_label("",1226,36,180,20,Ink.JADE,count)
 	search.placeholder_text = "搜索名称、编号或说明"
 	search.clear_button_enabled = true
@@ -159,7 +180,7 @@ func _build() -> void:
 	_place(preview,1016,168,352,520)
 	_label("",579,730,787,18,Ink.JADE,status)
 	_button("还原当前卡",579,784,170,_revert)
-	_button("保存全部    Ctrl+S",1106,784,262,_save,save)
+	_button("保存卡面    Ctrl+S",1106,784,262,_save,save)
 	choose_file.access = FileDialog.ACCESS_FILESYSTEM
 	choose_file.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	choose_file.filters = PackedStringArray(["*.png,*.webp ; 插画"])
@@ -171,13 +192,133 @@ func _build() -> void:
 	closing.confirmed.connect(quit)
 	canvas.add_child(closing)
 	root.files_dropped.connect(func(files):
-		if not files.is_empty(): _import_image(files[0]))
+		if canvas.visible and not files.is_empty(): _import_image(files[0]))
 	root.window_input.connect(func(event):
 		if event is InputEventKey and event.pressed and event.ctrl_pressed and event.keycode == KEY_S:
-			_save())
+			if odds_page.visible:
+				_save_odds()
+			else:
+				_save())
+
+func _show_odds(active: bool) -> void:
+	canvas.visible = not active
+	odds_page.visible = active
+	root.gui_release_focus()
+
+func _paint_odds() -> void:
+	odds_page.draw_texture_rect(Ink.LAKE,Rect2(0,0,1440,900),false,Color("#738e95"))
+	odds_page.draw_rect(Rect2(0,0,1440,900),Color("#03181ee0"))
+	Ink.panel(odds_page,Rect2(36,112,1368,116),Ink.INK,Ink.LINE)
+	for i in 3:
+		Ink.panel(odds_page,Rect2(36+i*464,254,440,509),Ink.INK,Ink.LINE)
+		Ink.rule(odds_page,Vector2(256+i*464,328),185,Ink.LINE)
+
+func _probability_field(group: String, key: String, x: int, y: int) -> void:
+	var field := LineEdit.new()
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.select_all_on_focus = true
+	field.max_length = 9
+	field.tooltip_text = "输入 0～100 的权重，填 0 关闭这一项"
+	field.text_changed.connect(_update_odds)
+	_place(field,x,y,90,42)
+	odds_fields[group][key] = field
+	var percent := Label.new()
+	percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_label("",x+96,y-1,89,19,Ink.JADE,percent)
+	percentages[group][key] = percent
+
+func _build_odds() -> void:
+	root.add_child(odds_page)
+	odds_page.size = canvas.size
+	odds_page.theme = canvas.theme
+	odds_page.draw.connect(_paint_odds)
+	destination = odds_page
+	_label("竹间  /  选卡概率",39,33,400,34,Ink.PAPER)
+	_label("先抽首轮品质，再按对应列抽取二、三轮组合。全桌共用，开局后固定。",421,36,784,20,Ink.GOLD)
+	_button("返回卡面",1221,34,182,_show_odds.bind(false))
+	_label("首轮品质",69,132,176,25,Ink.PAPER)
+	_label("权重  /  概率",70,171,177,17)
+	for group in Draft.OPTIONS:
+		odds_fields[group] = {}
+		percentages[group] = {}
+	for i in 3:
+		var group: String = Catalog.TIERS[i]
+		var tint: Color = Choice.TINTS[i]
+		var x := 36+i*464
+		var header_x := 321+i*365
+		_label(Choice.RANK[i],header_x,147,96,25,tint)
+		_probability_field("first",group,header_x+105,149)
+		_label("首轮  "+Choice.RANK[i],x+29,272,388,25,tint)
+		_label("第二轮",x+32,335,85,18)
+		_label("第三轮",x+129,335,85,18)
+		_label("权重",x+249,335,80,18)
+		_label("组内概率",x+329,335,94,18)
+		var y := 386
+		for key in Draft.OPTIONS[group]:
+			var pair: PackedStringArray = key.split("_")
+			for j in 2:
+				var rank := Catalog.TIERS.find(pair[j])
+				_label(Choice.RANK[rank],x+37+j*97,y-1,82,20,Choice.TINTS[rank])
+			_probability_field(group,key,x+224,y)
+			y += 51
+	_label("每组按权重占比计算概率，填 0 可关闭一项。右侧显示换算后的百分比。",39,783,937,19,Ink.PAPER)
+	_label("",39,822,937,18,Ink.JADE,odds_status)
+	_button("还原概率",974,798,145,_reset_odds)
+	_button("保存概率    Ctrl+S",1143,798,259,_save_odds,save_odds)
+	destination = canvas
+	_reset_odds()
+	_show_odds(false)
+
+func _reset_odds() -> void:
+	for group in odds_fields:
+		for key in odds_fields[group]:
+			odds_fields[group][key].text = str(saved_odds[group][key])
+	_update_odds()
+
+func _read_odds() -> Dictionary:
+	var data := {}
+	for group in odds_fields:
+		data[group] = {}
+		for key in odds_fields[group]:
+			var input: String = odds_fields[group][key].text.strip_edges()
+			data[group][key] = input.to_float() if input.is_valid_float() else -1.0
+	return data
+
+func _update_odds(_text := "") -> void:
+	var data := _read_odds()
+	var error := Draft.validate(data)
+	for group in data:
+		var total := 0.0
+		for value in data[group].values():
+			total += value
+		for key in data[group]:
+			var value: float = data[group][key]
+			var valid := value>=0 and value<=100 and total>0 and is_finite(total)
+			percentages[group][key].text = "%.2f%%"%(100.0*value/total) if valid else "—"
+			odds_fields[group][key].add_theme_color_override("font_color",Ink.PAPER if valid else Color("#ffae93"))
+	odds_dirty = data!=saved_odds
+	save_odds.disabled = not odds_dirty or not error.is_empty()
+	odds_status.add_theme_color_override("font_color",Ink.JADE if error.is_empty() else Color("#ffae93"))
+	odds_status.text = error if not error.is_empty() else ("概率已修改，尚未保存" if odds_dirty else "保存后对新开的对局生效。当前对局保留开局抽出的组合。")
+
+func _save_odds() -> void:
+	_update_odds()
+	if save_odds.disabled:
+		return
+	var data := _read_odds()
+	var content := JSON.stringify(data,"\t",false,true)+"\n"
+	if FileAccess.get_file_as_string(odds_path)!=original_odds:
+		odds_status.text = "概率文件已被外部修改，请重新打开工具以免覆盖"
+	elif not _replace_file(odds_path,content):
+		odds_status.text = "无法写入概率文件，请检查目录权限"
+	else:
+		saved_odds = data
+		original_odds = content
+		_update_odds()
+		odds_status.text = "已保存选卡概率。联机请同步服务端的 draft.json。"
 
 func _close() -> void:
-	if edited != saved:
+	if edited != saved or odds_dirty:
 		closing.popup_centered()
 	else:
 		quit()
@@ -362,6 +503,30 @@ func _save() -> void:
 
 func _test() -> void:
 	var failures := []
+	_show_odds(true)
+	if odds_dirty or odds_fields.first.size()!=3 or percentages.gold.size()!=7 or not Draft.validate(saved_odds).is_empty():
+		failures.append("probability editor initial values")
+	for field in odds_fields.first.values():
+		field.text = "0"
+	_save_odds()
+	if not save_odds.disabled or FileAccess.get_file_as_string(odds_path)!=original_odds:
+		failures.append("reject empty probability group")
+	odds_fields.first.gold.text = "18.9"
+	_save_odds()
+	var actual: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(odds_path))
+	if odds_dirty or actual.first.gold!=18.9 or percentages.first.gold.text!="100.00%":
+		failures.append("fractional odds and normalization")
+	odds_fields.first.gold.text = "-1"
+	_update_odds()
+	if not save_odds.disabled:
+		failures.append("reject negative weight")
+	_reset_odds()
+	odds_fields.first.silver.text = "80"
+	_replace_file(odds_path,"external")
+	_save_odds()
+	if FileAccess.get_file_as_string(odds_path)!="external":
+		failures.append("probability file conflict protection")
+	_show_odds(false)
 	if list.item_count != saved.size() or saved.size() != Cards.official_ids.size():
 		failures.append("initial list")
 	filter.select(1)

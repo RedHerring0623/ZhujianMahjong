@@ -15,7 +15,9 @@ const Oracle = preload("res://game/oracle.gd")
 const Effects = preload("res://game/augments/effects.gd")
 const Draw = preload("res://game/augments/draw.gd")
 const Actions = preload("res://game/augments/actions.gd")
-enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGAZE }
+const Edits = preload("res://game/augments/edits.gd")
+const Decisions = preload("res://game/augments/decisions.gd")
+enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGAZE, SUIT, PREPARE, SUPPLEMENT }
 const BOT_MIN_FAN := 8
 const PRIORITY := {"pass": 0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
 
@@ -58,6 +60,7 @@ var last_river_seat := -1
 # Each seat owns its card and its temporary effects. The solo UI reads seat zero.
 var powers := [{}, {}, {}, {}]
 var opening_queue: Array = []
+var pending_carry: Array = []
 var effect_seat := 0
 var effect_card := Augments.Id.NONE
 var augment_pools := [[], [], [], []]
@@ -86,6 +89,9 @@ func cards_for(seat: int) -> Array:
 
 func has_card(seat: int, card: int) -> bool:
 	return powers[seat].augment == card or augment_pools[seat].has(card)
+
+func actor() -> int:
+	return effect_seat if phase in [Phase.SUIT,Phase.PREPARE,Phase.EXCHANGE,Phase.REFORGE] else turn
 
 func item_wait(seat: int, card: int) -> int:
 	var p: Dictionary = powers[seat]
@@ -174,6 +180,24 @@ func _deal_four(carried: Array) -> void:
 		var tmp: int = wall[i]
 		wall[i] = wall[j]
 		wall[j] = tmp
+	turn = dealer
+	pending_carry = carried.duplicate(true)
+	for seat in 4:
+		for card in cards_for(seat):
+			if Augments.trait_for(card,"give_pairs").get("pattern")=="consecutive":
+				opening_queue.append([seat,card])
+	_next_suit()
+
+func _next_suit() -> void:
+	if not opening_queue.is_empty():
+		var choice: Array = opening_queue.pop_front()
+		effect_seat = choice[0]
+		effect_card = choice[1]
+		phase = Phase.SUIT
+		last_play = seat_name(effect_seat)+"选择起手花色"
+		return
+	var carried := pending_carry
+	pending_carry = []
 	var opening_events := [[],[],[],[]]
 	var gifts := carried.duplicate(true)
 	Effects.opening(self,carried,gifts,opening_events)
@@ -246,6 +270,11 @@ func _draw(seat: int, supplement := false) -> void:
 	rob_kong = false
 	opening_draw = false
 	kong_draw = supplement
+	powers[seat].active_pickup = false
+	if supplement and has_ability(seat,"choose_tail") and wall.size()>1:
+		phase = Phase.SUPPLEMENT
+		drawn = -1
+		return
 	if not supplement:
 		powers[seat].active_draws += 1
 		if Draw.before_draw(self,seat):
@@ -260,10 +289,11 @@ func confirm_stargaze(order: Array) -> bool:
 
 func _perform_draw(seat: int, supplement: bool) -> void:
 	var plan := Draw.plan(self,seat,supplement)
+	var preferred := -1 if supplement else Draw.winning_index(self,seat)
 	var pickup := []
 	var replacements := []
 	for i in plan.count:
-		var original := _take_tile(seat,supplement,plan.growth != 0,plan.guided != 0)
+		var original: int = wall.pop_at(preferred) if i==0 and preferred>=0 else _take_tile(seat,supplement,plan.growth != 0,plan.guided != 0)
 		if original < 0:
 			break
 		drawn = Draw.replace_suit(self,seat,original)
@@ -280,8 +310,15 @@ func _perform_draw(seat: int, supplement: bool) -> void:
 		double_draws = pickup.duplicate()
 	hands[seat].append_array(pickup)
 	hands[seat].sort()
+	powers[seat].active_pickup = not supplement
 	phase = Phase.DISCARD
 	tiles_drawn.emit(seat, pickup)
+	if preferred>=0:
+		var card := ability(seat,"winning_draw")
+		augment_triggered.emit(seat,card,Augments.CARDS[card].title+" · 摸牌",[],[pickup[0]])
+		if pickup.size()==1:
+			plan.guided = 0
+			plan.growth = 0
 	for change in replacements:
 		augment_triggered.emit(seat,change[0],Augments.CARDS[change[0]].title,[change[1]],[change[2]])
 	Draw.after_draw(self,seat,pickup,plan,supplement)
@@ -438,7 +475,7 @@ func discard(tile: int, bench_slot := -1, locked_copy := false) -> bool:
 		return false
 	return _discard(tile,bench_slot,locked_copy,false)
 
-func _discard(tile: int, bench_slot: int, locked_copy: bool, declare: bool) -> bool:
+func _discard(tile: int, bench_slot: int, locked_copy: bool, declare: bool, guard := 0) -> bool:
 	if phase != Phase.DISCARD or not double_draws.is_empty() or not hands[turn].has(tile):
 		return false
 	if powers[turn].locked_tiles.has(tile):
@@ -453,7 +490,7 @@ func _discard(tile: int, bench_slot: int, locked_copy: bool, declare: bool) -> b
 			return false
 		powers[turn].bench[bench_slot] = -1
 	_remove_tile(turn, tile, locked_copy)
-	_offer_discards([tile],declare)
+	_offer_discards([tile],declare,guard)
 	return true
 
 func discard_pair(tiles: Array) -> bool:
@@ -461,7 +498,7 @@ func discard_pair(tiles: Array) -> bool:
 		return false
 	return _discard_pair(tiles,false)
 
-func _discard_pair(tiles: Array, declare: bool) -> bool:
+func _discard_pair(tiles: Array, declare: bool, guard := 0) -> bool:
 	if phase != Phase.DISCARD or double_draws.is_empty() or tiles.size() != 2 or not _contains_tiles(hands[turn], tiles):
 		return false
 	if not meld_discard:
@@ -474,11 +511,14 @@ func _discard_pair(tiles: Array, declare: bool) -> bool:
 		var forced_lock: bool = hands[turn].count(tile) == powers[turn].locked_tiles.count(tile)
 		_remove_tile(turn,tile,forced_lock)
 	double_draws.clear()
-	offered_pair = tiles.duplicate()
-	_offer_discards(tiles,declare)
+	offered_pair = tiles.duplicate() if guard==0 else []
+	_offer_discards(tiles,declare,guard)
 	return true
 
-func _offer_discards(tiles: Array, declare: bool) -> void:
+func _offer_discards(tiles: Array, declare: bool, guard := 0) -> void:
+	if guard:
+		Effects.consume(powers[turn],guard,Augments.trait_for(guard,"risk"))
+		powers[turn].guarded.append(rivers[turn].size())
 	if declare:
 		powers[turn].listening = true
 		powers[turn].bench.fill(-1)
@@ -490,7 +530,9 @@ func _offer_discards(tiles: Array, declare: bool) -> void:
 	opening_draw = false
 	kong_draw = false
 	last_play = seat_name(turn) + "打出" + "、".join(tiles.map(Tiles.title))
-	offered = tiles[0]
+	if guard:
+		last_play += "（横放%s）" % Tiles.title(tiles[0])
+	offered = tiles[0] if not guard else (tiles[1] if tiles.size()==2 else -1)
 	drawn = -1
 	rob_kong = false
 	phase = Phase.CLAIM
@@ -520,7 +562,7 @@ func recommended_discards(seat: int) -> Array:
 
 func claims(seat: int) -> Array:
 	var options := []
-	if phase != Phase.CLAIM or seat == turn or has_ability(seat,"self_draw_only"):
+	if phase != Phase.CLAIM or offered<0 or seat == turn or has_ability(seat,"self_draw_only"):
 		return options
 	var faces := [offered]
 	if not offered_pair.is_empty() and offered_pair[1] != offered:
@@ -595,6 +637,8 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 		if has_ability(seat,"self_draw_only"):
 			continue
 		var face: int = choice.get("tile", offered)
+		if offered<0 or (offered_pair.is_empty() and face!=offered):
+			continue
 		var target := choice.duplicate()
 		if not offered_pair.is_empty():
 			if not target.has("tile") or not offered_pair.has(face):

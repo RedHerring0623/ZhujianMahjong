@@ -2,6 +2,7 @@ extends Button
 
 const Art = preload("res://ui/art.gd")
 const Phone = preload("res://ui/phone.gd")
+const Ink = preload("res://ui/ink.gd")
 var armed := false:
 	set(value):
 		armed = value
@@ -11,6 +12,8 @@ var locked := false
 var playable := true
 var is_wildcard := false
 var recommended := false
+var risk_mark := ""
+var selection_order := -1
 var listen_candidate := false
 var listen_selected := false
 var lift_tween: Tween
@@ -89,7 +92,18 @@ func _draw() -> void:
 		var tag := Rect2(rect.position + Vector2(2,rect.size.y-24),Vector2(rect.size.x-4,21))
 		Art.box(self,tag,Color("#244939"),4)
 		Art.centered(self,get_theme_font("font"),tag,"已选" if listen_selected else "打出听牌",14,ink)
+	elif not risk_mark.is_empty():
+		var danger := risk_mark=="险"
+		var badge := Rect2(rect.position + Vector2(1,rect.size.y-25),Vector2(rect.size.x-2,23))
+		Art.box(self,badge,Color("#a63826") if danger else Color("#175842"),4)
+		Art.centered(self,get_theme_font("font"),badge,risk_mark+(" · 荐" if recommended else ""),16,Color.WHITE)
 	elif recommended:
 		var badge := Rect2(rect.position + Vector2(1,rect.size.y-24), Vector2(rect.size.x-2,21))
 		Art.box(self,badge,Color("#51346b"),4)
 		Art.centered(self,get_theme_font("font"),badge,"荐打",14,Color.WHITE)
+	if selection_order>=0:
+		draw_rect(rect.grow(2),Ink.GOLD,false,3)
+		var center := rect.position+Vector2(9,7)
+		draw_circle(center,16,Ink.INK,true,-1,true)
+		draw_circle(center,14,Ink.GOLD,true,-1,true)
+		Art.centered(self,get_theme_font("font"),Rect2(center-Vector2(14,14),Vector2(28,28)),str(selection_order+1),19,Ink.INK)

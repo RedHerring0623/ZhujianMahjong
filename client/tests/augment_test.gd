@@ -225,10 +225,14 @@ func _items() -> void:
 		g.drawn = 3
 		g.phase = Round.Phase.DISCARD
 		var target: int = {"shift":1,"echo":-1,"wildcard":-1}.get(item.kind,2)
-		check(not g.use_item(-1, 2), "item rejects bad source")
+		var activate := func(index: int) -> bool:
+			if item.kind=="choice":
+				return Round.Decisions.act(g,0,"item",0,0,[index],card)
+			return g.use_item(index,target)
+		check(not activate.call(-1), "item rejects bad source")
 		if item.kind == "copy":
 			check(not g.use_item(1, 1) and not g.use_item(1, 3) and not g.use_item(3, 1), "copy rejects same slot and either joker")
-		check(g.use_item(1, target), "charged item accepted")
+		check(activate.call(1), "charged item accepted")
 		check(g.hands[0].size() == 4 and g.hands[0].has(g.drawn), "item preserves draw and hand size")
 		match item.kind:
 			"copy": check(g.drawn == 9, "copy target")
@@ -237,14 +241,14 @@ func _items() -> void:
 			"shift": check(g.drawn == 4, "rank shift")
 			"resuit": check(g.drawn == 21, "same rank in another suit")
 			"echo": check(g.drawn == 18, "echo last discard")
-		check(not g.use_item(0, target), "no immediate reuse")
+		check(not activate.call(0), "no immediate reuse")
 		for i in range(wait_count):
 			g.phase = Round.Phase.DISCARD
-			check(g.item_wait(0,card) == wait_count-i and not g.use_item(0,target), "item stays locked until its last required discard")
+			check(g.item_wait(0,card) == wait_count-i and not activate.call(0), "item stays locked until its last required discard")
 			g.hands[0].append(4)
 			check(g.discard(4), "recharge on own discard")
 		g.phase = Round.Phase.DISCARD
-		check(g.use_item(0, target), "item recharge duration")
+		check(activate.call(0), "item recharge duration")
 		g.start_hand()
 		check(g.powers[0].item_wait == 0, "items start ready each hand")
 
@@ -833,6 +837,35 @@ func _new_card_controls() -> void:
 		while table.motion.kind() != Motion.Kind.IDLE:
 			table._process(3)
 		match id:
+			Augments.Id.LINKED_PAIRS:
+				check(g.phase==Round.Phase.SUIT and g.hands[0].is_empty(),"suit choice precedes the deal")
+				_click(_button(table.controls.get_node("AugmentDecision"),"筒"))
+				check(g.powers[0].pair_suit==1 and g.hands[0].size()==13+int(g.dealer==0) and g.hands[g.dealer].size()==14,"suit click deals and draws")
+			Augments.Id.COMEBACK,Augments.Id.WINTER_FRIENDS:
+				var panel: Node = table.controls.get_node("AugmentDecision")
+				check(g.phase==Round.Phase.PREPARE and g.hands[0].size()==13,"finish preparations before draw")
+				if id==Augments.Id.COMEBACK:
+					_click(_button(panel,"本局跳过"))
+					check(Round.Effects.counter(g.powers[0],id,"转运签")==1,"skip keeps the token")
+				else:
+					_click(_button(panel,"梅 · 变癞子"))
+					var before: int = g.hands[0].count(g.wildcard)
+					_click(panel.get_children().filter(func(n): return n is HandTile and not n.disabled)[0])
+					_click(_button(panel,"确认使用"))
+					check(g.hands[0].count(g.wildcard)>before and Round.Effects.counter(g.powers[0],id,"梅")==0,"confirm pays one opening token")
+				check(g.phase==Round.Phase.DISCARD and g.hands[0].size()==13+int(g.dealer==0) and g.hands[g.dealer].size()==14,"opening choice resumes dealer")
+			Augments.Id.ONE_STEP:
+				g.hands[0] = [0,9,18,30]
+				g.drawn = 18
+				g.wildcard = 32
+				table._refresh()
+				await process_frame
+				_click(table.item_bar.toggle)
+				var panel: Node = table.controls.get_node("AugmentDecision")
+				_click(panel.get_children().filter(func(n): return n is HandTile)[0])
+				check(g.hands[0][0]==0 and g.item_wait(0,id)==0,"preview is free")
+				_click(_button(panel,"确认使用"))
+				check(g.hands[0][0]==1 and g.item_wait(0,id)==-1,"one-shot hand edit from item bar")
 			Augments.Id.ORACLE:
 				g.turn = 0
 				g.phase = Round.Phase.DISCARD
@@ -938,6 +971,8 @@ func _new_card_controls() -> void:
 				table._process(3)
 				_click(_hand_buttons()[0])
 				check(g.hands[0] == [9,33] and g.rivers[0].is_empty() and g.phase == Round.Phase.DISCARD, "first pung click converts without discarding")
+		while table.motion.kind() != Motion.Kind.IDLE:
+			table._process(3)
 
 func _check_draw_locks(g: Round) -> void:
 	g.hands[0] = [1,1,2]

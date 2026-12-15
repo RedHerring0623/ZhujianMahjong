@@ -1,0 +1,247 @@
+extends RefCounted
+
+# Deterministic choices over one private hand. Clients and bots use targets()
+# for previews. The referee rebuilds the context before spending anything.
+const Cards = preload("res://game/augments.gd")
+const Effects = preload("res://game/augments/effects.gd")
+const Item = preload("res://game/augments/item.gd")
+const Tiles = preload("res://game/tiles.gd")
+
+static func preparations(g, seat: int, card: int) -> Array:
+	var options := []
+	for e in Cards.hooks(card,"after_deal"):
+		if e.action == "prepare" and Effects.affordable(g,seat,card,e):
+			options.append(e)
+	return options
+
+static func _mode(kind: String, caption := "", maximum := 0) -> Dictionary:
+	var def: Array = Item.MODES[kind]
+	return {"kind":kind,"name":def[0] if caption.is_empty() else caption,
+		"min":def[1],"max":maximum if maximum else def[2]}
+
+# A freshly drawn tile is the rightmost copy in the sorted hand. The
+# previously held locked copies are the leftmost copies.
+static func draw_indices(hand: Array, drawn: int, pair: Array, supplement: bool) -> Array:
+	var result := []
+	var available := hand.duplicate()
+	if supplement and drawn >= 0:
+		var index := available.rfind(drawn)
+		if index >= 0:
+			available[index] = -1
+	for i in range(pair.size()-1,-1,-1):
+		var index := available.rfind(pair[i])
+		result.push_front(index)
+		if index >= 0:
+			available[index] = -1
+	if pair.is_empty() and drawn>=0:
+		result.append(hand.rfind(drawn))
+	return result
+
+static func context(g, seat: int, card: int, opening := false) -> Dictionary:
+	if not g.has_card(seat,card):
+		return {}
+	var hand: Array = g.hands[seat]
+	var p: Dictionary = g.powers[seat]
+	var modes := []
+	var used := []
+	var only_new := false
+	if opening:
+		if g.phase != g.Phase.PREPARE or g.effect_seat != seat or g.effect_card != card:
+			return {}
+		for e in preparations(g,seat,card):
+			modes.append(_mode(e.kind,e.name,e.get("count",0)))
+	else:
+		var item := Cards.trait_for(card,"item")
+		if g.phase != g.Phase.DISCARD or g.turn != seat or g.listening(seat) or item.get("kind")!="choice" or g.item_wait(seat,card)!=0:
+			return {}
+		only_new = item.get("drawn_only",false)
+		if item.get("unique_target",false):
+			used = Effects.used_targets(p,card,item)
+		for kind in item.modes:
+			modes.append(_mode(kind))
+	if modes.is_empty():
+		return {}
+	var fresh := draw_indices(hand,g.drawn,g.double_draws,g.supplement_for_pair) if not opening else []
+	var sources := []
+	var locks: Array = p.locked_tiles.duplicate()
+	for i in hand.size():
+		if locks.has(hand[i]):
+			locks.erase(hand[i])
+		elif hand[i]!=g.wildcard and (not only_new or i in fresh):
+			sources.append(i)
+	var counts := Tiles.counts(hand)
+	var added := []
+	var concealed := []
+	var can_kong: bool = not opening and g.drawn >= 0 and not g.wall.is_empty() and not p.dance_finished
+	for group in g.melds[seat]:
+		for face in group.tiles:
+			counts[face] += 1
+		if can_kong and group.kind=="pung" and not g.has_ability(seat,"self_draw_only"):
+			added.append(group.tiles[0])
+	if can_kong:
+		for face in 34:
+			if hand.count(face)==3:
+				concealed.append(face)
+	var ends := []
+	var river := []
+	for row in g.rivers:
+		if not row.is_empty() and not ends.has(row.back()):
+			ends.append(row.back())
+		for face in row:
+			if not river.has(face):
+				river.append(face)
+	river.sort()
+	return {"card":card,"opening":opening,"modes":modes,"hand":hand.duplicate(),"sources":sources,
+		"wildcard":g.wildcard,"counts":counts,"used":used,"added":added,"concealed":concealed,
+		"last":Item.last(g.rivers[seat]),"river_ends":ends,"river":river}
+
+# Godot's JSON decoder returns floats even for an integer-valued index.
+static func normalize(raw: Dictionary) -> Dictionary:
+	var data := raw.duplicate(true)
+	for key in ["hand","sources","counts","used","added","concealed","river_ends","river"]:
+		data[key] = Array(PackedInt32Array(data[key]))
+	for key in ["wildcard","card","last"]:
+		data[key] = int(data[key])
+	for m in data.modes:
+		m.min = int(m.min)
+		m.max = int(m.max)
+	return data
+
+static func valid_source(data: Dictionary, mode: int, i: int) -> bool:
+	if not data.sources.has(i):
+		return false
+	return data.hand[i]<27 or data.modes[mode].kind not in ["shift","swap","balance","resuit"]
+
+# Single-tile choices can be checked in full before prompting the player.
+# A multi-tile result depends on the combination and order selected.
+static func eligible(data: Dictionary, mode: int) -> Array:
+	var m: Dictionary = data.modes[mode]
+	var sources: Array = data.sources.filter(func(i): return valid_source(data,mode,i))
+	if sources.size()<m.min:
+		return []
+	if m.max==1:
+		return sources.filter(func(i): return not targets(data,mode,[i]).is_empty())
+	if m.kind=="swap":
+		return sources.filter(func(i): return sources.any(func(j):
+			return data.hand[i]/9!=data.hand[j]/9 and not targets(data,mode,[i,j]).is_empty()))
+	return sources
+
+static func targets(data: Dictionary, mode: int, indices: Array) -> Array:
+	if mode<0 or mode>=data.modes.size():
+		return []
+	var op: Dictionary = data.modes[mode]
+	if indices.size()<op.min or indices.size()>op.max:
+		return []
+	var before := []
+	for i in indices:
+		if not i is int or indices.count(i)>1 or not valid_source(data,mode,i):
+			return []
+		before.append(data.hand[i])
+	var candidates := []
+	var first: int = before[0]
+	match op.kind:
+		"shift","echo":
+			for target in ([-1] if op.kind=="echo" else [0,1]):
+				var face := Item.transform(op.kind,first,target,data.wildcard,data.last)
+				if face>=0:
+					candidates.append([face])
+		"resuit":
+			for suit in 3:
+				var changed := []
+				for tile in before:
+					changed.append(Item.transform("resuit",tile,suit,data.wildcard))
+				if not changed.has(-1):
+					candidates.append(changed)
+		"swap":
+			if first/9!=before[1]/9:
+				candidates.append([first/9*9+before[1]%9,before[1]/9*9+first%9])
+		"balance":
+			# Use zero-based ranks. The last rank is fixed by the sum.
+			var total := 0
+			for tile in before:
+				total += tile%9
+			for a in 9:
+				var rest := total-a
+				if before.size()==2:
+					if rest>=0 and rest<9:
+						candidates.append([first/9*9+a,before[1]/9*9+rest])
+				else:
+					for b in range(maxi(0,rest-8),mini(9,rest+1)):
+						candidates.append([first/9*9+a,before[1]/9*9+b,before[2]/9*9+rest-b])
+		"river","river_ends","added","concealed":
+			for face in data[op.kind]:
+				candidates.append([face])
+		"within","choose":
+			for face in 34:
+				if op.kind=="choose" or face/9==first/9:
+					candidates.append([face])
+		"sequence":
+			for start in 27:
+				if start%9<=6:
+					candidates.append([start,start+1,start+2])
+		"wildcard":
+			if data.wildcard>=0:
+				candidates.append([data.wildcard])
+	var result := []
+	for faces in candidates:
+		if faces==before or (op.kind!="wildcard" and faces.has(data.wildcard)) or data.used.has(faces[0]):
+			continue
+		var fits := true
+		for face in faces:
+			if data.counts[face]-before.count(face)+faces.count(face)>4:
+				fits = false
+				break
+		if fits:
+			result.append(faces)
+	return result
+
+static func apply(g, seat: int, card: int, opening: bool, mode: int, indices: Array, option: int) -> bool:
+	var data := context(g,seat,card,opening)
+	if data.is_empty():
+		return false
+	var choices := targets(data,mode,indices)
+	if option<0 or option>=choices.size():
+		return false
+	var kind: String = data.modes[mode].kind
+	var after: Array = choices[option]
+	var before := indices.map(func(i): return data.hand[i])
+	var p: Dictionary = g.powers[seat]
+	var e: Dictionary = preparations(g,seat,card)[mode] if opening else Cards.trait_for(card,"item")
+	Effects.consume(p,card,e)
+	if e.get("unique_target",false):
+		Effects.mark_target(p,card,e,after[0])
+	_replace(g,seat,indices,after)
+	if not opening:
+		g._set_item_wait(seat,card,e.cooldown)
+		Effects.emit(g,seat,"on_item",{"tile":after[0],"item_card":card})
+	g.augment_triggered.emit(seat,card,Cards.CARDS[card].title+" · "+e.name,before,after)
+	if opening:
+		g._next_opening_effect()
+	elif kind in ["added","concealed"]:
+		return g.declare_kong({"kind":kind,"tile":after[0]})
+	return true
+
+# Commit simultaneously. Updating the first face before looking up the next
+# would misidentify an equal copy during a swap, including bench and double draws.
+static func _replace(g, seat: int, indices: Array, after: Array) -> void:
+	var hand: Array = g.hands[seat]
+	var bench: Array = g.powers[seat].bench
+	var pickup := draw_indices(hand,g.drawn,g.double_draws,g.supplement_for_pair)
+	var drawn := hand.rfind(g.drawn) if seat==g.turn and g.phase==g.Phase.DISCARD else -1
+	var available := hand.duplicate()
+	for slot in bench.size():
+		if bench[slot] < 0:
+			continue
+		var i := available.find(bench[slot])
+		if i>=0:
+			available[i] = -1
+			if indices.has(i):
+				bench[slot] = after[indices.find(i)]
+	for k in indices.size():
+		var idx: int = indices[k]
+		hand[idx] = after[k]
+		if idx==drawn:
+			g.drawn = after[k]
+		if not g.double_draws.is_empty() and idx in pickup:
+			g.double_draws[pickup.find(idx)] = after[k]
+	hand.sort()

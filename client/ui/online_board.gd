@@ -5,6 +5,7 @@ signal leave
 const ListenPicker = preload("res://ui/listen_picker.gd")
 var pointer_on_table := Vector2(-1,-1)
 const ItemBar = preload("res://ui/item_bar.gd")
+const Decision = preload("res://ui/augment_decision.gd")
 var item_bar: ItemBar
 var selected_item := -1
 const Round = preload("res://game/round.gd")
@@ -64,7 +65,7 @@ func update_room(value: Dictionary) -> void:
 	var bench_changed: bool = room.game.get("bench",[]) != value.game.get("bench",[])
 	var previous: Dictionary = room.game
 	room = value
-	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree() and room.game.stage == "draft" and draft_panel.hand_number == int(room.game.number) and draft_panel.offers == room.game.offers:
+	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree() and room.game.stage == "draft" and draft_panel.hand_number == int(room.game.number) and draft_panel.update_offers(room.game.offers,room.game.get("rerolls",[])):
 		g = room.game
 		draft_panel.update_ready(int(g.ready))
 		return
@@ -99,6 +100,8 @@ func _reset_controls() -> void:
 func cancel_action() -> bool:
 	if Phone.close_dialog(self):
 		return true
+	if controls.has_node("AugmentDecision"):
+		return controls.get_node("AugmentDecision").cancel()
 	for child in controls.get_children():
 		if child is ListenPicker:
 			child._close()
@@ -345,10 +348,15 @@ func hint() -> String:
 		return motion.caption()
 	if bench_slot >= 0: return "选择放入备战席的手牌"
 	if not g.claims.is_empty(): return "请选择应牌方式"
+	if g.get("withdraw",false): return "已听牌 · 可撤听或继续"
 	if g.get("listening",false): return "已听牌 · 可自摸或跳过" if g.get("win",false) else "已听牌 · 等待胡牌"
 	if g.phase == Round.Phase.CLAIM: return "等待其他玩家应牌"
 	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
+	if g.has("risk"): return Decision.risk_hint(g.risk)
 	match int(g.phase):
+		Round.Phase.SUIT: return "请选择起手花色"
+		Round.Phase.PREPARE: return "请选择起手调整或跳过"
+		Round.Phase.SUPPLEMENT: return "请选择杠后补牌"
 		Round.Phase.REFORGE: return "点选最多七张手牌，再确认变形"
 		Round.Phase.CONVERT: return "点击手牌或备战席的牌变为癞子" if Cards.find(_cards(g),"bench") != 0 else "选择一张手牌变为癞子"
 		Round.Phase.EXCHANGE: return "选择一张摸牌" if g.needs_draw else ("点击要换出的手牌" if pool_slot>=0 else ("先选换牌区，再选手牌" if Phone.active else "拖动手牌与换牌区的牌交换，或点击选牌"))
@@ -359,21 +367,26 @@ func hint() -> String:
 
 # A fresh state poll after a move is authoritative, including when a request failed.
 func retry_unconfirmed_pick() -> void:
-	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree() and draft_panel.submitted:
-		refresh()
+	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree():
+		if draft_panel.submitted:
+			refresh()
+		else:
+			draft_panel.retry_reroll()
 
 func draft_controls() -> void:
 	var panel := CardPanel.new()
 	draft_panel = panel
 	panel.online = true
 	panel.local_draft = room.get("local",false)
-	panel.offers = g.offers
+	panel.offers = g.offers.duplicate()
+	panel.rerolls = g.get("rerolls",[]).duplicate()
 	panel.ready_count = g.ready
 	panel.hand_number = g.number
 	for card in g.get("cards",[]):
 		panel.owned_titles.append(Cards.CARDS[int(card)].title)
 	panel.font = font
 	panel.chosen.connect(func(id): send("pick",id))
+	panel.reroll_requested.connect(func(slot): send("reroll",slot))
 	controls.add_child(panel)
 
 func tile_button(index: int, tile: int, rect: Rect2, callback: Callable, enabled: bool, locked := false) -> HandTile:
@@ -430,6 +443,7 @@ func _make_items(can_use: bool) -> void:
 				tile.armed = false
 		_update_hover())
 	item_bar.used.connect(func(source,target): play.emit({"op":"item","card":selected_item,"value":source,"extra":target}))
+	Decision.connect_item(item_bar,controls,g,play.emit)
 	if items.size() > 1 and Phone.active:
 		var change := button(item_bar,"切换道具",func():
 			selected_item = items[(items.find(selected_item)+1)%items.size()]
@@ -462,6 +476,10 @@ func table_controls() -> void:
 	if picking_win:
 		win_picker()
 		return
+	if g.actor==g.seat and (g.has("suits") or g.has("tail") or g.has("prepare")):
+		_make_hand(false)
+		Decision.pending(controls,g,play.emit)
+		return
 	var actions := Art.phone_actions(controls) if Phone.active else HFlowContainer.new()
 	if not Phone.active:
 		actions.alignment = FlowContainer.ALIGNMENT_END
@@ -487,6 +505,9 @@ func table_controls() -> void:
 		_bind_exchange_drag(strip,false,-1)
 	_make_hand(true)
 	_make_items(own and not g.get("listening",false) and g.phase == Round.Phase.DISCARD)
+	if own:
+		for entry in Decision.actions(controls,g,play.emit):
+			button(actions,entry[0],entry[1])
 	if not g.get("listen_discards",[]).is_empty():
 		button(actions,"听牌",_open_listen)
 	if g.win and g.get("listening",false):
@@ -540,6 +561,8 @@ func _make_hand(interactive: bool) -> void:
 		locks.erase(face)
 		var enabled: bool = interactive and not g.get("listening",false) and (bench_slot>=0 or (g.actor == g.seat and (int(g.phase) in [Round.Phase.REFORGE,Round.Phase.CONVERT,Round.Phase.EXCHANGE] or (g.phase==Round.Phase.DISCARD and (not locked or g.meld_discard)))))
 		var b := tile_button(idx,face,Layout.hand_slot(i,order.size(),right.size()),Callable(),enabled,locked)
+		if enabled and (not locked or g.meld_discard):
+			b.risk_mark = Decision.risk_mark(g.get("risk",{}),face)
 		if enabled:
 			b.pressed.connect(hand_click.bind(idx,locked,b))
 		b.set_meta("hand_tile",true)

@@ -19,12 +19,7 @@ static func numeric_id(key: String) -> int:
 	return 100000 + key.sha256_text().left(7).hex_to_int()
 
 static func _identifier(value: Variant) -> bool:
-	if not value is String or value.is_empty() or value.length() > 40:
-		return false
-	for c in value:
-		if not c in "abcdefghijklmnopqrstuvwxyz0123456789_-":
-			return false
-	return value[0] in "abcdefghijklmnopqrstuvwxyz"
+	return Catalog.valid_identifier(value)
 
 static func _local_file(folder: String, relative: Variant, sub: String, suffix: String) -> String:
 	if not relative is String or not relative.begins_with(sub+"/") or not relative.ends_with(suffix):
@@ -96,12 +91,6 @@ static func _card(folder: String, path: Variant, pack: String) -> Dictionary:
 	var compiled := Spec.compile_rules(row.get("effects"))
 	if compiled.has("error"):
 		return compiled
-	if row.has("group"):
-		if not _identifier(row.group):
-			return {"error":"group 无效"}
-		var group: String = pack+":"+row.group
-		compiled.tags.append(group)
-		compiled.conflicts.append(group)
 	var key: String = pack+":"+row.id
 	var data := Catalog.metadata(row,key)
 	var fingerprint := JSON.stringify(row,"",true,true)

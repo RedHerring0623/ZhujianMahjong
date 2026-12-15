@@ -4,6 +4,7 @@ const Cards = preload("res://game/augments.gd")
 const Draw = preload("res://game/augments/draw.gd")
 const Effects = preload("res://game/augments/effects.gd")
 const Item = preload("res://game/augments/item.gd")
+const Edits = preload("res://game/augments/edits.gd")
 
 static func may_chow(g, seat: int) -> bool:
 	var distance := posmod(seat-g.turn,4)
@@ -18,6 +19,13 @@ static func may_chow(g, seat: int) -> bool:
 	return distance==2 or (distance==3 and effect.from=="any")
 
 static func next_opening(g) -> void:
+	while not g.opening_queue.is_empty() and g.opening_queue[0].size()==3:
+		var entry: Array = g.opening_queue.pop_front()
+		if not Edits.preparations(g,entry[0],entry[1]).is_empty():
+			g.effect_seat = entry[0]
+			g.effect_card = entry[1]
+			g.phase = g.Phase.PREPARE
+			return
 	if g.opening_queue.is_empty():
 		g._opening_pickup()
 		return

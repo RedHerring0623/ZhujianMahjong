@@ -42,6 +42,29 @@ static func plan(g, seat: int, supplement: bool) -> Dictionary:
 	return {"growth":growth,"guided":0 if supplement else g.ability(seat,"guided_draw"),
 		"count":2 if not supplement and g.has_ability(seat,"double_draw") else 1}
 
+# Once per round. Consider physical copies, not just distinct winning faces.
+# The successful draw bypasses guidance for the first tile only.
+static func winning_index(g, seat: int) -> int:
+	var card: int = g.ability(seat,"winning_draw")
+	if not card or not g.listening(seat):
+		return -1
+	var p: Dictionary = g.powers[seat]
+	var e := Cards.trait_for(card,"winning_draw")
+	if p.listen_draw<0 or p.active_draws-p.listen_draw!=e.draw or Effects.spent(p,card,e)>0:
+		return -1
+	Effects.consume(p,card,{"index":e.index,"limit":1})
+	var possible := {}
+	var indices := []
+	for i in g.wall.size():
+		var face: int = g.wall[i]
+		if face>=34 or replacement_card(g,seat,face):
+			continue
+		if not possible.has(face):
+			possible[face] = g.Scoring.completes(g.hands[seat],g.melds[seat],g.wildcard,face,true)
+		if possible[face]:
+			indices.append(i)
+	return -1 if indices.is_empty() else indices[g.rng.randi_range(0,indices.size()-1)]
+
 static func after_draw(g, seat: int, pickup: Array, plan_data: Dictionary, supplement: bool) -> void:
 	for id in [plan_data.growth,plan_data.guided if g.last_guided_pool < 6 else 0]:
 		if id:

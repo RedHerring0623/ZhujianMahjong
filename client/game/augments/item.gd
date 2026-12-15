@@ -4,7 +4,16 @@ extends RefCounted
 # Empty labels indicate a single hand selection, except copy which needs two.
 const TARGETS := {
 	"wildcard":[], "copy":[], "suit":["万","筒","条","字"],
-	"shift":["减一","加一"], "resuit":["万","筒","条"], "echo":[]
+	"shift":["减一","加一"], "resuit":["万","筒","条"], "echo":[], "choice":[]
+}
+# Each mode is a bounded selection over the player's own hand. The last two
+# numbers describe the smallest and largest number of source tiles.
+const MODES := {
+	"shift":["加减一点",1,1], "swap":["交换点数",2,2], "balance":["分配点数",2,3],
+	"echo":["自己末张",1,1], "river_ends":["四家末张",1,1], "river":["借牌河",1,1],
+	"resuit":["换门",1,1], "within":["同类换牌",1,1],
+	"added":["补杠",1,1], "concealed":["暗杠",1,1],
+	"choose":["指定牌面",1,1], "sequence":["凑顺子",3,3], "wildcard":["变癞子",1,1]
 }
 
 static func last(river: Array) -> int:
@@ -41,6 +50,8 @@ static func transform(kind: String, face: int, target: int, wildcard: int, lates
 	return -1 if result == face or result == wildcard else result
 
 static func bot(kind: String, card: int, hand: Array, source: int, wildcard: int, river: Array) -> Dictionary:
+	if kind == "choice":
+		return {} # Needs the full private decision context, including legal melds.
 	var first: int = hand[source]
 	var latest := last(river)
 	if first == wildcard or not source_error(kind,first,wildcard,latest).is_empty():

@@ -46,6 +46,8 @@ static func action_for(g: Dictionary) -> Dictionary:
 		Round.Phase.DISCARD:
 			if g.win:
 				return {"op":"win"}
+			if g.get("withdraw",false):
+				return {"op":"continue_listen"}
 			if not g.listen_discards.is_empty():
 				return {"op":"listen","tiles":g.listen_discards[0]}
 			var playable: Array = g.hand.duplicate()
@@ -63,6 +65,12 @@ static func action_for(g: Dictionary) -> Dictionary:
 			return {"op":"swap","value":0} if g.needs_draw else {"op":"finish_exchange"}
 		Round.Phase.CONVERT:
 			return {"op":"convert","value":g.hand[0]}
+		Round.Phase.SUIT:
+			return {"op":"choose_suit","value":g.suits[0]}
+		Round.Phase.PREPARE:
+			return {"op":"skip_prepare"}
+		Round.Phase.SUPPLEMENT:
+			return {"op":"supplement","value":0}
 	return {}
 
 func _play_five(seed_value: int) -> void:

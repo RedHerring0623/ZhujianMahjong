@@ -21,7 +21,17 @@ static func valid_ink(icon: String) -> bool:
 	var n := icon.trim_prefix("ink:")
 	return n.is_valid_int() and int(n) >= 1 and int(n) <= INK_COUNT
 
+static func valid_identifier(value: Variant) -> bool:
+	if not value is String or value.is_empty() or value.length() > 40:
+		return false
+	for c in value:
+		if not c in "abcdefghijklmnopqrstuvwxyz0123456789_-":
+			return false
+	return value[0] in "abcdefghijklmnopqrstuvwxyz"
+
 static func validate(row: Dictionary) -> String:
+	if row.has("group") and not valid_identifier(row.group):
+		return "group 无效"
 	if not valid_text(row.get("title"),MAX_TITLE):
 		return "名称需为 1～%d 个字符，不能换行" % MAX_TITLE
 	if not valid_text(row.get("rule"),MAX_RULE):
@@ -34,8 +44,11 @@ static func validate(row: Dictionary) -> String:
 	return ""
 
 static func metadata(row: Dictionary, key: String) -> Dictionary:
-	return {"key":key,"title":row.title,"rule":row.rule,"tier":TIERS.find(row.tier),
+	var data := {"key":key,"title":row.title,"rule":row.rule,"tier":TIERS.find(row.tier),
 		"color":Color(row.color),"icon":row.icon}
+	if row.has("group"):
+		data.group = key.get_slice(":",0)+":"+row.group
+	return data
 
 static func official() -> Dictionary:
 	var rows = JSON.parse_string(FileAccess.get_file_as_string(PATH))

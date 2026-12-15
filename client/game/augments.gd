@@ -6,6 +6,16 @@ enum Id {
 	TRICK_BAG, STARGAZE, SOLO, OPEN_HAND, HEROIC, GLUTTON, GUIDED_DRAW,
 	GROWTH = 21, FORGE, CHEF, COPY, SWAP_CHARACTERS, SWAP_DOTS, SWAP_BAMBOO,
 	ORACLE,
+	DOUBLE_JOY, TRIPLE_JOY, LINKED_PAIRS,
+	ONE_STEP, GRAFT, ABACUS,
+	SECOND_THOUGHT, GO_WITH_FLOW, MANY_RIVERS,
+	FLOWER_RED, FLOWER_OFFERING, FLOWER_RAIN,
+	MIXED_DISH, REACH_ACROSS, BANQUET,
+	KONG_GLORY, FOURTH_TILE, FORKED_KONG,
+	PROMISE, RECONSIDER, RIGHT_ON_TIME,
+	ALARM, TEST_WATERS, EMPTY_CITY,
+	FAIR_WIND, THREE_ROADS, NINE_GRID,
+	SAVINGS, COMEBACK, WINTER_FRIENDS,
 }
 
 enum Tier { SILVER, GOLD, PRISMATIC }
@@ -68,6 +78,9 @@ static func load_mods(root := "") -> void:
 
 static func register(id: int, card: Dictionary, spec: Dictionary) -> void:
 	card.merge(spec)
+	if card.has("group"):
+		card.tags.append(card.group)
+		card.conflicts.append(card.group)
 	CARDS[id] = card
 	ids[card.key] = id
 	if has(id,"item"):
@@ -109,8 +122,12 @@ static func can_add(owned: Array, candidate: int) -> bool:
 	var slots: int = extra.slots
 	var locks: int = extra.locks
 	var jokers: int = extra.jokers
+	var needs_suit: bool = extra.tags.has("pick_suit")
+	var removed: int = int(extra.traits.has("replace_suit"))
 	for id in owned:
 		var card: Dictionary = CARDS[id]
+		needs_suit = needs_suit or card.tags.has("pick_suit")
+		removed += int(card.traits.has("replace_suit"))
 		slots += card.slots
 		locks += card.locks
 		jokers += card.jokers
@@ -120,4 +137,4 @@ static func can_add(owned: Array, candidate: int) -> bool:
 		for tag in extra.tags:
 			if card.conflicts.has(tag):
 				return false
-	return slots <= 13 and locks <= 10 and jokers <= Spec.MAX_GIFT_JOKERS
+	return slots <= 13 and locks <= 10 and jokers <= Spec.MAX_GIFT_JOKERS and (not needs_suit or removed < 3)

@@ -97,12 +97,16 @@ class OnlineMatch(unittest.TestCase):
             self.api(3,"start",code=key,rev=room["rev"])
         room = self.api(0,"start",code=key,rev=room["rev"])["room"]
         initial_rev = room["rev"]
+        catalog = Path(__file__).resolve().parents[1] / "client/game/augments/catalog.json"
+        tiers = {card["id"]:card["tier"] for card in json.loads(catalog.read_text(encoding="utf-8"))}
         selected = [[] for _ in range(4)]
         for step in range(1200):
             views = [self.api(i,"state")["room"]["game"] for i in range(4)]
             if room["status"]=="finished":
                 break
             action = None
+            if room["game"]["stage"] == "draft":
+                self.assertEqual(len({tiers[card] for view in views for card in view["offers"]}), 1)
             for i,g in enumerate(views):
                 self.assertNotIn("hands",g)
                 self.assertNotIn("state",g)
@@ -356,12 +360,39 @@ class OnlineMatch(unittest.TestCase):
             self.api(0,"add_bot",code=key,rev=room["rev"])
         room = self.api(0,"start",code=key,rev=room["rev"])["room"]
         checked_legacy_picks = False
+        catalog = Path(__file__).resolve().parents[1] / "client/game/augments/catalog.json"
+        tiers = {card["id"]:card["tier"] for card in json.loads(catalog.read_text(encoding="utf-8"))}
+        drafts = []
         for step in range(500):
             g = room["game"]
             if g["stage"] == "finished":
                 break
             if g["stage"] == "draft":
                 self.assertEqual(g["ready"],3)
+                self.assertEqual(g["rerolls"],[True, True, True])
+                self.assertFalse({"reserve","seen","plan","spent","draft_data"}.intersection(g))
+                previous = g["offers"].copy()
+                seen = set(previous)
+                rank = tiers[previous[0]]
+                drafts.append(rank)
+                for slot in (2,0,1):
+                    revision = room["rev"]
+                    command = {"op":"reroll","value":slot}
+                    room = self.api(0,"move",code=key,rev=revision,action=command)["room"]
+                    g = room["game"]
+                    self.assertNotIn(g["offers"][slot], seen)
+                    self.assertEqual({tiers[c] for c in g["offers"]},{rank})
+                    self.assertFalse(g["rerolls"][slot])
+                    self.assertEqual(g["ready"],3)
+                    seen.add(g["offers"][slot])
+                    previous[slot] = g["offers"][slot]
+                    self.assertEqual(previous,g["offers"])
+                    with self.rejected():
+                        self.api(0,"move",code=key,rev=room["rev"],action=command)
+                    with self.rejected():
+                        self.api(0,"move",code=key,rev=revision,action=command)
+                service.engine.close()
+                self.assertEqual(self.api(0,"state")["room"]["game"],g)
                 action = {"op":"pick","value":g["offers"][0]}
             elif g["stage"] == "between":
                 self.assertEqual(g["ready"],3)
@@ -379,6 +410,8 @@ class OnlineMatch(unittest.TestCase):
                     checked_legacy_picks = True
                 if g.get("listen_discards"):
                     action = {"op":"listen","tiles":g["listen_discards"][0]}
+                elif g.get("withdraw") and not g["win"]:
+                    action = {"op":"continue_listen"}
                 elif g.get("listening") and g["phase"] == 0 and g["turn"] == g["seat"]:
                     self.assertTrue(g["win"], "automatic discard stopped without a self win")
                     action = {"op":"skip_win"} if step % 2 else {"op":"win"}
@@ -391,6 +424,7 @@ class OnlineMatch(unittest.TestCase):
         else:
             self.fail("bot match did not finish")
         self.assertEqual(len(g["history"]),5)
+        self.assertEqual(len(drafts),3)
         self.assertEqual(self.api(0,"state")["user"]["points"],g["scores"][0])
 
 
@@ -399,9 +433,17 @@ def legal_move(g):
         return {"op":"claim","value":0}
     if g["actor"]!=g["seat"]:
         return None
+    if g.get("suits"):
+        return {"op":"choose_suit","value":g["suits"][0]}
+    if g.get("prepare"):
+        return {"op":"skip_prepare"}
+    if g.get("tail"):
+        return {"op":"supplement","value":0}
     if g["phase"]==0:
         if g["win"]:
             return {"op":"win"}
+        if g.get("withdraw"):
+            return {"op":"continue_listen"}
         if g["kongs"]:
             return {"op":"kong","value":0}
         hand = g["hand"]

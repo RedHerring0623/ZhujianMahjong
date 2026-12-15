@@ -250,5 +250,305 @@
 		"color": "#ecc478",
 		"icon": "ink:27",
 		"rule": "起手和之后摸到的条牌都会变成其他类别的随机基础牌，结果不会是癞子。"
+	},
+	{
+		"id": 29,
+		"key": "double_joy",
+		"title": "双喜临门",
+		"tier": "silver",
+		"color": "#f5ad93",
+		"icon": "ink:18",
+		"group": "opening_pairs",
+		"rule": "起手获得两对不同的随机牌，占 4 个起手位。避开癞子和你置换的花色。"
+	},
+	{
+		"id": 30,
+		"key": "triple_joy",
+		"title": "三门报喜",
+		"tier": "gold",
+		"color": "#f2c576",
+		"icon": "ink:1",
+		"group": "opening_pairs",
+		"rule": "起手随机选一个点数，万、筒、条各给这个点数的一对，占 6 个起手位。不会送癞子。"
+	},
+	{
+		"id": 31,
+		"key": "linked_pairs",
+		"title": "连环扣",
+		"tier": "prismatic",
+		"color": "#88decc",
+		"icon": "ink:7",
+		"group": "opening_pairs",
+		"rule": "发牌前自选一门，起手获得这一门连续四个点数各一对，占 8 个起手位。起点随机，避开癞子。"
+	},
+	{
+		"id": 32,
+		"key": "one_step",
+		"title": "差一口气",
+		"tier": "silver",
+		"color": "#ecc774",
+		"icon": "ink:3",
+		"group": "rank_edits",
+		"rule": "每局一次，出牌前把一张数牌加 1 点或减 1 点，花色不变。"
+	},
+	{
+		"id": 33,
+		"key": "graft",
+		"title": "移花接木",
+		"tier": "gold",
+		"color": "#86e0cc",
+		"icon": "ink:18",
+		"group": "rank_edits",
+		"rule": "出牌前把一张数牌加减 1 点，或让两张不同花色的数牌互换点数。每打出 4 张牌可再用。"
+	},
+	{
+		"id": 34,
+		"key": "abacus",
+		"title": "如意算盘",
+		"tier": "prismatic",
+		"color": "#e8c788",
+		"icon": "ink:22",
+		"group": "rank_edits",
+		"rule": "出牌前把一张数牌加减 1 点，或将两到三张数牌的点数总和重新分配，保留各自花色。每打出 4 张牌可再用。"
+	},
+	{
+		"id": 35,
+		"key": "second_thought",
+		"title": "后悔药",
+		"tier": "silver",
+		"color": "#edb6e5",
+		"icon": "ink:13",
+		"group": "river_edits",
+		"rule": "每局一次，出牌前把一张手牌变成自己牌河的末张。原牌留在河中。"
+	},
+	{
+		"id": 36,
+		"key": "go_with_flow",
+		"title": "顺水推舟",
+		"tier": "gold",
+		"color": "#9ccafc",
+		"icon": "ink:6",
+		"group": "river_edits",
+		"rule": "出牌前从四家牌河的末张中任选一张，把一张手牌变成它。原牌留在河中。每打出 5 张牌可再用。"
+	},
+	{
+		"id": 37,
+		"key": "many_rivers",
+		"title": "百川归海",
+		"tier": "prismatic",
+		"color": "#82dedf",
+		"icon": "ink:26",
+		"group": "river_edits",
+		"rule": "每局两次，主动摸牌后可把本次摸入的一张牌变成任意一家牌河里的牌。两次借的牌面须不同，原牌留在河中。"
+	},
+	{
+		"id": 38,
+		"key": "flower_red",
+		"title": "花红",
+		"tier": "silver",
+		"color": "#f5ada1",
+		"icon": "ink:10",
+		"group": "flower_rewards",
+		"rule": "你每收一张花牌，胡牌时额外加 2 番，最多加 6 番。起手补花也算。"
+	},
+	{
+		"id": 39,
+		"key": "flower_offering",
+		"title": "借花献佛",
+		"tier": "gold",
+		"color": "#ecb7d4",
+		"icon": "ink:20",
+		"group": "flower_rewards",
+		"rule": "你收的前两张花牌各给一枚花签。每次出牌前可用一枚，把一张数牌换成自选花色，点数不变。胡牌时每枚余签加 4 番。"
+	},
+	{
+		"id": 40,
+		"key": "flower_rain",
+		"title": "满城花雨",
+		"tier": "prismatic",
+		"color": "#e9b4fa",
+		"icon": "ink:10",
+		"group": "flower_rewards",
+		"rule": "全桌每收两张花牌，你得一枚花签，最多三枚。每次出牌前可用一枚，给一张数牌换门或将一张手牌改为同类牌（万、筒、条、字）。胡牌时每枚余签加 6 番。"
+	},
+	{
+		"id": 41,
+		"key": "mixed_dish",
+		"title": "荤素搭配",
+		"tier": "silver",
+		"color": "#a6d39a",
+		"icon": "ink:19",
+		"group": "chow_rewards",
+		"rule": "本局吃过牌也碰过牌，胡牌时加 6 番，顺序不限。"
+	},
+	{
+		"id": 42,
+		"key": "reach_across",
+		"title": "隔桌夹菜",
+		"tier": "gold",
+		"color": "#edbc8a",
+		"icon": "ink:23",
+		"group": "chow_rewards",
+		"rule": "每局可额外吃对家或下家的牌共两次。只有成功吃到才扣次数，吃上家不限。"
+	},
+	{
+		"id": 43,
+		"key": "banquet",
+		"title": "流水席",
+		"tier": "prismatic",
+		"color": "#f5cf81",
+		"icon": "ink:19",
+		"group": "chow_rewards",
+		"rule": "可以吃任意一家打出的牌。每从一名不同的对手那里吃到牌，胡牌时加 4 番，最多加 12 番。"
+	},
+	{
+		"id": 44,
+		"key": "kong_glory",
+		"title": "杠上添彩",
+		"tier": "silver",
+		"color": "#e3c884",
+		"icon": "ink:21",
+		"group": "kong_rewards",
+		"rule": "每成功开一杠，胡牌时加 4 番，最多加 8 番。明杠、暗杠、补杠都算。"
+	},
+	{
+		"id": 45,
+		"key": "fourth_tile",
+		"title": "三缺一",
+		"tier": "gold",
+		"color": "#f3bb94",
+		"icon": "ink:4",
+		"group": "kong_rewards",
+		"rule": "每局一次，摸牌后可把一张手牌变成已碰刻子的第四张，立即申报补杠。每成功开一杠，胡牌时加 4 番，最多加 8 番。"
+	},
+	{
+		"id": 46,
+		"key": "forked_kong",
+		"title": "杠开两路",
+		"tier": "prismatic",
+		"color": "#a8dffe",
+		"icon": "ink:24",
+		"group": "kong_rewards",
+		"rule": "每局两次，摸牌后可用一张手牌补齐已碰刻子或手中暗刻，立即申报补杠或暗杠。每次成功开杠后，从牌尾最多三张中选一张作补牌。"
+	},
+	{
+		"id": 47,
+		"key": "promise",
+		"title": "一言为定",
+		"tier": "silver",
+		"color": "#f1bd8e",
+		"icon": "ink:25",
+		"group": "listening",
+		"rule": "宣布听牌后胡牌，加 4 番。自摸、点胡、抢杠胡都算。"
+	},
+	{
+		"id": 48,
+		"key": "reconsider",
+		"title": "回心转意",
+		"tier": "gold",
+		"color": "#cfb8ed",
+		"icon": "ink:14",
+		"group": "listening",
+		"rule": "报听状态下胡牌，加 6 番。每局一次，可在自动摸切前撤听并恢复正常操作。撤听后可以再次报听。"
+	},
+	{
+		"id": 49,
+		"key": "right_on_time",
+		"title": "等的就是你",
+		"tier": "prismatic",
+		"color": "#f0cc88",
+		"icon": "ink:28",
+		"group": "listening",
+		"rule": "报听后第 3 次主动摸牌，若墙里还有能自摸且不会被置换的牌，随机摸入其中一张。没有则正常摸。每局触发一次。"
+	},
+	{
+		"id": 50,
+		"key": "alarm",
+		"title": "风声紧",
+		"tier": "silver",
+		"color": "#8dc5ee",
+		"icon": "ink:16",
+		"group": "defence",
+		"rule": "出牌前，若可打的牌里有能被他家点胡的牌，提示「有险」。只有你看得到。"
+	},
+	{
+		"id": 51,
+		"key": "test_waters",
+		"title": "试水温",
+		"tier": "gold",
+		"color": "#91d7e8",
+		"icon": "ink:17",
+		"group": "defence",
+		"rule": "每次出牌前提示有无放铳风险，并可指定最多两种可打牌面，分别查看能否被他家点胡。结果仅自己可见。"
+	},
+	{
+		"id": 52,
+		"key": "empty_city",
+		"title": "空城计",
+		"tier": "prismatic",
+		"color": "#ecb895",
+		"icon": "ink:17",
+		"group": "defence",
+		"rule": "出牌前为你标出可被点胡的牌。每局一次，可指定一张险牌横放入河，其他人不能对这张牌吃、碰、杠、胡。双出时另一张照常应牌。"
+	},
+	{
+		"id": 53,
+		"key": "fair_wind",
+		"title": "小顺风",
+		"tier": "silver",
+		"color": "#97d9b4",
+		"icon": "ink:12",
+		"group": "discard_lines",
+		"rule": "你打过同一门的三个连续点数，胡牌时加 4 番。顺序不限，每局只奖一次。"
+	},
+	{
+		"id": 54,
+		"key": "three_roads",
+		"title": "三路出击",
+		"tier": "gold",
+		"color": "#eec978",
+		"icon": "ink:21",
+		"group": "discard_lines",
+		"rule": "你打过的数牌点数每凑齐 147、258、369 中的一组，胡牌时加 5 番。花色不限，最多加 15 番。"
+	},
+	{
+		"id": 55,
+		"key": "nine_grid",
+		"title": "九宫连珠",
+		"tier": "prismatic",
+		"color": "#b6b7fd",
+		"icon": "ink:15",
+		"group": "discard_lines",
+		"rule": "把 1 到 9 逐行排成九宫格。打出数牌点亮对应点数，花色不限。每连成一条横线、竖线或对角线，胡牌时加 6 番，最多加 30 番。"
+	},
+	{
+		"id": 56,
+		"key": "savings",
+		"title": "存点本钱",
+		"tier": "silver",
+		"color": "#d4cf8c",
+		"icon": "ink:9",
+		"group": "reserves",
+		"rule": "选中时存下 2 番。每局自己没胡再存 4 番，最多存 10 番。下次胡牌时加上全部存番，再清零。"
+	},
+	{
+		"id": 57,
+		"key": "comeback",
+		"title": "东山再起",
+		"tier": "gold",
+		"color": "#f6c27f",
+		"icon": "ink:7",
+		"group": "reserves",
+		"rule": "选中得一枚转运签，每局没胡再得一枚，最多存两枚。每局起手整理后可花一枚，把一张手牌变成自选的非癞子基础牌。"
+	},
+	{
+		"id": 58,
+		"key": "winter_friends",
+		"title": "岁寒三友",
+		"tier": "prismatic",
+		"color": "#9fdec3",
+		"icon": "ink:12",
+		"group": "reserves",
+		"rule": "选中得松、竹、梅各一枚，每局起手整理后可用一枚。松将最多四张数牌换到同一门，竹把三张手牌改成自选顺子，梅把一张手牌变成癞子。每枚整场限用一次。"
 	}
 ]

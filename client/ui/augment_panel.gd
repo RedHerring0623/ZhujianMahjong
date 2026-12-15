@@ -1,12 +1,14 @@
 extends Control
 
 signal chosen(id: int)
+signal reroll_requested(slot: int)
 signal closed
 
 const Augments = preload("res://game/augments.gd")
 const Art = preload("res://ui/art.gd")
 const Phone = preload("res://ui/phone.gd")
 const Choice = preload("res://ui/augment_choice.gd")
+const Reroll = preload("res://ui/augment_reroll.gd")
 const Ink = preload("res://ui/ink.gd")
 const PAGE_SIZE := 3
 const CARD_GAP := 38
@@ -17,6 +19,11 @@ var status: Label
 var online := false
 var local_draft := false
 var offers := []
+var rerolls := []
+var faces: Array[Choice] = []
+var refresh_buttons: Array[Reroll] = []
+var waiting_slot := -1
+var flipping := false
 var ready_count := 0
 var hand_number := 1
 var owned_titles := PackedStringArray()
@@ -66,6 +73,8 @@ func _button(caption: String, rect: Rect2, action: Callable, ink := Art.GOLD) ->
 	return b
 
 func _build_choices() -> void:
+	faces.clear()
+	refresh_buttons.clear()
 	if Phone.active:
 		_label("选择海克斯",Vector2(570,12),Vector2(300,59),43,Ink.PAPER)
 		status = _label("",Vector2(211,72),Vector2(1018,41),25,Art.IVORY)
@@ -92,9 +101,21 @@ func _build_choices() -> void:
 		add_child(choice)
 		choice.set_anchors_and_offsets_preset(PRESET_CENTER, PRESET_MODE_KEEP_SIZE)
 		choice.position.x += (slot - (count - 1) * 0.5) * stride
+		faces.append(choice)
 	if online:
 		if offers.is_empty():
 			_label("已选好，等待其他玩家…", Vector2(400, 392), Vector2(640, 90), 28, Art.IVORY)
+		elif rerolls.size()==count:
+			for slot in count:
+				var b := Reroll.new()
+				b.font = font
+				b.name = "Reroll%d"%slot
+				b.size = Vector2(220,78) if Phone.active else Vector2(186,60)
+				b.position = Vector2(720+(slot-(count-1)*0.5)*stride-b.size.x/2,790 if Phone.active else 752)
+				b.pressed.connect(_request_reroll.bind(slot))
+				refresh_buttons.append(b)
+				add_child(b)
+			_update_inputs()
 		return
 	if Phone.active:
 		_button("上一页",Rect2(428,794,191,78),_change_page.bind(-1)).disabled = page == 0
@@ -122,10 +143,60 @@ func _change_page(step: int) -> void:
 		child.queue_free()
 	_build_choices()
 
+func _update_inputs() -> void:
+	var locked := selecting or waiting_slot>=0
+	for i in faces.size():
+		faces[i].disabled = locked
+		if i<refresh_buttons.size():
+			refresh_buttons[i].present(not rerolls[i],locked,i==waiting_slot,faces[i].accessibility_name)
+
+func _request_reroll(slot: int) -> void:
+	if selecting or waiting_slot>=0 or not rerolls[slot]:
+		return
+	waiting_slot = slot
+	_update_inputs()
+	reroll_requested.emit(slot)
+
+func retry_reroll() -> void:
+	if waiting_slot>=0 and not flipping:
+		waiting_slot = -1
+		_update_inputs()
+
+# Only the changed slot animates. Polls that just update the other players'
+# ready count leave the current flip or confirmation untouched.
+func update_offers(values: Array, flags: Array) -> bool:
+	if offers==values and flags==rerolls:
+		return true
+	if selecting or flipping or values.size()!=faces.size() or flags.size()!=refresh_buttons.size():
+		return false
+	var changed := -1
+	for i in values.size():
+		if int(values[i])!=int(offers[i]):
+			if changed>=0:
+				return false
+			changed = i
+	offers = values.duplicate()
+	rerolls = flags.duplicate()
+	if changed>=0:
+		_flip(changed)
+	else:
+		_update_inputs()
+	return true
+
+func _flip(slot: int) -> void:
+	flipping = true
+	waiting_slot = slot
+	_update_inputs()
+	await faces[slot].reroll_to(int(offers[slot])).finished
+	flipping = false
+	waiting_slot = -1
+	_update_inputs()
+
 func _choose(card: Choice) -> void:
-	if selecting:
+	if selecting or waiting_slot>=0:
 		return
 	selecting = true
+	_update_inputs()
 	for child in get_children():
 		if child is Choice:
 			child.confirm_choice(child == card)

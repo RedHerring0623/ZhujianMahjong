@@ -7,6 +7,14 @@ const LAST_WALL := 8
 const INITIAL := 16
 const PACK_TYPES := {"chow":1, "pung":2, "kong":3, "added":3, "concealed":4}
 
+# Existence only, with the actual winning face. Neither risk checks nor a
+# targeted draw should enumerate all wildcard scoring divisions.
+static func completes(hand: Array, melds: Array, wildcard: int, face: int, self_draw: bool) -> bool:
+	if hand.size() != 13-3*melds.size() or face<0 or face>=34:
+		return false
+	return not McrCalculator.evaluate(PackedInt32Array(hand+[face]),_packs(melds),wildcard,face,
+		SELF_DRAW if self_draw else 0,0,0,0,false,true).is_empty()
+
 # A hypothetical winning joker can represent every possible draw. This asks only
 # about the hand shape, without looking at the hidden wall or other hands.
 static func is_waiting(hand: Array, melds: Array, wildcard: int) -> bool:

@@ -6,6 +6,8 @@ const Phone = preload("res://ui/phone.gd")
 const ListenPicker = preload("res://ui/listen_picker.gd")
 var waiting_self_win := false
 const ItemBar = preload("res://ui/item_bar.gd")
+const Decision = preload("res://ui/augment_decision.gd")
+var decisions := {}
 var item_bar: ItemBar
 const Round = preload("res://game/round.gd")
 const Store = preload("res://game/local_store.gd")
@@ -76,6 +78,8 @@ func _layout_phone() -> void:
 		_refresh()
 
 func _back() -> void:
+	if controls.has_node("AugmentDecision") and controls.get_node("AugmentDecision").cancel():
+		return
 	if fans_open:
 		_toggle_fans()
 	elif rules_open:
@@ -150,7 +154,7 @@ func _view() -> Dictionary:
 		if game.can_see_hand(0,seat):
 			revealed[seat] = game.hands[seat]
 	return {"stage":"finished" if game.phase == Round.Phase.FINISHED else "play", "seat":0,
-		"actor":game.effect_seat if game.phase in [Round.Phase.EXCHANGE,Round.Phase.REFORGE] else game.turn,
+		"actor":game.actor(),"guarded":game.powers.map(func(p): return p.guarded),
 		"bench":game.bench, "wildcard":game.wildcard, "wall":game.wall.size(), "last":game.last_play,
 		"last_river_seat":game.last_river_seat, "counts":game.hands.map(func(h): return h.size()),
 		"revealed":revealed, "melds":game.melds, "rivers":game.rivers, "flowers":game.flowers}
@@ -192,6 +196,7 @@ func _leave_tests() -> void:
 	_refresh()
 
 func _new_hand() -> void:
+	_clear_settlement()
 	pair_selection.clear()
 	tray.game = game
 	bench_target = -1
@@ -265,7 +270,7 @@ func _process(delta: float) -> void:
 		return
 	if motion.kind() != Motion.Kind.IDLE or game.phase == Round.Phase.FINISHED:
 		return
-	if tray.inline_active() or game.phase == Round.Phase.CONVERT:
+	if tray.inline_active() or game.phase in [Round.Phase.CONVERT,Round.Phase.SUIT,Round.Phase.PREPARE,Round.Phase.SUPPLEMENT]:
 		return
 	if game.phase == Round.Phase.STARGAZE:
 		if game.turn != 0:
@@ -273,7 +278,7 @@ func _process(delta: float) -> void:
 			_refresh()
 		return
 	if game.phase == Round.Phase.DISCARD and game.turn == 0:
-		if game.listening(0) and not waiting_self_win:
+		if game.listening(0) and not waiting_self_win and not decisions.get("withdraw",false):
 			_play_listen_tiles([game.drawn] if game.double_draws.is_empty() else game.double_draws, false)
 		return
 	if game.phase == Round.Phase.CLAIM and not local_claims.is_empty():
@@ -356,7 +361,18 @@ func _open_listen(choices: Array) -> void:
 	picker.start(view,choices,_right_draws(),font,_play_listen_tiles.bind(true))
 	_set_hover(-1)
 
-func _play_listen_tiles(tiles: Array, declare: bool) -> void:
+func _decision(cmd: Dictionary) -> void:
+	if cmd.op=="guard":
+		_play_listen_tiles(cmd.tiles,cmd.get("value",0)==1,true)
+		return
+	if cmd.op=="continue_listen":
+		_play_listen_tiles([game.drawn] if game.double_draws.is_empty() else game.double_draws.duplicate(),false)
+		return
+	if Round.Decisions.act(game,0,cmd.op,cmd.get("value",-1),cmd.get("extra",-1),cmd.get("tiles",[]),cmd.get("card",-1)):
+		pair_selection.clear()
+		_refresh()
+
+func _play_listen_tiles(tiles: Array, declare: bool, guard := false) -> void:
 	var values := _hand_values()
 	var sources := []
 	for tile in tiles:
@@ -367,12 +383,13 @@ func _play_listen_tiles(tiles: Array, declare: bool) -> void:
 		else:
 			sources.append(Layout.bench_slot(maxi(0,game.bench.find(tile))))
 	if tiles.size() == 1:
-		_play_discard(tiles[0],sources[0],false,declare)
+		_play_discard(tiles[0],sources[0],false,declare,guard)
 	else:
-		_play_pair(tiles.duplicate(),sources,declare)
+		_play_pair(tiles.duplicate(),sources,declare,guard)
 
-func _play_discard(tile: int, source: Rect2, locked_copy := false, declare := false) -> void:
-	if (game.declare_listen(0,[tile]) if declare else game.discard(tile, -1, locked_copy)):
+func _play_discard(tile: int, source: Rect2, locked_copy := false, declare := false, guard := false) -> void:
+	var ok := Round.Decisions.act(game,0,"guard",int(declare),-1,[tile]) if guard else (game.declare_listen(0,[tile]) if declare else game.discard(tile,-1,locked_copy))
+	if ok:
 		var count: int = game.rivers[game.turn].size()
 		motion.discard(tile, source, Layout.river_slot(game.turn, count - 1, count), game.can_see_hand(0, game.turn), locked_copy)
 		_capture_frame()
@@ -392,8 +409,9 @@ func _discard_pair() -> void:
 		sources.append(source)
 	_play_pair(tiles, sources)
 
-func _play_pair(tiles: Array, sources: Array, declare := false) -> void:
-	if not (game.declare_listen(0,tiles) if declare else game.discard_pair(tiles)):
+func _play_pair(tiles: Array, sources: Array, declare := false, guard := false) -> void:
+	var ok := Round.Decisions.act(game,0,"guard",int(declare),-1,tiles) if guard else (game.declare_listen(0,tiles) if declare else game.discard_pair(tiles))
+	if not ok:
 		return
 	pair_selection.clear()
 	var seat := game.turn
@@ -469,6 +487,9 @@ func _refresh() -> void:
 		child.queue_free()
 	motion.present(_view())
 	var busy := not motion.actions_ready()
+	decisions = {} if busy else Round.Decisions.view(game,0)
+	decisions.merge({"hand":game.hands[0],"locks":game.locked_tiles,"meld_discard":game.meld_discard,
+		"pair":game.double_draws,"wildcard":game.wildcard})
 	if settlement != null:
 		settlement.visible = not choosing_augment and not rules_open and game.phase == Round.Phase.FINISHED
 	local_claims = [] if busy else game.claims(0)
@@ -559,6 +580,7 @@ func _refresh() -> void:
 			item_bar.position = Vector2(705,855)
 			item_bar.size = Vector2(540,40)
 		item_bar.used.connect(func(source, target): game.use_item(source, target); _refresh())
+		Decision.connect_item(item_bar,controls,decisions,_decision)
 		item_bar.selecting.connect(func():
 			for tile in controls.get_children():
 				if tile is HandTile and tile.armed:
@@ -566,6 +588,8 @@ func _refresh() -> void:
 			_set_hover(-1))
 		controls.add_child(item_bar)
 	if busy:
+		return
+	if Decision.pending(controls,decisions,_decision):
 		return
 	if game.phase == Round.Phase.STARGAZE and game.turn == 0:
 		var order := Stargaze.new()
@@ -603,9 +627,13 @@ func _refresh() -> void:
 		actions.append(["过", _resolve.bind({}), false, []])
 	elif game.phase == Round.Phase.DISCARD and game.turn == 0:
 		var choices := game.listen_discards(0)
+		decisions.listen_discards = choices
+		decisions.win = game.can_self_win()
+		for entry in Decision.actions(controls,decisions,_decision):
+			actions.append([entry[0],entry[1],false,[]])
 		if not choices.is_empty():
 			actions.append(["听牌", _open_listen.bind(choices), false, []])
-		if game.can_self_win():
+		if decisions.win:
 			if game.listening(0):
 				waiting_self_win = true
 				var pickup := [game.drawn] if game.double_draws.is_empty() else game.double_draws
@@ -712,6 +740,8 @@ func _make_hand(draggable: bool) -> void:
 		b.playable = not game.listening(0) and game.turn == 0 and game.phase == Round.Phase.DISCARD and motion.kind() == Motion.Kind.IDLE
 		if b.locked and not game.meld_discard:
 			b.playable = false
+		if b.playable:
+			b.risk_mark = Decision.risk_mark(decisions.get("risk",{}),b.tile)
 		if bench_target >= 0 or (game.phase == Round.Phase.CONVERT and motion.kind() == Motion.Kind.IDLE):
 			b.playable = true
 		b.disabled = not (b.playable or draggable)
@@ -850,9 +880,9 @@ func _draw() -> void:
 	elif not local_claims.is_empty():
 		status = "请选择操作"
 	elif game.listening(0):
-		status = "已听牌 · 等待胡牌"
+		status = "已听牌 · 可撤听或继续" if decisions.get("withdraw",false) else "已听牌 · 等待胡牌"
 	elif human_turn:
-		status = "请出牌"
+		status = Decision.risk_hint(decisions.risk) if decisions.has("risk") else "请出牌"
 	elif game.phase == Round.Phase.CLAIM:
 		status = "等待应牌"
 	if Phone.active:
@@ -900,7 +930,7 @@ func _phone_status(status: String, human_turn: bool) -> void:
 			status = "点选五张带入下一盘"
 		elif game.phase == Round.Phase.CONVERT:
 			status = "点选一张牌变为癞子"
-		elif human_turn and not game.listening(0):
+		elif human_turn and not game.listening(0) and not decisions.has("risk"):
 			status = "点选手牌，再点同一张打出" if game.double_draws.is_empty() else "选两张手牌，一起打出"
 	Felt.prompts(self,font,motion.shown.last,status,human_turn or not local_claims.is_empty())
 	var info := "%s · %d 花 · %d 分" % [game.seat_name(0).left(2),game.flowers[0].size(),game.scores[0]]

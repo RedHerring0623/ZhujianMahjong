@@ -109,6 +109,25 @@ func _hover() -> void:
 	motion.tween_property(self, "scale", resting_scale * (1.024 if active else 1.0), 0.14)
 	motion.tween_property(self, "highlight", 1.0 if active else 0.0, 0.14)
 
+# Fold down to a lit edge, swap the illustration and text together, then
+# open with a slight overshoot and a gold sweep across the new face.
+func reroll_to(id: int) -> Tween:
+	disabled = true
+	_animate()
+	Ink.cue(self,Ink.CHOICE_CUE)
+	motion.tween_property(self,"scale",resting_scale*Vector2(0.018,1.045),0.17).set_ease(Tween.EASE_IN)
+	motion.tween_property(self,"highlight",1.0,0.14)
+	motion.tween_callback(_swap_face.bind(id)).set_delay(0.17)
+	motion.tween_property(self,"scale",resting_scale*Vector2(1.03,1.01),0.22).from(resting_scale*Vector2(0.018,1.045)).set_delay(0.17).set_ease(Tween.EASE_OUT)
+	motion.tween_property(self,"scale",resting_scale,0.13).from(resting_scale*Vector2(1.03,1.01)).set_delay(0.39)
+	motion.tween_property(self,"sweep",1.0,0.36).from(0.0).set_delay(0.18)
+	motion.tween_property(self,"highlight",0.0,0.22).from(1.0).set_delay(0.32)
+	return motion
+
+func _swap_face(id: int) -> void:
+	card_id = id
+	present(Cards.CARDS[id],Illustrations.icon(id))
+
 func confirm_choice(selected: bool) -> void:
 	disabled = true
 	_animate()

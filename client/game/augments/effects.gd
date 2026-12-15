@@ -21,9 +21,11 @@ static func power(card: int, previous := {}) -> Dictionary:
 		total += amount
 	return {"augment":card,"active_draws":0,"dance_finished":false,"dance_can_self_draw":false,
 		"exchange_pool":[],"bench":[-1,-1],"locked_tiles":[],"converted_after_pung":false,
-		"bonus":total,"abilities":carried,"item_wait":0,"item_waits":{}}
+		"bonus":total,"abilities":carried,"item_wait":0,"item_waits":{},"probes":[],"guarded":[],
+		"listen_draw":-1,"active_pickup":false}
 
 static func restore(power_data: Dictionary, cards: Array) -> void:
+	power_data.merge({"probes":[],"guarded":[],"listen_draw":-1,"active_pickup":false})
 	if not power_data.has("bonus"):
 		power_data.bonus = 0
 	if not power_data.has("abilities"):
@@ -42,7 +44,7 @@ static func restore(power_data: Dictionary, cards: Array) -> void:
 			power_data.item_waits[id] = Cards.trait_for(id,"item").cooldown
 
 static func bonus_for(p: Dictionary, card: int) -> int:
-	if not Cards.has(card,"add_bonus"):
+	if not Cards.has(card,"add_bonus") and not Cards.has(card,"collect_lines"):
 		return 0
 	var state: Dictionary = p.get("abilities",{}).get(card,{})
 	return int(p.get("bonus",0)) if state.is_empty() else state.round_bonus+state.match_bonus
@@ -69,14 +71,30 @@ static func item_status(g, seat: int, card: int, wait: int) -> int:
 		return -1
 	if wait > 0:
 		return wait
-	if not matches(g,seat,item.get("if",{}),{},card):
+	if not affordable(g,seat,card,item):
 		return -2
 	if item.kind == "echo" and Item.last(g.rivers[seat]) in [-1,g.wildcard]:
 		return -2
-	for name in item.get("cost",{}):
-		if counter(p,card,name) < item.cost[name]:
-			return -2
+	if item.get("drawn_only",false) and not p.active_pickup:
+		return -2
 	return wait
+
+static func affordable(g, seat: int, card: int, effect: Dictionary) -> bool:
+	if not matches(g,seat,effect.get("if",{}),{},card):
+		return false
+	for name in effect.get("cost",{}):
+		if counter(g.powers[seat],card,name) < effect.cost[name]:
+			return false
+	return true
+
+static func used_targets(p: Dictionary, card: int, e: Dictionary) -> Array:
+	return p.get("abilities",{}).get(card,{}).get("seen",{}).get(e.index,{}).keys()
+
+static func mark_target(p: Dictionary, card: int, e: Dictionary, face: int) -> void:
+	var state := _state(p,card)
+	if not state.seen.has(e.index):
+		state.seen[e.index] = {}
+	state.seen[e.index][face] = true
 
 static func consume(p: Dictionary, card: int, effect: Dictionary) -> void:
 	var state := _state(p,card)
@@ -98,8 +116,26 @@ static func progress_for(owned, p: Dictionary) -> Dictionary:
 		var lines := PackedStringArray()
 		if Cards.has(id,"final_exchange"):
 			lines.append("已停摸" if p.get("dance_finished",false) else "%s %d / %d 摸" % [Cards.CARDS[id].title,p.get("active_draws",0),Cards.trait_for(id,"final_exchange").draw])
-		if Cards.has(id,"add_bonus"):
+		var collection := Cards.trait_for(id,"collect_lines")
+		if Cards.has(id,"add_bonus") or not collection.is_empty():
 			lines.append("累计 +%d 番" % bonus_for(p,id))
+		if not collection.is_empty():
+			var values := used_targets(p,id,collection)
+			values.sort()
+			var marks := PackedStringArray()
+			for value in values:
+				marks.append(str(value%9+1)+(["万","筒","条"][value/9] if collection.get("same_suit",false) else ""))
+			if not marks.is_empty():
+				lines.append("已打 "+" ".join(marks))
+		for action in ["item","withdraw_listen","risk"]:
+			var e := Cards.trait_for(id,action)
+			if e.has("limit"):
+				var label := "横放" if action=="risk" else ("撤听" if action=="withdraw_listen" else "可用")
+				lines.append("%s %d 次" % [label,e.limit-spent(p,id,e)])
+		if Cards.has(id,"winning_draw") and p.get("listening",false):
+			var draw := Cards.trait_for(id,"winning_draw")
+			var left: int = draw.draw-(p.get("active_draws",0)-p.get("listen_draw",0))
+			lines.append("还需 %d 摸"%left if left>0 and not spent(p,id,draw) else "已触发")
 		for name in Cards.CARDS[id].counters:
 			lines.append("%s %d" % [name,counter(p,id,name)])
 		var chow := Cards.trait_for(id,"chow_from")
@@ -107,6 +143,39 @@ static func progress_for(owned, p: Dictionary) -> Dictionary:
 			lines.append("跨位吃牌剩 %d 次" % (chow.limit-spent(p,id,chow)))
 		if not lines.is_empty():
 			result[str(id)] = " · ".join(lines)
+	return result
+
+static func allowed_suits(g, seat: int) -> Array:
+	var suits := [0,1,2]
+	for card in g.cards_for(seat):
+		if Cards.REPLACED_SUITS.has(card):
+			suits.erase(Cards.REPLACED_SUITS[card])
+	return suits
+
+static func _pairs(g, seat: int, e: Dictionary) -> Array:
+	var faces := range(34)
+	var pattern: String = e.get("pattern","")
+	var result := []
+	if pattern == "same_rank":
+		var ranks := range(9)
+		if g.wildcard >= 0 and g.wildcard < 27:
+			ranks.erase(g.wildcard%9)
+		var r: int = ranks[g.rng.randi_range(0,ranks.size()-1)]
+		faces = [r,r+9,r+18]
+	elif pattern == "consecutive":
+		var base: int = g.powers[seat].pair_suit*9
+		var starts := []
+		for i in range(base,base+10-e.count):
+			if g.wildcard < i or g.wildcard >= i+e.count:
+				starts.append(i)
+		var first: int = starts[g.rng.randi_range(0,starts.size()-1)]
+		faces = range(first,first+e.count)
+	elif pattern == "natural":
+		var suits := allowed_suits(g,seat)
+		faces = faces.filter(func(f): return f!=g.wildcard and (f>=27 or f/9 in suits))
+	for i in e.count:
+		var face: int = faces.pop_front() if pattern in ["same_rank","consecutive"] else faces.pop_at(g.rng.randi_range(0,faces.size()-1))
+		result.append_array([face,face])
 	return result
 
 static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
@@ -133,10 +202,7 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 						for i in e.count:
 							group.append(face)
 					"give_pairs":
-						var faces := range(34)
-						for i in e.count:
-							var face: int = faces.pop_at(g.rng.randi_range(0,faces.size()-1))
-							group.append_array([face,face])
+						group = _pairs(g,seat,e)
 					"give_suit":
 						var first: int = e.suit*9
 						for i in e.count:
@@ -150,6 +216,11 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 			for e in Cards.hooks(card,"after_deal"):
 				if e.action in ["exchange","reforge"]:
 					g.opening_queue.append([seat,card])
+	# All normal opening exchanges precede any paid opening edits.
+	for seat in 4:
+		for card in g.cards_for(seat):
+			if Cards.has(card,"prepare"):
+				g.opening_queue.append([seat,card,"prepare"])
 
 static func matches(g, seat: int, conditions: Dictionary, info: Dictionary, card: int) -> bool:
 	for key in conditions:
@@ -204,9 +275,33 @@ static func others(g, seat: int, event: String, info := {}) -> void:
 static func flower(g, seat: int) -> void:
 	emit(g,seat,"on_flower")
 	others(g,seat,"on_other_flower")
+	for owner in 4:
+		emit(g,owner,"on_table_flower",{"source":seat})
+
+static func _collect(p: Dictionary, card: int, e: Dictionary, tiles: Array) -> void:
+	var total := 0
+	for tile in tiles:
+		if tile < 27:
+			mark_target(p,card,e,tile if e.get("same_suit",false) else tile%9)
+	var seen := used_targets(p,card,e)
+	for suit in (3 if e.get("same_suit",false) else 1):
+		for line in e.lines:
+			if line.all(func(rank): return seen.has(9*suit+rank-1)):
+				total += e.value
+	var state := _state(p,card)
+	var gained: int = mini(total,e.max)-state.counts.get(e.index,0)
+	state.counts[e.index] = mini(total,e.max)
+	state.round_bonus += gained
+	p.bonus += gained
 
 static func _run(g, seat: int, card: int, event: String, info: Dictionary) -> void:
 	for e in Cards.hooks(card,event):
+		if e.action == "collect_lines":
+			_collect(g.powers[seat],card,e,info.tiles)
+		elif e.action == "clear_bonus" and matches(g,seat,e.get("if",{}),info,card):
+			var state := _state(g.powers[seat],card)
+			g.powers[seat].bonus -= state.match_bonus
+			state.match_bonus = 0
 		if e.action not in ["add_bonus","add_counter","random_wildcard"]:
 			continue
 		if e.get("per_tile",false):
@@ -266,7 +361,10 @@ static func _trigger(g, seat: int, card: int, e: Dictionary, info: Dictionary) -
 
 static func discard(g, tiles: Array, declared: bool) -> void:
 	var info := {"tiles":tiles,"tile":tiles[0]}
+	g.powers[g.turn].probes.clear()
+	g.powers[g.turn].active_pickup = false
 	if declared:
+		g.powers[g.turn].listen_draw = g.powers[g.turn].active_draws
 		emit(g,g.turn,"on_listen",info)
 		others(g,g.turn,"on_other_listen")
 	emit(g,g.turn,"on_discard",info)

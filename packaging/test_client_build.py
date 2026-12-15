@@ -59,6 +59,7 @@ class ClientBuildTest(unittest.TestCase):
         self.assertTrue((project / "tests/local_room_test.gd").is_file())
         self.assertTrue((project / "game/augments/catalog.json").is_file())
         self.assertTrue((project / "game/augments/rules.json").is_file())
+        self.assertTrue((project / "game/augments/draft.json").is_file())
         self.assertTrue((project / "ui/augment_gallery.gd").is_file())
         self.assertFalse(list(project.rglob("*augment_editor*")))
         self.assertFalse((project / "mods").exists())

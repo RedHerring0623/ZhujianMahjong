@@ -23,13 +23,25 @@ func _load_copies() -> void:
 	var definitions: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Cards.RULES))
 	# Use the actual pack size limit. Separate runs with different catalog sizes
 	# so an old extra manifest cannot introduce duplicate cards after a rollback.
-	var directory := ROOT+"/%d" % rows.size()
-	for start in range(0,rows.size(),Cards.Packs.MAX_PACK_CARDS):
-		var pack := "mirror_%d" % start
+	# Group names are pack-scoped. Never split a family at the 32-card boundary.
+	var groups := {}
+	for row in rows:
+		var key: String = row.get("group",":"+row.key)
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(row)
+	var batches := [[]]
+	for group in groups.values():
+		if batches.back().size()+group.size()>Cards.Packs.MAX_PACK_CARDS:
+			batches.append([])
+		batches.back().append_array(group)
+	var directory := ROOT+"/%d-%d" % [rows.size(),batches.size()]
+	for index in batches.size():
+		var pack := "mirror_%d" % index
 		var folder := directory+"/"+pack+"/"
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder+"augments"))
 		var manifest := {"id":pack,"version":"1","api_version":Cards.Packs.API,"name":"规则对照","augments":[]}
-		for row in rows.slice(start,start+Cards.Packs.MAX_PACK_CARDS):
+		for row in batches[index]:
 			var id := int(row.id)
 			var path := "augments/%s.json" % row.key
 			manifest.augments.append(path)

@@ -2,6 +2,7 @@ extends HBoxContainer
 
 signal used(source: int, target: int)
 signal selecting
+signal choose
 
 const Ink = preload("res://ui/ink.gd")
 const Phone = preload("res://ui/phone.gd")
@@ -77,6 +78,10 @@ func _draw() -> void:
 		Ink.panel(self,Rect2(Vector2.ZERO,size).grow(8),Ink.INK,Ink.GOLD)
 
 func _toggle() -> void:
+	if Cards.item_kind(card)=="choice":
+		selecting.emit()
+		choose.emit()
+		return
 	active = not active
 	source = -1
 	suits.hide()

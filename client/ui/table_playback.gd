@@ -173,6 +173,7 @@ func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
 				slot.position = old.position.lerp(slot.position,smoothstep(0.12,Meld.LAND,elapsed/queue[0].duration))
 			Art.meld_faces(canvas,slot.position,slot.size,groups[i].tiles,groups[i].kind=="concealed",hovered_face)
 		var river: Array = shown.rivers[owner]
+		var guarded := PackedInt32Array(shown.guarded[owner]) if shown.has("guarded") else PackedInt32Array()
 		var settled := river.size()
 		if kind() == Kind.DISCARD and owner == int(shown.last_river_seat):
 			settled -= 1 if queue[0].companion.is_empty() else 2
@@ -183,4 +184,12 @@ func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
 				var old := Layout.river_slot(seat,i if i < source.index else i + 1,source.count)
 				var slide := smoothstep(0.25,Meld.LAND,elapsed / queue[0].duration)
 				rect = Rect2(old.position.lerp(rect.position,slide),old.size.lerp(rect.size,slide))
-			Art.public_face(canvas,rect,river[i],hovered_face)
+			if guarded.has(i):
+				canvas.draw_set_transform(rect.get_center(),-PI/2)
+				var extent := rect.size*minf(1.0,rect.size.x/rect.size.y)
+				var sideways := Rect2(-extent/2,extent)
+				Art.public_face(canvas,sideways,river[i],hovered_face)
+				canvas.draw_rect(sideways,Ink.GOLD,false,1.5,true)
+				canvas.draw_set_transform(Vector2.ZERO)
+			else:
+				Art.public_face(canvas,rect,river[i],hovered_face)

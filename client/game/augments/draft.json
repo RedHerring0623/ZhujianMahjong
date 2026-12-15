@@ -1,0 +1,31 @@
+{
+	"first": {
+		"silver": 25,
+		"gold": 65,
+		"prismatic": 10
+	},
+	"silver": {
+		"silver_gold": 17.9,
+		"silver_prismatic": 17.9,
+		"gold_gold": 42.9,
+		"gold_prismatic": 17.9,
+		"prismatic_prismatic": 3.6
+	},
+	"gold": {
+		"silver_gold": 25.4,
+		"silver_prismatic": 2.8,
+		"gold_gold": 31,
+		"gold_prismatic": 16.8,
+		"prismatic_silver": 8.5,
+		"prismatic_gold": 14.1,
+		"prismatic_prismatic": 1.4
+	},
+	"prismatic": {
+		"silver_gold": 40,
+		"silver_prismatic": 10,
+		"gold_gold": 20,
+		"gold_prismatic": 10,
+		"prismatic_gold": 10,
+		"prismatic_prismatic": 10
+	}
+}

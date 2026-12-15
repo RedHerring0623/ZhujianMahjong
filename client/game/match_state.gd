@@ -3,10 +3,12 @@ extends RefCounted
 const Round = preload("res://game/round.gd")
 const Cards = preload("res://game/augments.gd")
 const Item = preload("res://game/augments/item.gd")
+const DecisionBot = preload("res://game/augments/decision_bot.gd")
+const Draft = preload("res://game/augments/draft.gd")
 const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_scores","dealer","number",
 	"turn","phase","drawn","offered","rob_kong","kong_draw","opening_draw","winner","winning_tile","winning_river_index",
 	"wildcard","winning_score","result","payment","last_play","last_river_seat","powers","opening_queue",
-	"effect_seat","effect_card","augment_pools","meld_discard","multiplayer_names","double_draws","offered_pair","supplement_for_pair"]
+	"effect_seat","effect_card","augment_pools","meld_discard","multiplayer_names","double_draws","offered_pair","supplement_for_pair","pending_carry"]
 var game := Round.new()
 const DRAFT_HANDS := 3
 var total_hands := 5
@@ -14,6 +16,7 @@ var ruleset := Cards.signature
 var restore_error := ""
 var stage := "draft"
 var offers := []
+var draft_data := Draft.initial(game)
 var picked := [-1,-1,-1,-1]
 var replies := {}
 var divisions := {}
@@ -62,7 +65,7 @@ func _record(kind: String, owner: int, detail := {}) -> void:
 
 func _board(seat: int) -> Dictionary:
 	var power: Dictionary = game.powers[seat]
-	var actor := game.effect_seat if game.phase in [Round.Phase.EXCHANGE, Round.Phase.REFORGE] else game.turn
+	var actor := game.actor()
 	var own_draw := game.phase == Round.Phase.DISCARD and game.turn == seat
 	var revealed := [[], [], [], []]
 	var seat_cards := []
@@ -76,7 +79,7 @@ func _board(seat: int) -> Dictionary:
 			waits[str(card)] = game.item_wait(seat,card)
 	return {"seat_cards":seat_cards,"listening":game.listening(seat),"item_waits":waits,"progress":Round.Effects.progress(game,seat),"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
 		"hand":game.hands[seat],"counts":game.hands.map(func(h): return h.size()),
-		"rivers":game.rivers,"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
+		"rivers":game.rivers,"guarded":game.powers.map(func(p): return p.guarded),"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
 		"wildcard":game.wildcard,"wall":game.wall.size(),"last":game.last_play,
 		"last_river_seat":game.last_river_seat,"turn":game.turn,"actor":actor,"phase":game.phase,
 		"drawn":game.drawn if own_draw else -1,"pair":game.double_draws if own_draw else [],
@@ -86,28 +89,24 @@ func _board(seat: int) -> Dictionary:
 func start(names: Array) -> void:
 	game.multiplayer_names = names
 	game.rng.randomize()
+	draft_data = Draft.initial(game)
 	draft()
+
+func _catalog() -> Array:
+	return Cards.official_ids if ruleset.is_empty() else Cards.CARDS.keys()
 
 func draft() -> void:
 	stage = "draft"
-	offers.clear()
 	picked.fill(-1)
 	replies.clear()
-	for seat in range(4):
-		var deck := Cards.official_ids.duplicate() if ruleset.is_empty() else Cards.CARDS.keys()
-		if total_hands > DRAFT_HANDS:
-			deck = deck.filter(func(card): return Cards.can_add(game.cards_for(seat),card))
-		var three := []
-		for i in range(3):
-			three.append(deck.pop_at(game.rng.randi_range(0, deck.size()-1)))
-		offers.append(three)
+	offers = Draft.deal(game,_catalog(),total_hands>DRAFT_HANDS,draft_data)
 
 # Private checkpoint for the referee. Keep integers (including RNG state) lossless.
 func save() -> String:
 	var fields := {}
 	for key in FIELDS:
 		fields[key] = game.get(key)
-	return Marshalls.variant_to_base64([fields, game.rng.state, stage, offers, picked, replies, divisions, carried, history, total_hands,ruleset])
+	return Marshalls.variant_to_base64([fields, game.rng.state, stage, offers, picked, replies, divisions, carried, history, total_hands,ruleset,draft_data])
 
 func restore(data: String) -> bool:
 	restore_error = ""
@@ -119,6 +118,7 @@ func restore(data: String) -> bool:
 		restore_error = "扩展包缺失或版本不符，请恢复开局时的扩展包并重启。原存档已保留。"
 		return false
 	ruleset = required
+	game.pending_carry = []
 	for key in FIELDS:
 		if saved[0].has(key):
 			game.set(key, saved[0][key])
@@ -133,6 +133,7 @@ func restore(data: String) -> bool:
 	carried = saved[7]
 	history = saved[8]
 	total_hands = int(saved[9]) if saved.size() > 9 else 3
+	draft_data = saved[11] if saved.size()>11 else Draft.initial(game,offers)
 	if not saved[0].has("effect_card"):
 		game.effect_card = game.powers[game.effect_seat].augment
 		game.opening_queue = game.opening_queue.map(func(seat): return [seat,game.powers[seat].augment])
@@ -154,13 +155,22 @@ func _start_hand() -> void:
 	stage = "play"
 
 func move(seat: int, cmd: Dictionary) -> bool:
+	if seat<0 or seat>3 or not cmd.get("op") is String or not cmd.get("tiles",[]) is Array or cmd.get("tiles",[]).size()>7:
+		return false
+	for key in ["value","extra","card"]:
+		if not Cards.Spec.integer(cmd.get(key,-1),-1000000,100000+0x0fffffff):
+			return false
 	var op: String = cmd.op
 	var value := int(cmd.get("value", -1))
 	var extra := int(cmd.get("extra", -1))
 	var tiles := []
 	for item in cmd.get("tiles", []):
+		if not Cards.Spec.integer(item,0,33):
+			return false
 		tiles.append(int(item))
 	if stage == "draft":
+		if op=="reroll" and picked[seat]==-1:
+			return Draft.reroll(game,_catalog(),total_hands>DRAFT_HANDS,draft_data,seat,offers[seat],value)
 		if op != "pick" or picked[seat] != -1 or not offers[seat].has(value):
 			return false
 		picked[seat] = value
@@ -189,6 +199,9 @@ func move(seat: int, cmd: Dictionary) -> bool:
 		return false
 	if op == "bench":
 		return game.set_bench(value,extra,seat)
+	var id := int(cmd.get("card",-1))
+	if op in ["choose_suit","prepare","skip_prepare","supplement","probe","guard","withdraw","continue_listen"] or (op=="item" and Cards.item_kind(id)=="choice"):
+		return Round.Decisions.act(game,seat,op,value,extra,tiles,id)
 	if game.listening(seat) and game.phase == Round.Phase.DISCARD and game.turn == seat:
 		if op == "skip_win":
 			return game.can_self_win() and game.discard_pickup()
@@ -268,7 +281,7 @@ func _hand_result() -> Dictionary:
 func run_bots(bots: Array) -> Dictionary:
 	while true:
 		var pending := advance(bots)
-		if stage == "play" and game.phase == Round.Phase.DISCARD and game.listening(game.turn) and not game.can_self_win():
+		if stage == "play" and game.phase == Round.Phase.DISCARD and game.listening(game.turn) and not game.can_self_win() and not Round.Decisions.can_withdraw(game,game.turn):
 			if not game.discard_pickup():
 				return {"error":"自动摸切失败"}
 			continue
@@ -292,6 +305,8 @@ func bot_command(seat: int) -> Dictionary:
 		return {"op":"next","tiles":pool.slice(0,5) if pool.size() >= 5 else []}
 	if stage != "play":
 		return {}
+	if game.phase in [Round.Phase.SUIT,Round.Phase.PREPARE,Round.Phase.SUPPLEMENT]:
+		return DecisionBot.mandatory(game,seat)
 	if game.phase in [Round.Phase.REFORGE, Round.Phase.EXCHANGE]:
 		if game.effect_seat != seat:
 			return {}
@@ -311,20 +326,29 @@ func bot_command(seat: int) -> Dictionary:
 		Round.Phase.DISCARD:
 			if game.can_self_win(Round.BOT_MIN_FAN):
 				return {"op":"win"}
+			if game.listening(seat):
+				if game.can_self_win():
+					return {"op":"skip_win"}
+				if Round.Decisions.can_withdraw(game,seat):
+					return {"op":"withdraw"} if game.wall.size()>12 else {"op":"continue_listen"}
+				return {}
 			var kongs := game.bot_kongs()
 			if not kongs.is_empty():
 				return {"op":"kong","value":game.own_kongs().find(kongs[0])}
 			var first := game.bot_discard()
 			for card in game.cards_for(seat):
-				if not Cards.ITEMS.has(card) or game.item_wait(seat,card) != 0 or first == game.wildcard:
+				if not Cards.ITEMS.has(card) or game.item_wait(seat,card) != 0:
+					continue
+				if Cards.item_kind(card)=="choice":
+					var edit := DecisionBot.edit(game,seat,Round.Edits.context(game,seat,card))
+					if not edit.is_empty():
+						return edit
 					continue
 				var hand: Array = game.hands[seat]
 				var cmd := Item.bot(Cards.item_kind(card),card,hand,hand.find(first),game.wildcard,game.rivers[seat])
 				if not cmd.is_empty():
 					return cmd
-			if not game.double_draws.is_empty():
-				return {"op":"discard_pair","tiles":[first,game.bot_discard(first)]}
-			return {"op":"discard","value":first}
+			return DecisionBot.discard(game,seat,first)
 	return {}
 
 func view(seat: int, pending: Variant = null) -> Dictionary:
@@ -332,7 +356,8 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 	var v := {"stage":stage,"total_hands":total_hands,"cards":g.cards_for(seat).duplicate(),"seat":seat,"number":g.number,"scores":g.scores,"history":history,"events":events[seat]}
 	if stage == "draft":
 		v.number += 1
-		v.offers = offers[seat] if picked[seat] == -1 else []
+		v.offers = offers[seat].duplicate() if picked[seat] == -1 else []
+		v.rerolls = Draft.available(draft_data,seat,v.offers)
 		if picked[seat] >= 0:
 			if total_hands == 3: v.cards.clear()
 			v.cards.append(picked[seat])
@@ -352,9 +377,10 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 	var choices: Array = []
 	if g.phase == Round.Phase.CLAIM and not replies.has(seat):
 		choices = g.claims(seat) if pending == null else pending.get(seat, [])
-	var actor: int = g.effect_seat if g.phase in [Round.Phase.EXCHANGE, Round.Phase.REFORGE] else g.turn
+	var actor: int = g.actor()
 	var my_discard: bool = actor == seat and g.phase == Round.Phase.DISCARD
 	v.merge(_board(seat))
+	v.merge(Round.Decisions.view(g,seat))
 	v.merge({"offered":g.offered,"meld_discard":g.meld_discard,"bench":power.bench,"pool":power.exchange_pool,
 		"needs_draw":actor==seat and g.phase==Round.Phase.EXCHANGE and g.needs_exchange_draw(),
 		"claims":choices,"kongs":g.own_kongs() if my_discard else [],"win":my_discard and g.can_self_win()})
