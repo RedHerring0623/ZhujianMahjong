@@ -126,7 +126,7 @@ func _can_drop(_pos: Vector2, data: Variant, dest: Area, face: int, index: int) 
 				return staged.size() < selection_limit() and hand_pool().count(data.face) > staged.count(data.face)
 			return data.area == Area.SELECTION and dest == Area.HAND
 		Round.Phase.DISCARD, Round.Phase.CLAIM:
-			return data.area == Area.HAND and dest == Area.BENCH and game.has_card(0,Augments.Id.PANDORA) and not game.listening(0)
+			return data.area == Area.HAND and dest == Area.BENCH and game.has_ability(0,"bench") and not game.listening(0)
 	return false
 
 func _drop(pos: Vector2, data: Variant, dest: Area, face: int, index: int) -> void:

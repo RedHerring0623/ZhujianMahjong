@@ -86,12 +86,12 @@ func show_meld(seat: int, index: int, caption: String, meld: Dictionary, slot: R
 		"tiles": meld.tiles.duplicate(), "concealed": meld.kind == "concealed"})
 
 func show_augment(id: int, caption: String, before: Array, after: Array) -> void:
-	if id == Augments.Id.PANDORA and after.is_empty() and caption.ends_with("备战席 · 轮转"):
+	if Augments.has(id,"bench") and after.is_empty() and caption.ends_with("备战席 · 轮转"):
 		var full_title: String = Augments.CARDS[id].title + " · 轮转"
 		if not caption.ends_with(full_title):
 			caption = caption.trim_suffix("备战席 · 轮转") + full_title
 	queue.append({"kind": Kind.AUGMENT, "duration": 1.35, "id": id, "caption": caption,
-		"before": before.duplicate(), "after": after.duplicate()})
+		"before": before.duplicate(), "after": after.duplicate(),"bench":Augments.has(id,"bench") and (caption.is_empty() or caption.ends_with(" · 轮转"))})
 
 func _play(clip: AudioStream, pitch := 1.0, gain := -7.0) -> void:
 	landing.stream = clip
@@ -163,8 +163,8 @@ func _draw() -> void:
 func _draw_augment(event: Dictionary, t: float) -> void:
 	var ink: Color = Augments.CARDS[event.id].color
 	var count: int = event.after.size()
-	if event.id == Augments.Id.PANDORA and count > 0:
-		Pandora.paint(self,font,bench_flips,wildcard,t)
+	if event.get("bench",false) and count > 0:
+		Pandora.paint(self,font,bench_flips,wildcard,t,event.id)
 		return
 	# Only animate information recorded for this viewer. Other seats can get a
 	# caption without any tiles, even when the same effect changes our own hand.
@@ -186,20 +186,22 @@ func _draw_augment(event: Dictionary, t: float) -> void:
 	for i in range(18):
 		var pos := Vector2(image.position.x+image.size.x*(0.5+0.42*sin(i*97)),image.end.y-image.size.y*fposmod(i*0.68+t,1.0))
 		Ink.diamond(self,pos,2,Color(Ink.PAPER,alpha*0.82))
+	var rise: bool = Augments.trait_for(event.id,"give_tiles").get("animation","") == "rise"
+	var exchange := Augments.has(event.id,"final_exchange")
 	for i in range(count):
 		var u := clampf((t - 0.18 * i / maxi(1,count - 1)) / 0.70, 0, 1)
 		var slot := Layout.augment_slot(i,count)
 		var target := slot.get_center()+shift+Vector2(image.size.x/2,0)
 		var tile: int = event.after[i]
 		var size := slot.size
-		if event.id == Augments.Id.DRAGONS:
+		if rise:
 			target.y -= sin(u * PI) * 14
 			size *= 0.62 + 0.38 * u
-		elif event.id == Augments.Id.LAST_DANCE:
+		elif exchange:
 			target = Layout.WALL.lerp(target, ease(u, 0.38))
 		var face := Rect2(target - size / 2, size)
 		var flip := 1.0
-		if not event.before.is_empty() and event.id not in [Augments.Id.DRAGONS,Augments.Id.LAST_DANCE]:
+		if not event.before.is_empty() and not rise and not exchange:
 			flip = 0.5+absf(u-0.5)
 			if u < 0.5:
 				tile = event.before[i]

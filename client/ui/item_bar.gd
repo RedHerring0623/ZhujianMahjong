@@ -88,17 +88,17 @@ func _toggle() -> void:
 	queue_redraw()
 
 func select_tile(index: int, face: int, wildcard: int) -> void:
-	if card != Cards.Id.CHEF and face == wildcard:
+	if Cards.item_kind(card) != "suit" and face == wildcard:
 		prompt.text = "请选择非癞子手牌"
 		return
-	if card == Cards.Id.FORGE:
+	if Cards.item_kind(card) == "wildcard":
 		used.emit(index, -1)
-	elif card == Cards.Id.COPY and source >= 0:
+	elif Cards.item_kind(card) == "copy" and source >= 0:
 		if index != source:
 			used.emit(source, index)
 		else:
 			prompt.text = "请选择另一张手牌作为复制目标"
 	else:
 		source = index
-		suits.visible = card == Cards.Id.CHEF
+		suits.visible = Cards.item_kind(card) == "suit"
 		prompt.text = "选择目标类别" if suits.visible else "选择要复制的另一张手牌"

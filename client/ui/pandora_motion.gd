@@ -27,10 +27,10 @@ static func turn(slot: int, t: float) -> float:
 	# Read the old face first. Stagger by physical slot so both results can be followed.
 	return smoothstep(0.20 + slot * 0.065, 0.62 + slot * 0.065, t)
 
-static func paint(canvas: CanvasItem, font: Font, flips: Dictionary, wildcard: int, t: float) -> void:
+static func paint(canvas: CanvasItem, font: Font, flips: Dictionary, wildcard: int, t: float, id: int) -> void:
 	if flips.is_empty():
 		return
-	var card: Dictionary = Cards.CARDS[Cards.Id.PANDORA]
+	var card: Dictionary = Cards.CARDS[id]
 	var ink: Color = card.color
 	var strength := (0.5 + 0.5 * smoothstep(0,0.12,t)) * (1 - smoothstep(0.78,1,t))
 	var caption := PackedStringArray()

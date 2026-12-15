@@ -86,7 +86,7 @@ func present(live: Dictionary) -> void:
 		_remember_river(live)
 	shown = live if actions_ready() else queue[0].get("view", live)
 	bench_flips = {}
-	if kind() == Kind.AUGMENT and queue[0].id == Augments.Id.PANDORA and not queue[0].after.is_empty():
+	if kind() == Kind.AUGMENT and queue[0].get("bench",false) and not queue[0].after.is_empty():
 		var bench: Array = shown.get("bench",[])
 		bench_flips = Pandora.changes(bench,queue[0].before,queue[0].after)
 		# Returning a tile stays available even during an earlier animation.

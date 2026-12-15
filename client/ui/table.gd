@@ -172,6 +172,9 @@ func _start_test(id: int) -> void:
 		game = Round.new()
 		game.rng.randomize()
 		_connect_round(game)
+	# A fresh selection replaces the complete trial build, including match bonuses.
+	game.augment_pools[0].clear()
+	game.powers[0].abilities.clear()
 	game.augment = id
 	choosing_augment = false
 	_new_hand()
@@ -540,7 +543,7 @@ func _refresh() -> void:
 		else:
 			_button("跳过动画",Settlement.next_button(),settlement.finish)
 		return
-	var has_bench := game.has_card(0,Augments.Id.PANDORA)
+	var has_bench := game.has_ability(0,"bench")
 	var can_store := has_bench and not busy and not game.listening(0) and game.phase in [Round.Phase.DISCARD,Round.Phase.CLAIM]
 	var draggable := can_store or (not busy and not game.listening(0) and tray.inline_active())
 	if draggable or has_bench:
@@ -565,6 +568,7 @@ func _refresh() -> void:
 		return
 	if game.phase == Round.Phase.STARGAZE and game.turn == 0:
 		var order := Stargaze.new()
+		order.caption = Augments.title_for(game.cards_for(0),"reorder","观星")
 		order.tiles = game.wall_preview()
 		order.wildcard = game.wildcard
 		order.confirmed.connect(func(indices): game.confirm_stargaze(indices); _refresh())
@@ -655,7 +659,7 @@ func _right_draws() -> Array:
 		return []
 	if game.hands[0].count(game.drawn) <= game.bench.count(game.drawn):
 		return []
-	var separate_single := game.drawn != game.wildcard or game.augment == Augments.Id.HEROIC
+	var separate_single := game.drawn != game.wildcard or game.has_ability(0,"double_draw")
 	return Layout.right_draws(game.hands[0], game.drawn, game.double_draws, game.supplement_for_pair, separate_single)
 
 func _hand_values(right: Array = _right_draws()) -> Array:
@@ -718,7 +722,7 @@ func _make_hand(draggable: bool) -> void:
 		b.pressed.connect(_discard.bind(b))
 		if draggable:
 			tray.bind_tile(b,AugmentTray.Area.HAND,b.tile)
-		elif game.has_card(0,Augments.Id.PANDORA):
+		elif game.has_ability(0,"bench"):
 			tray.bind_tile(b,AugmentTray.Area.HAND,-1)
 		controls.add_child(b)
 		if draggable:
@@ -835,11 +839,11 @@ func _draw() -> void:
 	elif game.phase == Round.Phase.EXCHANGE:
 		status = Augments.CARDS[game.augment].title + " · 换牌中"
 	elif game.phase == Round.Phase.STARGAZE:
-		status = "观星 · 排列牌墙顶"
+		status = Augments.CARDS[game.augment].title+" · 排列牌墙顶"
 	elif game.phase == Round.Phase.CARRY:
-		status = "路径依赖 · 留牌"
+		status = Augments.CARDS[game.augment].title+" · 留牌"
 	elif game.phase == Round.Phase.CONVERT:
-		status = "值得等待 · 选牌"
+		status = Augments.CARDS[game.augment].title+" · 选牌"
 	elif game.phase == Round.Phase.REFORGE:
 		status = "起手变形"
 	elif not local_claims.is_empty():
@@ -857,12 +861,11 @@ func _draw() -> void:
 		return
 	Felt.prompts(self,font,motion.shown.last,status,human_turn or not local_claims.is_empty())
 	Art.label(self, heading, Vector2(55, 725), "我的手牌", 30, CREAM)
-	if game.has_card(0,Augments.Id.PANDORA) and motion.bench_flips.is_empty():
+	if game.has_ability(0,"bench") and motion.bench_flips.is_empty():
 		Art.label(self,font,Vector2(43,755),"备战席",15,Art.DIM)
-	if game.augment == Augments.Id.LAST_DANCE and game.phase != Round.Phase.EXCHANGE:
-		Art.label(self,font,Vector2(640,722),"已停摸 · 仍可应牌" if game.dance_finished else "最后一舞  %d / 8" % game.active_draws,17,Art.GOLD)
-	if game.augment in [Augments.Id.SOLO, Augments.Id.GLUTTON]:
-		Art.label(self,font,Vector2(640,722),"本局累计 +%d 番" % game.powers[0].bonus,17,Art.GOLD)
+	if normal_game and game.phase != Round.Phase.EXCHANGE:
+		var progress := Round.Effects.progress(game,0)
+		Art.label(self,font,Vector2(670,722),progress.get(str(game.augment),""),17,Art.GOLD)
 	Art.label(self, font, Vector2(205, 723), "%s · %d 花 · %d 分" % [game.seat_name(0).left(2), game.flowers[0].size(), game.scores[0]], 18, Art.GOLD)
 	if human_turn and not game.listening(0) and motion.kind() == Motion.Kind.IDLE:
 		var hint := "点击一张手牌打出"
@@ -877,13 +880,13 @@ func _draw() -> void:
 	elif game.phase == Round.Phase.CARRY:
 		Art.label(self,font,Vector2(420,722),"从手牌和副露中拖入五张，带到下一盘",18,Art.DIM)
 	elif game.phase == Round.Phase.CONVERT:
-		Art.label(self,font,Vector2(420,722),"点击手牌或备战席的牌变为癞子" if game.has_card(0,Augments.Id.PANDORA) else "点击一张手牌，变为本局癞子",18,Art.DIM)
+		Art.label(self,font,Vector2(420,722),"点击手牌或备战席的牌变为癞子" if game.has_ability(0,"bench") else "点击一张手牌，变为本局癞子",18,Art.DIM)
 	if rules_open:
 		_draw_rules_overlay()
 
 func _phone_status(status: String, human_turn: bool) -> void:
 	var x := 40-Phone.extra
-	if game.has_card(0,Augments.Id.PANDORA):
+	if game.has_ability(0,"bench"):
 		Art.label(self,font,Vector2(x+14,133),"备战席",22,Art.DIM)
 	if motion.actions_ready():
 		if bench_target >= 0:
@@ -903,9 +906,9 @@ func _phone_status(status: String, human_turn: bool) -> void:
 	Art.label(self,font,Vector2(x,670 if normal_game else 686),info,26,Art.GOLD,312)
 	if normal_game:
 		var title: String = Augments.CARDS[game.augment].title
-		if game.augment == Augments.Id.LAST_DANCE:
-			title += " · 已停摸" if game.dance_finished else " · %d / 8" % game.active_draws
-		elif game.augment in [Augments.Id.SOLO,Augments.Id.GLUTTON]:
+		if game.has_ability(0,"final_exchange"):
+			title += " · 已停摸" if game.dance_finished else " · %d / %d" % [game.active_draws,Augments.trait_for(game.augment,"final_exchange").draw]
+		elif game.has_ability(0,"add_bonus"):
 			title += " · +%d 番" % game.powers[0].bonus
 		Art.label(self,font,Vector2(x,705),title,23,Art.DIM,312)
 

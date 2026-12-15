@@ -1,0 +1,170 @@
+extends RefCounted
+
+# API v1. Shared by the built-in catalog and data-only player packs.
+# Each schema declares the hook and accepted arguments. Unknown fields fail closed.
+const Catalog = preload("res://game/augments/catalog.gd")
+const EARN := ["on_acquire","on_round_start","after_deal","before_draw","after_draw","on_discard",
+	"on_listen","on_chow","on_pung","on_kong","on_meld","on_discard_claimed","on_round_end"]
+const ACTIONS := {
+	"give_tiles":[["on_opening"],["tiles"],["animation"]],
+	"give_set":[["on_opening"],["count"],[]],
+	"give_suit":[["on_opening"],["suit","count"],["lock"]],
+	"carry":[["on_round_end"],[],[]],
+	"reforge":[["after_deal"],[],[]],
+	"exchange":[["after_deal"],["numbers","honors"],[]],
+	"bench":[["before_draw"],[],[]],
+	"final_exchange":[["before_draw"],["draw","count"],[]],
+	"reorder":[["before_draw"],["count"],[]],
+	"double_draw":[["before_draw"],[],[]],
+	"guided_draw":[["before_draw"],[],[]],
+	"majority_draw":[["before_draw"],["draws"],[]],
+	"replace_suit":[["on_receive"],["suit"],[]],
+	"self_draw_only":[["on_claim"],[],[]],
+	"choose_wildcard":[["on_pung"],[],[]],
+	"random_wildcard":[["on_discard_claimed","after_deal","after_draw","on_pung","on_chow"],[],["if","every","limit"]],
+	"item":[["before_discard"],["kind","name","cooldown"],[]],
+	"recommend":[["before_discard"],[],[]],
+	"reveal":[["on_view"],[],[]],
+	"add_bonus":[EARN,["value"],["if","every","limit","per_tile","max","scope"]],
+	"suit_fan":[["on_win"],["suit","value"],["if"]],
+	"add_fan":[["on_win"],["value"],["if"]],
+	"multiply_fan":[["on_win"],["value"],["if"]]
+}
+# These capabilities each control a single shared area or phase for their owner.
+const UNIQUE := ["carry","reforge","exchange","bench","final_exchange","reorder","double_draw",
+	"guided_draw","majority_draw","self_draw_only","choose_wildcard","recommend","reveal"]
+const PREDICATES := ["wall_lt","wall_gte","round_gte","draw_gte","dealer","listening",
+	"self_draw","supplement","tile_suit","winner","draw_game"]
+
+static func integer(value: Variant, low: int, high: int) -> bool:
+	return (value is int or value is float) and value >= low and value <= high and int(value) == value
+
+static func _condition(event: String, conditions: Variant) -> String:
+	if not conditions is Dictionary:
+		return "if 必须是对象"
+	for key in conditions:
+		var value = conditions[key]
+		if key not in PREDICATES:
+			return "不支持条件 " + str(key)
+		if key == "self_draw" and event != "on_win":
+			return "self_draw 仅用于 on_win"
+		if key == "supplement" and event != "after_draw":
+			return "supplement 仅用于 after_draw"
+		if key in ["winner","draw_game"] and event != "on_round_end":
+			return "winner / draw_game 仅用于 on_round_end"
+		if key == "tile_suit":
+			if not integer(value,0,3) or event not in ["after_draw","on_discard","on_chow","on_pung","on_kong","on_discard_claimed","on_win"]:
+				return "tile_suit 需要带牌面的事件和 0～3 类别"
+		elif key in ["wall_lt","wall_gte","round_gte","draw_gte"]:
+			if not integer(value,0,144):
+				return key+" 必须为 0～144 的整数"
+		elif not value is bool:
+			return key+" 必须为布尔值"
+	return ""
+
+static func _validate(e: Variant) -> String:
+	if not e is Dictionary or not e.get("action") is String or not ACTIONS.has(e.action):
+		return "未知 action"
+	var schema: Array = ACTIONS[e.action]
+	if e.get("on") not in schema[0]:
+		return "不支持的触发时机 " + str(e.get("on"))
+	for key in schema[1]:
+		if not e.has(key):
+			return "缺少字段 " + key
+	for key in e:
+		if key not in ["action","on"] and key not in schema[1] and key not in schema[2]:
+			return "未知字段 " + str(key)
+		match key:
+			"tiles":
+				if not e.tiles is Array or e.tiles.is_empty() or e.tiles.size() > 13:
+					return "起手需 1～13 张牌"
+				for tile in e.tiles:
+					if not (tile is String and tile == "wildcard") and not integer(tile,0,33):
+						return "牌面需为 0～33 或 wildcard"
+			"suit":
+				if not integer(e.suit,0,2): return "suit 需为 0～2"
+			"kind":
+				if e.kind not in ["wildcard","suit","copy"]: return "道具种类无效"
+			"name":
+				if not Catalog.valid_text(e.name,6): return "道具名称需为 1～6 个字符"
+			"count":
+				var maximum: int = {"reorder":5,"final_exchange":20}.get(e.action,13)
+				if not integer(e.count,1,maximum): return "count 需为 1～%d" % maximum
+			"numbers","honors":
+				if not integer(e[key],0,5): return "换牌数量无效"
+			"animation":
+				if not e.animation is String or e.animation != "rise": return "未知动画"
+			"scope":
+				if e.scope not in ["round","match"]: return "scope 应为 round 或 match"
+			"draw","draws","cooldown","every","limit","max":
+				if not integer(e[key],1,1000 if key == "max" else 100): return key+" 超出范围"
+			"per_tile","lock":
+				if not e[key] is bool: return key+" 需要布尔值"
+			"value":
+				if e.value is String and e.value == "rank" and e.on == "on_chow":
+					continue
+				if e.action == "multiply_fan":
+					if not integer(e.value,2,4): return "倍率需为 2～4"
+				elif not integer(e.value,1,100):
+					return "加番需为 1～100 的整数"
+	if e.action == "exchange" and (e.numbers+e.honors < 1 or e.numbers+e.honors > 5):
+		return "换牌区共 1～5 张"
+	if e.get("per_tile",false) and e.on not in ["on_discard","after_draw"]:
+		return "per_tile 仅用于出牌或摸牌"
+	if e.on == "on_round_end" and e.action == "add_bonus" and e.get("scope") != "match":
+		return "局末加番需指定 scope 为 match"
+	return _condition(e.on,e.get("if",{}))
+
+static func compile_rules(effects: Variant) -> Dictionary:
+	if not effects is Array or effects.is_empty() or effects.size() > 12:
+		return {"error":"每张卡需有 1～12 条效果"}
+	var hooks := {}
+	var traits := {}
+	var slots := 0
+	var locks := 0
+	var tags := []
+	var conflicts := []
+	for index in effects.size():
+		var error := _validate(effects[index])
+		if not error.is_empty():
+			return {"error":"效果 %d：%s" % [index+1,error]}
+		var effect: Dictionary = effects[index].duplicate(true)
+		var action: String = effect.action
+		for key in effect:
+			if effect[key] is float:
+				effect[key] = int(effect[key])
+		effect.index = index
+		if not hooks.has(effect.on):
+			hooks[effect.on] = []
+		hooks[effect.on].append(effect)
+		if traits.has(action) and action not in ["add_bonus","add_fan","give_tiles","give_set","suit_fan"]:
+			return {"error":"重复能力 "+action}
+		traits[action] = effect
+		if action in UNIQUE:
+			tags.append(action)
+			conflicts.append(action)
+		if effect.on in ["on_chow","on_pung"]:
+			tags.append("needs_claim")
+		match action:
+			"self_draw_only":
+				conflicts.append("needs_claim")
+			"give_tiles":
+				slots += effect.tiles.size()
+			"give_set","give_suit":
+				slots += effect.count
+				if effect.get("lock",false):
+					locks += effect.count
+					tags.append("lock%d" % effect.suit)
+			"carry":
+				slots += 5
+			"replace_suit":
+				conflicts.append("lock%d" % effect.suit)
+				tags.append("replace%d" % effect.suit)
+				conflicts.append("replace%d" % effect.suit)
+	if slots > 13 or locks > 10 or (traits.has("self_draw_only") and tags.has("needs_claim")):
+		return {"error":"起手位、锁牌数量或应牌条件冲突"}
+	if traits.has("replace_suit") and tags.has("lock%d" % traits.replace_suit.suit):
+		return {"error":"不能置换锁定的花色"}
+	if traits.has("exchange") and (traits.has("reforge") or traits.has("final_exchange")):
+		return {"error":"一张卡不能同时占用两种换牌区交互"}
+	return {"hooks":hooks,"traits":traits,"slots":slots,"locks":locks,"tags":tags,"conflicts":conflicts}

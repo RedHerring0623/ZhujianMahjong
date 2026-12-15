@@ -1,6 +1,5 @@
 extends RefCounted
 
-const Cards = preload("res://game/augments.gd")
 const Tiles = preload("res://game/tiles.gd")
 const SAMPLES := 24
 
@@ -130,7 +129,7 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 			var offered: int = sim.bot_discard()
 			sim.discard(offered)
 			for drop in range(routes.size()):
-				if sim.has_card(seat,Cards.Id.SOLO) or resolved[drop] or routes[drop][0] != 1 or not (routes[drop][1] & (1 << offered)):
+				if sim.has_ability(seat,"self_draw_only") or resolved[drop] or routes[drop][0] != 1 or not (routes[drop][1] & (1 << offered)):
 					continue
 				sim.rivers[seat].append(drop)
 				var score: Dictionary = sim._score_hand(seat,retained[drop]+[offered],offered,offered,false)

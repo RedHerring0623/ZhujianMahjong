@@ -143,7 +143,7 @@ func _right(board: Dictionary) -> Array:
 	if board.hand.count(board.drawn) <= _reserved_in_hand(board).count(board.drawn):
 		return []
 	return Layout.right_draws(board.hand, board.drawn, board.get("pair", []), board.get("supplement_for_pair", false),
-		board.drawn != board.wildcard or _cards(board).has(Cards.Id.HEROIC))
+		board.drawn != board.wildcard or Cards.find(_cards(board),"double_draw") != 0)
 
 func _hand_order(board: Dictionary) -> Array:
 	var order := Layout.hand_order(board.hand, board.wildcard, _right(board))
@@ -292,9 +292,8 @@ func _update_badges() -> void:
 				place(badge,1167+Phone.extra,7,77,77)
 			else:
 				place(badge,620,20,52,52)
-			badge.progress[Cards.Id.LAST_DANCE] = "已停摸" if g.get("dance_finished",false) else "最后一舞 %d / 8 摸" % g.get("active_draws",0)
-			for card in [Cards.Id.SOLO,Cards.Id.GLUTTON]:
-				badge.progress[card] = "累计 +%d 番" % g.get("bonus",0)
+			for id in g.get("progress",{}):
+				badge.progress[int(id)] = g.progress[id]
 		elif Phone.active:
 			var x: float = [0,1335+Phone.extra,364,33-Phone.extra][_relative(owner)]
 			place(badge,x,101 if _relative(owner)==2 else 279,72,72)
@@ -348,9 +347,9 @@ func hint() -> String:
 	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
 	match int(g.phase):
 		Round.Phase.REFORGE: return "点选最多七张手牌，再确认变形"
-		Round.Phase.CONVERT: return "点击手牌或备战席的牌变为癞子" if _cards(g).has(Cards.Id.PANDORA) else "选择一张手牌变为癞子"
+		Round.Phase.CONVERT: return "点击手牌或备战席的牌变为癞子" if Cards.find(_cards(g),"bench") != 0 else "选择一张手牌变为癞子"
 		Round.Phase.EXCHANGE: return "选择一张摸牌" if g.needs_draw else ("点击要换出的手牌" if pool_slot>=0 else ("先选换牌区，再选手牌" if Phone.active else "拖动手牌与换牌区的牌交换，或点击选牌"))
-		Round.Phase.STARGAZE: return "观星 · 排列牌墙顶"
+		Round.Phase.STARGAZE: return Cards.title_for(_cards(g),"reorder","观星")+" · 排列牌墙顶"
 	if not g.get("pair", []).is_empty():
 		return "点选两张手牌，一起打出" if g.get("supplement_for_pair", false) else "摸入%s、%s · 选两张打出" % [Tiles.title(g.pair[0]), Tiles.title(g.pair[1])]
 	return "点选手牌，再点同一张打出" if Phone.active else "轮到你出牌"
@@ -448,7 +447,7 @@ func _make_items(can_use: bool) -> void:
 		place(item_bar,265,854,955,42)
 
 func table_controls() -> void:
-	if _cards(g).has(Cards.Id.PANDORA):
+	if Cards.find(_cards(g),"bench") != 0:
 		_make_bench()
 	if not motion.actions_ready():
 		if not motion.animates_hand():
@@ -469,6 +468,7 @@ func table_controls() -> void:
 	var own: bool = g.actor == g.seat
 	if own and not g.get("preview", []).is_empty():
 		var stars := Stargaze.new()
+		stars.caption = Cards.title_for(_cards(g),"reorder","观星")
 		stars.tiles = g.preview
 		stars.wildcard = g.wildcard
 		stars.confirmed.connect(func(indices): send("stargaze",-1,-1,indices))
@@ -542,7 +542,7 @@ func _make_hand(interactive: bool) -> void:
 		b.set_meta("hand_tile",true)
 		if interactive and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE:
 			_bind_exchange_drag(b,false,idx)
-		elif _cards(g).has(Cards.Id.PANDORA):
+		elif Cards.find(_cards(g),"bench") != 0:
 			if interactive and _bench_enabled():
 				b.disabled = false
 			_bind_bench_drag(b,face,-1)
@@ -571,7 +571,7 @@ func _bind_exchange_drag(control: Control, pool: bool, index: int) -> void:
 			send("swap",pool_index,-1 if g.needs_draw else hand_index))
 
 func _bench_enabled() -> bool:
-	return _cards(g).has(Cards.Id.PANDORA) and not g.get("listening",false) and not picking_win and motion.kind() == Motion.Kind.IDLE and int(g.phase) in [Round.Phase.DISCARD,Round.Phase.CLAIM]
+	return Cards.find(_cards(g),"bench") != 0 and not g.get("listening",false) and not picking_win and motion.kind() == Motion.Kind.IDLE and int(g.phase) in [Round.Phase.DISCARD,Round.Phase.CLAIM]
 
 func _make_bench() -> void:
 	if Phone.active:
@@ -823,7 +823,7 @@ func score_controls() -> void:
 		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready),90,732,640,55)
 	else:
 		if not g.carry.is_empty():
-			place(label(controls,"路径依赖 · 选五张带入下局，或直接跳过",20),100,654,890,44)
+			place(label(controls,Cards.title_for(_cards(g),"carry","留牌")+" · 选五张带入下局，或直接跳过",20),100,654,890,44)
 			for i in range(g.carry.size()):
 				tile_button(i,g.carry[i],Rect2(95+i*62,724,56,78),toggle.bind(i,5),true)
 		place(_next_hand(),1040,655,275,55)
@@ -869,7 +869,7 @@ func _phone_score(title: String, final_hand: bool, pool_titles: PackedStringArra
 		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready,30),x,664,width,64)
 	else:
 		if not g.carry.is_empty():
-			place(label(controls,"路径依赖 · 选五张带入下局，或直接跳过　%d / 5" % selected.size(),26),x,642,width-304,68)
+			place(label(controls,Cards.title_for(_cards(g),"carry","留牌")+" · 选五张带入下局，或直接跳过　%d / 5" % selected.size(),26),x,642,width-304,68)
 			for i in range(g.carry.size()):
 				tile_button(i,g.carry[i],Layout.hand_slot(i,g.carry.size()),toggle.bind(i,5),true)
 		var next := _next_hand()

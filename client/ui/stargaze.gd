@@ -5,6 +5,7 @@ const HandTile = preload("res://ui/hand_tile.gd")
 const Tiles = preload("res://game/tiles.gd")
 
 var tiles: Array
+var caption := "观星"
 var wildcard := -1
 var order: Array
 var slots: Array[HandTile] = []
@@ -18,7 +19,8 @@ func _ready() -> void:
 		pivot_offset = size/2
 		scale = Vector2.ONE*1.38
 	order = range(tiles.size())
-	place(label(self,"观星",30,Ink.PAPER),33,14,88,37)
+	var width := size.x-200 if tiles.size()>1 else size.x-55
+	place(label(self,caption,mini(30,int(width)/maxi(1,caption.length())),Ink.PAPER),28,14,width,37)
 	if tiles.size()>1:
 		if Phone.active:
 			place(label(self,"点两张交换顺序",19,Art.DIM),size.x-158,14,146,39)

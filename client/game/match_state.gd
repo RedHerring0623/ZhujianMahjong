@@ -71,7 +71,7 @@ func _board(seat: int) -> Dictionary:
 	for card in game.cards_for(seat):
 		if Cards.ITEMS.has(card):
 			waits[str(card)] = game.item_wait(seat,card)
-	return {"seat_cards":seat_cards,"listening":game.listening(seat),"item_waits":waits,"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
+	return {"seat_cards":seat_cards,"listening":game.listening(seat),"item_waits":waits,"progress":Round.Effects.progress(game,seat),"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
 		"hand":game.hands[seat],"counts":game.hands.map(func(h): return h.size()),
 		"rivers":game.rivers,"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
 		"wildcard":game.wildcard,"wall":game.wall.size(),"last":game.last_play,
@@ -113,13 +113,8 @@ func restore(data: String) -> bool:
 	for key in FIELDS:
 		if saved[0].has(key):
 			game.set(key, saved[0][key])
-	for power in game.powers:
-		if not power.has("bonus"):
-			power.bonus = 0
-		if power.augment == Cards.Id.CHEF and power.get("item_wait",0) < 0:
-			power.item_wait = 4
-		if power.get("item_waits",{}).get(Cards.Id.CHEF,0) < 0:
-			power.item_waits[Cards.Id.CHEF] = 4
+	for seat in range(4):
+		Round.Effects.restore(game.powers[seat],game.cards_for(seat))
 	game.rng.state = saved[1]
 	stage = saved[2]
 	offers = saved[3]
@@ -135,7 +130,7 @@ func restore(data: String) -> bool:
 	return true
 
 func carry_options(seat: int) -> Array:
-	if not game.has_card(seat,Cards.Id.PATH):
+	if not game.has_ability(seat,"carry"):
 		return []
 	var pool: Array = game.hands[seat].duplicate()
 	for meld in game.melds[seat]:
@@ -316,11 +311,11 @@ func bot_command(seat: int) -> Dictionary:
 					continue
 				var hand: Array = game.hands[seat]
 				var source := hand.find(first)
-				if card == Cards.Id.FORGE:
+				if Cards.item_kind(card) == "wildcard":
 					return {"op":"item","card":card,"value":source}
 				for target in range(hand.size()):
 					if hand[target] != first and hand[target] != game.wildcard:
-						return {"op":"item","card":card,"value":source,"extra":target if card == Cards.Id.COPY else int(hand[target])/9}
+						return {"op":"item","card":card,"value":source,"extra":target if Cards.item_kind(card) == "copy" else int(hand[target])/9}
 			if not game.double_draws.is_empty():
 				return {"op":"discard_pair","tiles":[first,game.bot_discard(first)]}
 			return {"op":"discard","value":first}

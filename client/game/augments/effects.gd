@@ -1,0 +1,204 @@
+extends RefCounted
+
+const Cards = preload("res://game/augments.gd")
+
+# Private state lives in the referee checkpoint. The original bonus/bench fields
+# stay readable for old saves and for legacy single-card table controls.
+static func power(card: int, previous := {}) -> Dictionary:
+	var carried := {}
+	var total := 0
+	for id in previous.get("abilities",{}):
+		var amount: int = previous.abilities[id].get("match_bonus",0)
+		carried[id] = {"match_bonus":amount,"round_bonus":0,"counts":{}}
+		total += amount
+	return {"augment":card,"active_draws":0,"dance_finished":false,"dance_can_self_draw":false,
+		"exchange_pool":[],"bench":[-1,-1],"locked_tiles":[],"converted_after_pung":false,
+		"bonus":total,"abilities":carried,"item_wait":0,"item_waits":{}}
+
+static func restore(power_data: Dictionary, cards: Array) -> void:
+	if not power_data.has("bonus"):
+		power_data.bonus = 0
+	if not power_data.has("abilities"):
+		power_data.abilities = {}
+		for card in cards:
+			var bonus: int = power_data.bonus if Cards.has(card,"add_bonus") else 0
+			power_data.abilities[card] = {"match_bonus":0,"round_bonus":bonus,"counts":{}}
+	# Early versions stored a spent spatula as -1 instead of a cooldown.
+	if Cards.item_kind(power_data.augment) == "suit" and power_data.get("item_wait",0) < 0:
+		power_data.item_wait = Cards.trait_for(power_data.augment,"item").cooldown
+	for id in power_data.get("item_waits",{}):
+		if Cards.item_kind(id) == "suit" and power_data.item_waits[id] < 0:
+			power_data.item_waits[id] = Cards.trait_for(id,"item").cooldown
+
+static func bonus_for(p: Dictionary, card: int) -> int:
+	if not Cards.has(card,"add_bonus"):
+		return 0
+	var state: Dictionary = p.get("abilities",{}).get(card,{})
+	return p.bonus if state.is_empty() else state.round_bonus+state.match_bonus
+
+static func progress(g, seat: int) -> Dictionary:
+	var result := {}
+	var p: Dictionary = g.powers[seat]
+	for id in g.cards_for(seat):
+		var lines := PackedStringArray()
+		if Cards.has(id,"final_exchange"):
+			lines.append("已停摸" if p.dance_finished else "%s %d / %d 摸" % [Cards.CARDS[id].title,p.active_draws,Cards.trait_for(id,"final_exchange").draw])
+		if Cards.has(id,"add_bonus"):
+			lines.append("累计 +%d 番" % bonus_for(p,id))
+		if not lines.is_empty():
+			result[str(id)] = " · ".join(lines)
+	return result
+
+static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
+	for seat in range(4):
+		var p: Dictionary = g.powers[seat]
+		for card in g.cards_for(seat):
+			if not p.abilities.has(card):
+				p.abilities[card] = {"match_bonus":0,"round_bonus":0,"counts":{}}
+				_run(g,seat,card,"on_acquire",{})
+			_run(g,seat,card,"on_round_start",{})
+			var generated := []
+			if Cards.has(card,"carry"):
+				generated.append_array(carried[seat])
+			for e in Cards.hooks(card,"on_opening"):
+				var group := []
+				match e.action:
+					"give_tiles":
+						for tile in e.tiles:
+							group.append(g.wildcard if tile is String else int(tile))
+					"give_set":
+						var face: int = g.rng.randi_range(0,33)
+						for i in e.count:
+							group.append(face)
+					"give_suit":
+						var first: int = e.suit*9
+						for i in e.count:
+							group.append(g.rng.randi_range(first,first+8))
+						if e.get("lock",false):
+							p.locked_tiles.append_array(group)
+				gifts[seat].append_array(group)
+				generated.append_array(group)
+			if not generated.is_empty():
+				events[seat].append([card,[],generated])
+			for e in Cards.hooks(card,"after_deal"):
+				if e.action in ["exchange","reforge"]:
+					g.opening_queue.append([seat,card])
+
+static func matches(g, seat: int, conditions: Dictionary, info: Dictionary) -> bool:
+	for key in conditions:
+		var value = conditions[key]
+		match key:
+			"wall_lt":
+				if info.get("wall",g.wall.size()) >= value: return false
+			"wall_gte":
+				if info.get("wall",g.wall.size()) < value: return false
+			"draw_gte":
+				if g.powers[seat].active_draws < value: return false
+			"round_gte":
+				if g.number < value: return false
+			"dealer":
+				if (g.dealer == seat) != value: return false
+			"listening":
+				if g.listening(seat) != value: return false
+			"winner":
+				if (g.winner == seat) != value: return false
+			"draw_game":
+				if (g.winner < 0) != value: return false
+			"tile_suit":
+				if int(info.get("tile",-9))/9 != int(value): return false
+			_:
+				if info.get(key) != value: return false
+	return true
+
+# Called only after the action was accepted. Query hooks (win, availability,
+# recommendations and visibility) are pure and never spend a charge or draw RNG.
+static func emit(g, seat: int, event: String, info := {}) -> void:
+	for card in g.cards_for(seat):
+		_run(g,seat,card,event,info)
+
+static func _run(g, seat: int, card: int, event: String, info: Dictionary) -> void:
+	var p: Dictionary = g.powers[seat]
+	for e in Cards.hooks(card,event):
+		if e.action not in ["add_bonus","random_wildcard"] or not matches(g,seat,e.get("if",{}),info):
+			continue
+		if not p.abilities.has(card):
+			p.abilities[card] = {"match_bonus":0,"round_bonus":0,"counts":{}}
+		var state: Dictionary = p.abilities[card]
+		var count: int = state.counts.get(e.index,0)+1
+		state.counts[e.index] = count
+		var every: int = e.get("every",1)
+		if count % every != 0 or count/every > e.get("limit",1000000):
+			continue
+		match e.action:
+			"add_bonus":
+				var value: int = int(info.tile)%9+1 if e.value is String else e.value
+				if e.get("per_tile",false):
+					value *= info.tiles.size()
+				value = clampi(value,0,maxi(0,e.get("max",10000)-bonus_for(p,card)))
+				var key := "match_bonus" if e.get("scope") == "match" else "round_bonus"
+				state[key] += value
+				p.bonus += value
+			"random_wildcard":
+				var hand: Array = g.hands[seat]
+				if hand.is_empty() or (g.listening(seat) and event != "on_discard_claimed"):
+					continue
+				var index: int = g.rng.randi_range(0,hand.size()-1)
+				var before: int = hand[index]
+				g._replace_hand_tile(seat,index,g.wildcard)
+				hand.sort()
+				g.augment_triggered.emit(seat,card,Cards.CARDS[card].title+" · 化为癞子",[before],[g.wildcard])
+
+static func discard(g, tiles: Array, declared: bool) -> void:
+	var info := {"tiles":tiles,"tile":tiles[0]}
+	if declared:
+		emit(g,g.turn,"on_listen",info)
+	emit(g,g.turn,"on_discard",info)
+	for card in g.cards_for(g.turn):
+		var wait: int = g.item_wait(g.turn,card)
+		if wait > 0:
+			g._set_item_wait(g.turn,card,maxi(0,wait-tiles.size()))
+
+static func meld(g, seat: int, data: Dictionary) -> void:
+	var face: int = g.offered if data.kind == "chow" else data.tiles[0]
+	var info := {"tile":face}
+	emit(g,seat,"on_meld",info)
+	emit(g,seat,"on_"+data.kind if data.kind in ["chow","pung"] else "on_kong",info)
+
+static func finish(g) -> void:
+	for seat in range(4):
+		emit(g,seat,"on_round_end")
+	g.hand_finished.emit()
+
+# First account for every additive effect, then apply multipliers to every
+# division independently. Probing a win never changes player state.
+static func score(g, seat: int, result: Dictionary, hand: Array, win: int, self_draw: bool, wall: int) -> void:
+	var info := {"wall":wall,"self_draw":self_draw,"tile":win}
+	var multipliers := []
+	for card in g.cards_for(seat):
+		var amount := bonus_for(g.powers[seat],card)
+		var title: String = Cards.CARDS[card].title
+		for e in Cards.hooks(card,"on_win"):
+			if not matches(g,seat,e.get("if",{}),info):
+				continue
+			match e.action:
+				"multiply_fan":
+					multipliers.append([title,e.value])
+				"add_fan":
+					amount += e.value
+				"suit_fan":
+					for face: int in hand:
+						if face/9 == e.suit: amount += e.value
+					for group in g.melds[seat]:
+						for face: int in group.tiles:
+							if face/9 == e.suit: amount += e.value
+		if amount > 0:
+			_apply(result,title,amount,1)
+	for multiplier in multipliers:
+		_apply(result,"%s ×%d" % multiplier,0,multiplier[1])
+
+static func _apply(result: Dictionary, source: String, bonus: int, factor: int) -> void:
+	for option in [result]+result.get("options",[]):
+		var value: int = bonus+option.fan*(factor-1)
+		option.fan += value
+		option.details[source] = option.details.get(source,0)+value
+		option.patterns.append("%s +%d" % [source,value])
