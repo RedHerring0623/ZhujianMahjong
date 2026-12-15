@@ -31,6 +31,8 @@ func _run() -> void:
 	root.add_child(menu)
 	current_scene = menu
 	check(menu.balance.text.contains("player") and menu.balance.text.ends_with(" 0"),"new player shown")
+	var version: String = ProjectSettings.get_setting("application/config/version")
+	check(not version.is_empty() and menu.version_label.text == version and menu.version_label.is_visible_in_tree(),"menu shows the project version")
 	_press("人机对战(标准)")
 	await scene_changed
 	var table = current_scene

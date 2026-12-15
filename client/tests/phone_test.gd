@@ -74,6 +74,7 @@ func _pages() -> void:
 	root.add_child(menu)
 	await _settle()
 	_controls_fit(menu)
+	check(menu.version_label.is_visible_in_tree() and Phone.bounds().encloses(menu.version_label.get_rect()),"version inside the safe area")
 	var standard := _button(menu,"人机对战(标准)")
 	var hex := _button(menu,"人机对战(海克斯)")
 	check(standard.visible and hex.visible and not standard.get_global_rect().intersects(hex.get_global_rect()),"separate bot modes")

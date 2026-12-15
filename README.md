@@ -104,7 +104,9 @@ server_url="https://example.com:7999"
 
 首次构建需要联网和数 GB 可用空间。脚本使用 Godot 4.7.2，优先复用 `GODOT`、`JAVA_HOME`、`ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 下的工具，缺少时下载并校验固定版本到 `build/`。默认使用 JDK 17、Android Build Tools 36.1.0、NDK r29 和 CMake 3.22.1，无需 Android Studio。脚本在导出前自动检查 81 番型和五种横屏比例的界面，导出后执行对齐、签名和验证，并核对 APK 内的联机地址、联网权限和原生库。任一步失败都会保留上次成功的 APK。
 
-**首次打包后请单独备份仓库根目录下的 `.android-signing/`**，其中包含自动生成的本地密钥库和随机密码。该目录由 Git 忽略，不能随安装包分发。换机打包时先恢复该目录，保持应用签名一致才能覆盖安装。如已有签名，可同时设置环境变量 `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`、`GODOT_ANDROID_KEYSTORE_RELEASE_USER` 和 `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`，分别提供密钥库路径、别名和密码（密钥与密钥库同密码）。发布新版本可修改 `client/export_presets.cfg` 中 Android 的 `version/code` 和 `version/name`。
+**首次打包后请单独备份仓库根目录下的 `.android-signing/`**，其中包含自动生成的本地密钥库和随机密码。该目录由 Git 忽略，不能随安装包分发。换机打包时先恢复该目录，保持应用签名一致才能覆盖安装。如已有签名，可同时设置环境变量 `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`、`GODOT_ANDROID_KEYSTORE_RELEASE_USER` 和 `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`，分别提供密钥库路径、别名和密码（密钥与密钥库同密码）。
+
+游戏首页右下角和 APK 的版本名共用 `client/project.godot` 中的 `config/version`。发布新版时修改该值，并递增 `client/export_presets.cfg` 中 Android 的 `version/code`，保留 `version/name` 为空。
 
 ## 海克斯图鉴与扩展
 

@@ -7,6 +7,7 @@ var store := Store.new()
 var balance: Label
 var history_button: Button
 var catalog_button: Button
+var version_label: Label
 var title_art := Sprite2D.new()
 var overlay: Control
 var menu_offset := Vector2.ZERO
@@ -30,6 +31,11 @@ func _ready() -> void:
 	place(history_button,410,38,135,54)
 	catalog_button = button(self,"海克斯图鉴",func(): _open(preload("res://ui/augment_gallery.gd").new()))
 	place(catalog_button,1215,38,165,54)
+	version_label = label(self,ProjectSettings.get_setting("application/config/version"),26 if Phone.active else 21,Ink.PAPER)
+	version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	version_label.add_theme_color_override("font_outline_color",Ink.SHADE)
+	version_label.add_theme_constant_override("outline_size",5)
+	place(version_label,1180,836,200,40)
 	_profile()
 	_entry("人机对战(标准)",MenuEntry.Mode.SOLO,_solo.bind(false))
 	_entry("人机对战(海克斯)",MenuEntry.Mode.HEX,func(): get_tree().change_scene_to_file("res://local_room.tscn"))
@@ -44,6 +50,7 @@ func _layout_phone() -> void:
 	place(balance,68+menu_offset.x,7,335,72)
 	place(history_button,411+menu_offset.x,7,171,72)
 	place(catalog_button,Phone.bounds().end.x-260,7,215,72)
+	place(version_label,Phone.bounds().end.x-245,836,200,44)
 	_profile()
 	for entry in get_children():
 		if entry is MenuEntry:
