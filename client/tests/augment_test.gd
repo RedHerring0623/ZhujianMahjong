@@ -58,7 +58,7 @@ func _artwork() -> void:
 			check(PanelScript.Choice.Illustrations.icon(id) != null,"draft illustration exists for %d" % id)
 			check(choice.accessibility_description == Augments.rule(id),"card description matches its saved ID")
 			var bounds := PanelScript.Choice.RULE_BOUNDS
-			var text_size := panel.font.get_multiline_string_size(Augments.rule(id),HORIZONTAL_ALIGNMENT_LEFT,bounds.size.x,choice.rule_size)
+			var text_size := panel.font.get_multiline_string_size(choice.rule_text,HORIZONTAL_ALIGNMENT_LEFT,bounds.size.x,choice.rule_size,-1,PanelScript.Art.WRAP)
 			check(text_size.y <= bounds.size.y,"rule fits %s" % Augments.CARDS[id].title)
 		if (panel.page+1)*PanelScript.PAGE_SIZE >= Augments.CARDS.size():
 			break

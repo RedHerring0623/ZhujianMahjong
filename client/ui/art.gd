@@ -13,11 +13,15 @@ const GOLD := Color("#d7b978")
 const DIM := Color("#9eb5a8")
 const LINE := Color("#396058")
 const RED := Color("#ae4535")
-# Some export templates have no dictionary for breaking unspaced CJK runs.
-# Allow character boundaries when a word would exceed its text column.
+# Fall back to character boundaries for words wider than the column.
 const WRAP := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+static var _number_gap := RegEx.create_from_string(r"(?<=[0-9]) (?=\p{Han})")
 static var lock_style: StyleBoxFlat
 static var shadow: StyleBoxFlat
+
+# Keep quantities like "10 番" together without changing the catalog text.
+static func keep_units(value: String) -> String:
+	return _number_gap.sub(value,"\u00a0",true)
 
 static func box(canvas: CanvasItem, rect: Rect2, color: Color, radius := 8, border := Color.TRANSPARENT) -> void:
 	var style := StyleBoxFlat.new()

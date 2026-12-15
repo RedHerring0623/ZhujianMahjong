@@ -143,6 +143,10 @@ class AndroidBuildTest(unittest.TestCase):
             for abi, arch in self.build.ABIS.items():
                 package.writestr(f"lib/{abi}/libgodot_android.so", b"")
                 package.writestr(f"lib/{abi}/libmahjong_mcr.{arch}.so", b"")
+        with self.assertRaisesRegex(RuntimeError, "中文断行数据"):
+            self.build.verify_contents(apk, endpoint)
+        with zipfile.ZipFile(apk, "a") as package:
+            package.writestr("assets/icudt_godot.dat", b"icu")
         self.build.verify_contents(apk, endpoint)
         for wrong in ["http://example.org", "http://example.org:80", "http://example.org:8081"]:
             with self.assertRaisesRegex(RuntimeError, "联机地址"):

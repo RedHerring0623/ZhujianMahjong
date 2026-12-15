@@ -317,6 +317,22 @@ func _online_table(online) -> void:
 	_controls_fit(online)
 	await _capture("scores")
 
+func _check_rule(item: Choice) -> void:
+	var text := item.accessibility_description
+	check(item.rule_text.replace("\u00a0"," ") == text.replace("\u00a0"," "),"preserve rule text for "+item.accessibility_name)
+	var layout := TextParagraph.new()
+	layout.width = Choice.RULE_BOUNDS.size.x
+	layout.break_flags = Choice.Art.WRAP
+	layout.add_string(item.rule_text,item.font,item.rule_size)
+	check(layout.get_size().y<=Choice.RULE_BOUNDS.size.y,"rule fits for "+item.accessibility_name)
+	if text.length()>20:
+		check(layout.get_line_count()>1,"long rule wraps for "+item.accessibility_name)
+	for i in range(1,layout.get_line_count()):
+		var start := layout.get_line_range(i).x
+		var last := text.left(start).strip_edges().right(1)
+		var first := text.substr(start).strip_edges().left(1)
+		check(not (last.is_valid_int() and first in "番张次点个"),"split quantity in "+item.accessibility_name)
+
 func _table() -> void:
 	for seat in [1,3]:
 		var river := Layout.river_slot(seat,0,8).merge(Layout.river_slot(seat,7,8))
@@ -417,10 +433,7 @@ func _table() -> void:
 		check(choices.size()==mini(3,Cards.CARDS.size()-3*page),"test page %d" % page)
 		for item in choices:
 			inspected[item.card_id] = true
-			var h: float = item.font.get_multiline_string_size(item.accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,Choice.RULE_BOUNDS.size.x,item.rule_size,-1,Choice.Art.WRAP).y
-			check(h<=Choice.RULE_BOUNDS.size.y,"rule fits for "+item.accessibility_name)
-			if item.accessibility_description.length()>20:
-				check(h>item.font.get_height(item.rule_size),"long rule wraps for "+item.accessibility_name)
+			_check_rule(item)
 		if page==0 or page==page_count-1:
 			await _capture("card-"+str(page))
 		if page<page_count-1:

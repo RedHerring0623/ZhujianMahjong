@@ -26,6 +26,7 @@ var sweep := 0.0:
 	set(value):
 		sweep = value
 		queue_redraw()
+var rule_text := ""
 var rule_size := 19
 var motion: Tween
 var resting_scale := Vector2.ONE
@@ -39,7 +40,8 @@ func present(data: Dictionary, image: Texture2D) -> void:
 	if not Phone.active:
 		tooltip_text = accessibility_name
 	accessibility_description = data.rule
-	while rule_size > 15 and font.get_multiline_string_size(accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.WRAP).y > RULE_BOUNDS.size.y:
+	rule_text = Art.keep_units(data.rule)
+	while rule_size > 15 and font.get_multiline_string_size(rule_text,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.WRAP).y > RULE_BOUNDS.size.y:
 		rule_size -= 1
 	queue_redraw()
 
@@ -78,7 +80,7 @@ func _draw() -> void:
 	Art.centered(self,brush,Rect2(15,213,size.x-30,57),accessibility_name,mini(33,315/maxi(1,accessibility_name.length())),Ink.PAPER)
 	Ink.rule(self,Vector2(center,276),center-32,Color(tint,0.8))
 	var baseline := RULE_BOUNDS.position+Vector2(0,font.get_ascent(rule_size))
-	draw_multiline_string(font,baseline,accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.IVORY,Art.WRAP)
+	draw_multiline_string(font,baseline,rule_text,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.IVORY,Art.WRAP)
 	Ink.rule(self,Vector2(center,470),77,Color(tint,0.73),34)
 	Art.centered(self,brush,Rect2(0,451,size.x,38),RANK[tier],22,tint)
 	if highlight > 0.0:

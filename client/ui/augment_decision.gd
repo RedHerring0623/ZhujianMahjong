@@ -153,7 +153,7 @@ func _rebuild() -> void:
 			var card := int(payload.card)
 			_label(Cards.CARDS[card].title+"  ·  已得 %d 番"%payload.bonus,Rect2(395,165,650,65),36,Ink.GOLD)
 			_button("返回",Rect2(1065,166,138,64),cancel)
-			var rule := _label(Cards.rule(card),Rect2(245,258,950,86),23 if Phone.active else 21,Art.IVORY)
+			var rule := _label(Art.keep_units(Cards.rule(card)),Rect2(245,258,950,86),23 if Phone.active else 21,Art.IVORY)
 			rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	queue_redraw()
 

@@ -87,13 +87,13 @@ func _card_rows(mobile: bool) -> Control:
 		icon.stretch_mode = STRETCH_KEEP_ASPECT_CENTERED
 		header.add_child(icon)
 		header.add_child(_label(Cards.CARDS[card].title,29 if mobile else 18,Cards.CARDS[card].color))
-		var rule := _label(Cards.rule(card),26 if mobile else 16,Art.IVORY)
+		var rule := _label(Art.keep_units(Cards.rule(card)),26 if mobile else 16,Art.IVORY)
 		# PopupPanel measures the label before its containers run their first layout.
 		rule.size.x = width - 2 * SLOT_PADDING
 		rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(rule)
 		if progress.has(card):
-			var detail := _label(progress[card],24 if mobile else 15,Art.GOLD)
+			var detail := _label(Art.keep_units(progress[card]),24 if mobile else 15,Art.GOLD)
 			detail.size.x = width - 2 * SLOT_PADDING
 			detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			column.add_child(detail)

@@ -79,6 +79,9 @@ def verify_contents(apk, endpoint):
             for library in ("libgodot_android.so", f"libmahjong_mcr.{arch}.so"):
                 if f"lib/{abi}/{library}" not in files:
                     raise RuntimeError(f"APK 缺少 {abi} 的 {library}")
+        # The editor has built-in ICU data even when the exported game lacks it.
+        if "assets/icudt_godot.dat" not in files or not package.getinfo("assets/icudt_godot.dat").file_size:
+            raise RuntimeError("APK 缺少中文断行数据，请检查 internationalization/locale/include_text_server_data。")
         if any(p.lower().endswith((".dll", ".jks", ".keystore", ".p12", "password.txt", "override.cfg"))
                or p.startswith("assets/tests/") for p in files):
             raise RuntimeError("APK 含有不应发布的本机文件。")
