@@ -1,0 +1,23 @@
+{
+  "id": "twilight",
+  "title": "暮色四合",
+  "tier": "prismatic",
+  "icon": "ink:8",
+  "color": "#d8b1ff",
+  "rule": "每次主动摸牌前可重排牌墙顶最多三张。牌墙不足 10 张时胡牌，总番数翻倍。",
+  "effects": [
+    {
+      "on": "before_draw",
+      "action": "reorder",
+      "count": 3
+    },
+    {
+      "on": "on_win",
+      "action": "multiply_fan",
+      "value": 2,
+      "if": {
+        "wall_lt": 10
+      }
+    }
+  ]
+}

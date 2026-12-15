@@ -66,7 +66,8 @@ func _turn(delta: int) -> void:
 		entries.add_child(card)
 		var key: String = Cards.CARDS[card.card_id].key
 		if not key.begins_with("official:"):
-			var source := label(entries,key.get_slice(":",0),20,Ink.JADE)
+			var pack: Dictionary = Cards.packs[key.get_slice(":",0)]
+			var source := label(entries,"%s  ·  %s" % [pack.name,pack.version],20,Ink.JADE)
 			source.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			source.clip_text = true
 			place(source,card.position.x,706,352,36)
@@ -80,6 +81,9 @@ func _draw() -> void:
 	Ink.rule(self,Vector2(720,146),638,Ink.LINE)
 	if ids.is_empty():
 		Art.centered(self,font,Rect2(170,380,1100,90),"尚未加载扩展卡",32,Ink.PAPER)
+	if category == 4 and not Cards.errors.is_empty():
+		var issue := "跳过 %d 个扩展  ·  %s" % [Cards.errors.size(),Cards.errors[0]]
+		Art.centered(self,font,Rect2(110,854,1220,39),issue.left(64),18,Ink.GOLD)
 	var pages := maxi(1,ceili(float(ids.size())/PER_PAGE))
 	Art.centered(self,font,Rect2(576,770,288,50),"%d   /   %d" % [page+1,pages],29,Ink.PAPER)
 	Art.centered(self,font,Rect2(576,814,288,42),"共 %d 张" % ids.size(),21,Ink.JADE)

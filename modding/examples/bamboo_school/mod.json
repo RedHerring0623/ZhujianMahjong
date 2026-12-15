@@ -1,0 +1,16 @@
+{
+  "id": "bamboo_school",
+  "name": "竹林小课",
+  "author": "竹间麻将",
+  "version": "1.0.0",
+  "api_version": 1,
+  "enabled": true,
+  "description": "五张样例牌，演示赠牌、加番、主动道具、观星及跨局状态。",
+  "augments": [
+    "augments/steady.json",
+    "augments/windfall.json",
+    "augments/twilight.json",
+    "augments/salvage.json",
+    "augments/renewal.json"
+  ]
+}

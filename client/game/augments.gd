@@ -12,6 +12,7 @@ enum Tier { SILVER, GOLD, PRISMATIC }
 
 const Catalog = preload("res://game/augments/catalog.gd")
 const Spec = preload("res://game/augments/spec.gd")
+const Packs = preload("res://game/augments/packs.gd")
 const RULES := "res://game/augments/rules.json"
 
 # Insertion order is the gallery order. Numeric IDs in saves never depend on it.
@@ -20,6 +21,11 @@ static var ITEMS := {}
 static var SUITS := {}
 static var REPLACED_SUITS := {}
 static var ids := {}
+static var packs := {}
+static var signature := ""
+static var errors := []
+static var _loaded := false
+static var official_ids := []
 
 static func _static_init() -> void:
 	var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(RULES))
@@ -32,6 +38,33 @@ static func _static_init() -> void:
 			push_error("内置海克斯 %s：%s" % [key,spec.get("error","编号不一致")])
 			continue
 		register(id,card,spec)
+	official_ids = CARDS.keys()
+
+# Load once on the main thread, before creating a referee or a background bot.
+# A running match never sees a file change halfway through an action.
+static func load_mods(root := "") -> void:
+	if _loaded:
+		return
+	_loaded = true
+	if root.is_empty():
+		root = OS.get_environment("MAHJONG_MODS")
+	if root.is_empty():
+		root = "user://mods"
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(root))
+	var result := Packs.discover(root,CARDS)
+	packs = result.packs
+	errors = result.errors
+	for error in errors:
+		push_warning("跳过海克斯扩展：" + error)
+	if result.cards.is_empty():
+		return
+	# Include the built-in definitions when mixing catalogs. A standalone
+	# official game keeps the old blank signature for backwards compatibility.
+	var rules := JSON.stringify(JSON.parse_string(FileAccess.get_file_as_string(RULES)),"",true,true)
+	var rows := JSON.stringify(JSON.parse_string(FileAccess.get_file_as_string(Catalog.PATH)),"",true,true)
+	signature = ("%d/%s/%s/%s" % [Packs.API,result.signature,rules,rows]).sha256_text()
+	for card in result.cards.values():
+		register(card.id,card.data,card.spec)
 
 static func register(id: int, card: Dictionary, spec: Dictionary) -> void:
 	card.merge(spec)

@@ -1,0 +1,17 @@
+{
+  "id": "steady",
+  "title": "日积月累",
+  "tier": "gold",
+  "icon": "ink:5",
+  "color": "#f6d185",
+  "rule": "每打出一张牌累计 2 番，双张分别计数。每局最多 40 番。",
+  "effects": [
+    {
+      "on": "on_discard",
+      "action": "add_bonus",
+      "value": 2,
+      "per_tile": true,
+      "max": 40
+    }
+  ]
+}

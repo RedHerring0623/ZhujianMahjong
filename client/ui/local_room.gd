@@ -18,6 +18,7 @@ var elapsed := 0.0
 
 func _ready() -> void:
 	super()
+	preload("res://game/augments.gd").load_mods()
 	session = Hex.new(store)
 	landscape.show_behind_parent = true
 	add_child(landscape)

@@ -17,6 +17,7 @@ var stamp := 1.0:
 
 func _ready() -> void:
 	super()
+	preload("res://game/augments.gd").load_mods()
 	var landscape := Summit.new()
 	landscape.show_behind_parent = true
 	add_child(landscape)

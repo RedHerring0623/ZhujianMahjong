@@ -25,6 +25,11 @@ static func icon(id: int) -> Texture2D:
 		var texture: Texture2D
 		if Cards.Catalog.valid_ink(source):
 			texture = ink(int(source.trim_prefix("ink:")))
+		elif Cards.CARDS[id].has("image"):
+			var image: Image = Cards.CARDS[id].image
+			if not image.has_mipmaps():
+				image.generate_mipmaps()
+			texture = ImageTexture.create_from_image(image)
 		else:
 			var path := Cards.Catalog.CUSTOM + source
 			if ResourceLoader.exists(path):

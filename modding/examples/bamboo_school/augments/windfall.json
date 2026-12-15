@@ -1,0 +1,26 @@
+{
+  "id": "windfall",
+  "title": "东风入怀",
+  "tier": "silver",
+  "icon": "ink:28",
+  "color": "#89dacf",
+  "rule": "起手自带两张东风，占两个起手位。自摸额外加 5 番。",
+  "effects": [
+    {
+      "on": "on_opening",
+      "action": "give_tiles",
+      "tiles": [
+        27,
+        27
+      ]
+    },
+    {
+      "on": "on_win",
+      "action": "add_fan",
+      "value": 5,
+      "if": {
+        "self_draw": true
+      }
+    }
+  ]
+}

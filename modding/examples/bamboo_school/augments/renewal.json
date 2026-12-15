@@ -1,0 +1,26 @@
+{
+  "id": "renewal",
+  "title": "春风又绿",
+  "tier": "silver",
+  "icon": "ink:14",
+  "color": "#9cdbb2",
+  "rule": "每两次主动摸牌累计 1 番，每局最多触发三次。未胡牌的小局结束后，本场后续每局额外累计 4 番。",
+  "effects": [
+    {
+      "on": "before_draw",
+      "action": "add_bonus",
+      "value": 1,
+      "every": 2,
+      "limit": 3
+    },
+    {
+      "on": "on_round_end",
+      "action": "add_bonus",
+      "value": 4,
+      "scope": "match",
+      "if": {
+        "winner": false
+      }
+    }
+  ]
+}

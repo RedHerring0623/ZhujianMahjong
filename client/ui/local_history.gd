@@ -192,7 +192,8 @@ func _detail(row: Dictionary) -> void:
 		for i in range(4):
 			var titles := PackedStringArray()
 			for id in hand.cards[i]:
-				titles.append(Cards.CARDS[int(id)].title)
+				var fallback: String = Cards.CARDS.get(int(id),{}).get("title","已移除的扩展")
+				titles.append(hand.get("card_titles",{}).get(str(int(id)),fallback))
 			_line(lines,names[i]+"　·　"+"、".join(titles),Art.IVORY)
 
 func _line(lines: VBoxContainer, text: String, ink: Color, pt := 23) -> void:

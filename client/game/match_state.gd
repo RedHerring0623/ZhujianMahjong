@@ -9,6 +9,8 @@ const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_sco
 var game := Round.new()
 const DRAFT_HANDS := 3
 var total_hands := 5
+var ruleset := Cards.signature
+var restore_error := ""
 var stage := "draft"
 var offers := []
 var picked := [-1,-1,-1,-1]
@@ -91,7 +93,7 @@ func draft() -> void:
 	picked.fill(-1)
 	replies.clear()
 	for seat in range(4):
-		var deck := Cards.CARDS.keys()
+		var deck := Cards.official_ids.duplicate() if ruleset.is_empty() else Cards.CARDS.keys()
 		if total_hands > DRAFT_HANDS:
 			deck = deck.filter(func(card): return Cards.can_add(game.cards_for(seat),card))
 		var three := []
@@ -104,12 +106,18 @@ func save() -> String:
 	var fields := {}
 	for key in FIELDS:
 		fields[key] = game.get(key)
-	return Marshalls.variant_to_base64([fields, game.rng.state, stage, offers, picked, replies, divisions, carried, history, total_hands])
+	return Marshalls.variant_to_base64([fields, game.rng.state, stage, offers, picked, replies, divisions, carried, history, total_hands,ruleset])
 
 func restore(data: String) -> bool:
+	restore_error = ""
 	var saved = Marshalls.base64_to_variant(data)
 	if not saved is Array or saved.size() < 9 or not saved[0] is Dictionary:
 		return false
+	var required = saved[10] if saved.size() > 10 else ""
+	if not required is String or (not required.is_empty() and required != Cards.signature):
+		restore_error = "扩展包缺失或版本不符，请恢复开局时的扩展包并重启。原存档已保留。"
+		return false
+	ruleset = required
 	for key in FIELDS:
 		if saved[0].has(key):
 			game.set(key, saved[0][key])

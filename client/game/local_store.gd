@@ -32,9 +32,12 @@ static func hand_record(game: Round) -> Dictionary:
 	if hand.is_empty():
 		return {}
 	var cards := []
+	var titles := {}
 	for seat in range(4):
 		cards.append(game.cards_for(seat).duplicate())
-	hand.merge({"number":game.number,"dealer":game.dealer,"turn":game.turn,"cards":cards,
+		for id in cards[seat]:
+			titles[str(id)] = Round.Augments.CARDS[id].title
+	hand.merge({"number":game.number,"dealer":game.dealer,"turn":game.turn,"cards":cards,"card_titles":titles,
 		"fan":game.winning_score.get("fan",0),"wildcard":game.wildcard,
 		"substitutions":game.winning_score.get("substitutions",[]),
 		"melds":[] if game.winner < 0 else game.melds[game.winner].duplicate(true)})

@@ -1,0 +1,22 @@
+{
+  "id": "salvage",
+  "title": "金石为开",
+  "tier": "gold",
+  "icon": "ink:22",
+  "color": "#ffc992",
+  "rule": "用点金锤将一张非癞子手牌变为癞子。打出十张牌后可再次使用。每次碰牌额外累计 3 番。",
+  "effects": [
+    {
+      "on": "before_discard",
+      "action": "item",
+      "kind": "wildcard",
+      "name": "点金锤",
+      "cooldown": 10
+    },
+    {
+      "on": "on_pung",
+      "action": "add_bonus",
+      "value": 3
+    }
+  ]
+}

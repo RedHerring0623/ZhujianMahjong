@@ -1,6 +1,7 @@
 extends "res://ui/menu_style.gd"
 
 const Board = preload("res://ui/online_board.gd")
+const Cards = preload("res://game/augments.gd")
 var api := HTTPRequest.new()
 var interval := Timer.new()
 var page := Control.new()
@@ -25,6 +26,7 @@ var phone_panels: Array[Rect2] = []
 
 func _ready() -> void:
 	super()
+	Cards.load_mods()
 	landscape.show_behind_parent = true
 	add_child(landscape)
 	endpoint = endpoint.strip_edges().trim_suffix("/")

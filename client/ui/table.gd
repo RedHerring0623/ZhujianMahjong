@@ -50,6 +50,7 @@ var bench_target := -1
 var tray := AugmentTray.new()
 
 func _ready() -> void:
+	Augments.load_mods()
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC"])
 	heading.font_names = PackedStringArray(Ink.BRUSH_FONTS)

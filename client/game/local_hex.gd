@@ -55,7 +55,7 @@ func _restore() -> LocalState:
 	state.viewers = [0]
 	if not _saved.is_empty():
 		if not state.restore(_saved.state) or state.total_hands != 5 or state.stage not in ["draft","play","between"]:
-			_fail("无法读取本地牌局。已保留原存档，请检查游戏版本。")
+			_fail(state.restore_error if not state.restore_error.is_empty() else "无法读取本地牌局。已保留原存档，请检查游戏版本。")
 			return null
 	return state
 

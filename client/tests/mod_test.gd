@@ -1,0 +1,174 @@
+extends SceneTree
+
+const Cards = preload("res://game/augments.gd")
+const Round = preload("res://game/round.gd")
+const Store = preload("res://game/local_store.gd")
+const Hex = preload("res://game/local_hex.gd")
+const MatchState = preload("res://game/match_state.gd")
+const Player = preload("res://tests/local_hex_test.gd")
+const Gallery = preload("res://ui/augment_gallery.gd")
+const EXAMPLES := "res://../modding/examples"
+var failures := 0
+var steady: int
+var windfall: int
+var twilight: int
+var renewal: int
+var salvage: int
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		printerr("FAIL: ",message)
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var original := MatchState.new()
+	original.start(Hex.NAMES)
+	var before := original.save()
+	_validation()
+	Cards.load_mods(ProjectSettings.globalize_path(EXAMPLES))
+	check(Cards.packs.size()==1 and Cards.CARDS.size()==33 and Cards.errors.is_empty(),"five sample cards registered atomically")
+	if Cards.CARDS.size() != 33:
+		quit(1)
+		return
+	steady = Cards.ids["bamboo_school:steady"]
+	windfall = Cards.ids["bamboo_school:windfall"]
+	twilight = Cards.ids["bamboo_school:twilight"]
+	renewal = Cards.ids["bamboo_school:renewal"]
+	salvage = Cards.ids["bamboo_school:salvage"]
+	check(steady == Cards.Packs.numeric_id("bamboo_school:steady") and int(JSON.parse_string(JSON.stringify(steady)))==steady,"stable ID survives JSON")
+	var resumed := MatchState.new()
+	check(resumed.restore(before) and resumed.ruleset.is_empty(),"old official-only game still loads")
+	for i in range(30):
+		resumed.draft()
+		for pool in resumed.offers:
+			check(pool.all(func(id): return id<100000),"old checkpoint keeps original draft pool")
+	var gallery := Gallery.new()
+	root.add_child(gallery)
+	gallery._filter(4)
+	check(gallery.ids.size()==5 and gallery.entries.get_child(0).disabled,"mod illustrations in read-only catalog")
+	gallery._turn(1)
+	check(gallery.entries.get_child(0).card_id == salvage,"gallery order follows manifest")
+	gallery.free()
+	_scoring_and_state()
+	_play()
+	print("Player packs, isolated state, version lock and five-hand simulation: %d failures." % failures)
+	quit(int(failures>0))
+
+func _write(path: String, value: Variant) -> void:
+	var file := FileAccess.open(path,FileAccess.WRITE)
+	file.store_string(JSON.stringify(value))
+	file.close()
+
+func _validation() -> void:
+	var base := "user://pack-validation"
+	var dir := base+"/one"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir+"/augments"))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir+"/icons"))
+	var manifest := {"id":"example","version":"1.0","name":"测试","api_version":1,"augments":["augments/card.json"]}
+	var data := {"id":"card","title":"合法扩展","tier":"silver","rule":"测试卡","icon":"icons/picture.png","effects":[{"on":"on_win","action":"add_fan","value":4}]}
+	_write(dir+"/mod.json",manifest)
+	_write(dir+"/augments/card.json",data)
+	var image := FileAccess.open(dir+"/icons/picture.png",FileAccess.WRITE)
+	image.store_buffer(FileAccess.get_file_as_bytes("res://assets/augments/hex_badge.png"))
+	image.close()
+	var result := Cards.Packs.discover(base,Cards.CARDS)
+	check(result.cards.size()==1 and result.cards.values()[0].data.image is Image,"bounded PNG loads as image data")
+	var signature: String = result.signature
+	data.effects[0].value = 6
+	_write(dir+"/augments/card.json",data)
+	check(Cards.Packs.discover(base,Cards.CARDS).signature != signature,"changed effect changes signature even at same version")
+	for pair in [["id","official"],["api_version",2],["augments",["../card.json"]],["augments",["augments/card.json","bad.gd"]],["enabled","yes"]]:
+		var bad := manifest.duplicate(true)
+		bad[pair[0]] = pair[1]
+		_write(dir+"/mod.json",bad)
+		result = Cards.Packs.discover(base,Cards.CARDS)
+		check(result.cards.is_empty() and result.errors.size()==1,"reject bad manifest "+str(pair[0]))
+	_write(dir+"/mod.json",manifest)
+	for pair in [["id","../foo"],["title",Cards.CARDS[1].title],["tier",4],["rule",42],["icon","res://foo.png"],["icon","ink:29"],["script","evil.gd"],["effects",[]]]:
+		var bad := data.duplicate(true)
+		bad[pair[0]] = pair[1]
+		_write(dir+"/augments/card.json",bad)
+		result = Cards.Packs.discover(base,Cards.CARDS)
+		check(result.cards.is_empty() and result.errors.size()==1,"reject bad card "+str(pair[0]))
+	for effect in [false,{},{"on":"on_win","action":"add_bonus","value":2},{"on":"on_opening","action":"give_tiles","tiles":[34]},
+			{"on":"on_win","action":"multiply_fan","value":5},{"on":"on_win","action":"add_fan","value":1.5},
+			{"on":"on_pung","action":"add_bonus","value":3,"every":0},{"on":"on_win","action":"add_fan","value":10,"if":{"unknown":true}}]:
+		check(Cards.Spec.compile_rules([effect]).has("error"),"reject invalid effect "+str(effect))
+	manifest.enabled = false
+	_write(dir+"/mod.json",manifest)
+	check(Cards.Packs.discover(base,Cards.CARDS).errors.is_empty(),"disabled packs are skipped")
+
+func _scoring_and_state() -> void:
+	var g := Round.new()
+	g.augment_pools[0] = [steady,renewal,Cards.Id.HEROIC]
+	g.rng.seed = 17
+	g.start_hand()
+	check(g.discard_pair(g.hands[0].slice(0,2)),"two legal discards")
+	check(Round.Effects.bonus_for(g.powers[0],steady)==4 and Round.Effects.bonus_for(g.powers[0],renewal)==0,"per-tile bonus isolated from other card")
+	for i in range(20):
+		Round.Effects.emit(g,0,"before_draw")
+		Round.Effects.emit(g,0,"on_discard",{"tile":9,"tiles":[9,9]})
+	check(g.powers[0].bonus==43 and g.powers[1].bonus==0,"independent caps, frequency and seat isolation")
+	g.wall.clear()
+	g._draw(0)
+	g.start_hand()
+	check(g.powers[0].bonus==4 and Round.Effects.bonus_for(g.powers[0],steady)==0,"match bonus persists, round bonuses reset")
+	g = Round.new()
+	g.augment_pools[0] = [twilight,windfall,steady]
+	g.rng.seed = 50
+	g.start_hand()
+	check(g.hands[0].count(27)>=2 and g.hands[0].size()==13 and g.wall_preview().size()==3,"gift slots and private reorder")
+	check(g.confirm_stargaze([2,0,1]),"resume a mod draw")
+	Round.Effects.emit(g,0,"on_discard",{"tile":3,"tiles":[3]})
+	var saved := g.powers.duplicate(true)
+	for i in range(2):
+		var score := {"fan":10,"details":{},"patterns":[],"options":[{"fan":20,"details":{},"patterns":[]}]}
+		Round.Effects.score(g,0,score,g.hands[0],3,true,9)
+		check(score.fan==34 and score.options[0].fan==54 and g.powers==saved,"add before multiply, all options, no probe side effects")
+	g.augment_pools[0] = [salvage]
+	g.wildcard = 33
+	g.hands[0] = [0,1,2]
+	check(g.use_item(0,-1,salvage) and g.item_wait(0,salvage)==10,"custom item and cooldown")
+
+func _play() -> void:
+	var db := Store.new(":memory:")
+	var initial := Hex.LocalState.new()
+	initial.game.multiplayer_names = Hex.NAMES
+	initial.game.rng.seed = 445
+	initial.draft()
+	initial.offers[0] = [twilight,steady,renewal]
+	initial.run_bots(Hex.BOTS)
+	var checkpoint := initial.save()
+	var fields: Array = Marshalls.base64_to_variant(checkpoint)
+	check(fields[10] == Cards.signature and not Cards.signature.is_empty(),"checkpoint pins content hash")
+	fields[10] = "incompatible"
+	var wrong := Marshalls.variant_to_base64(fields)
+	var blocked := Store.new(":memory:")
+	blocked.save_hex("different",0,wrong)
+	var stale := Hex.new(blocked)
+	check(not stale.load_room() and stale.error.contains("扩展包") and blocked.progress().state==wrong,"incompatible session cannot damage original")
+	check(db.save_hex("sample",0,checkpoint),"seed sample game")
+	var session := Hex.new(db)
+	check(session.load_room() and session.enter(),"enter sample game")
+	var bot_draws := 0
+	var replay := false
+	for i in range(650):
+		var board: Dictionary = session.room.game
+		if board.stage == "finished":
+			break
+		for event in board.events:
+			if event.kind == "draw" and event.owner != 0:
+				bot_draws += 1
+		if i > 5 and not replay:
+			session = Hex.new(db)
+			check(session.load_room() and session.enter() and session.room.game.cards.has(twilight),"reconnect with mod")
+			replay = true
+		var cmd := Player.action_for(board)
+		if cmd.is_empty() or not session.play(cmd,session.room.rev):
+			check(false,"sample match stalled "+str(cmd)+" "+session.error)
+			return
+	check(replay and bot_draws>0 and session.room.game.stage=="finished" and session.room.game.history.size()==5,"five hands with three bots")
+	check(db.records(1)[0].history[0].card_titles[str(twilight)]==Cards.CARDS[twilight].title,"offline title snapshot survives uninstall")
