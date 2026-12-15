@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -30,6 +31,9 @@ class OnlineMatch(unittest.TestCase):
         original = service.DATA
         self.addCleanup(setattr,service,"DATA",original)
         service.DATA = Path(temp.name)
+        mods = patch.dict(os.environ, MAHJONG_MODS=str(service.DATA / "mods"))
+        mods.start()
+        self.addCleanup(mods.stop)
         self.http = app.ThreadingHTTPServer(("127.0.0.1",0),QuietHandler)
         self.http.password = service.initialize()
         self.http.csrf = "test-csrf"
@@ -184,6 +188,142 @@ class OnlineMatch(unittest.TestCase):
         self.assertEqual(again["game"]["stage"],"draft")
         ended = self.api(1,"end_match",code=key,rev=again["rev"])
         self.assertEqual(ended["user"]["points"],delta[1])
+
+    def test_expansion_room(self):
+        project = Path(__file__).resolve().parents[1]
+        os.environ["MAHJONG_MODS"] = str(project / "modding/examples")
+        manifest = service.engine.run({"catalog":True})
+        self.assertFalse(manifest["errors"])
+        self.assertIn("bamboo_school", manifest["packs"])
+        signature = manifest["signature"]
+        self.assertEqual(len(signature), 64)
+        for i in range(2):
+            with service.database(True) as db:
+                invite = service.issue_invite(db)
+            self.tokens[i] = self.api(i,"register",name=f"扩展测试{i}",password="test-password",invite=invite)["token"]
+        with self.rejected():
+            self.api(0, "create", modded=True, modset="wrong")
+        room = self.api(0, "create", modded=True, modset=signature)["room"]
+        code = room["code"]
+        with self.rejected():
+            self.api(1, "join", code=code)
+        self.api(1, "join", code=code, modset=signature)
+        self.api(1, "leave", code=code)
+        room = self.api(0,"state",modset=signature)["room"]
+        for _ in range(3):
+            room = self.api(0,"add_bot",code=code,rev=room["rev"],modset=signature)["room"]
+
+        def send(route, **kwargs):
+            return self.api(0,route,code=code,rev=room["rev"],modset=signature,**kwargs)["room"]
+
+        # Get a real draft with a player expansion in the first hand.
+        for _ in range(80):
+            room = send("start")
+            choices = [c for c in room["game"]["offers"] if c > 1000000]
+            if choices:
+                break
+            room = send("end_match")
+        self.assertTrue(choices)
+        wrong = self.api(0,"state",modset="different")["room"]
+        self.assertTrue(wrong["incompatible"])
+        self.assertNotIn("game",wrong)
+        with self.rejected():
+            self.api(0,"move",code=code,rev=room["rev"],modset="different",action={"op":"pick","value":choices[0]})
+        with self.rejected():
+            send("move",action={"op":"pick","value":1000001})
+        recorded = [room]
+        room = send("move",action={"op":"pick","value":choices[0]})
+        self.assertIn(choices[0],room["game"]["cards"])
+        recorded.append(room)
+        service.engine.close()
+        self.assertEqual(self.api(0,"state",modset=signature)["room"],room)
+        own_discards = False
+        bot_draw = False
+        drew_again = False
+        for step in range(600):
+            g = room["game"]
+            if g["stage"] == "finished":
+                break
+            if g["stage"] == "draft":
+                action = {"op":"pick","value":g["offers"][0]}
+            elif g["stage"] == "between":
+                action = {"op":"next"}
+            else:
+                action = legal_move(g)
+            self.assertIsNotNone(action)
+            room = send("move",action=action)
+            if room["game"]["stage"]=="play" and not drew_again:
+                recorded.append(room)
+                for event in room["game"]["events"]:
+                    if event["rev"] != room["rev"]:
+                        continue
+                    if event["kind"]=="augment" and event["owner"] != 0:
+                        self.assertFalse(event["before"] or event["after"])
+                    if event["kind"]=="discard" and event["owner"]==0:
+                        own_discards = True
+                    if event["kind"]=="draw" and own_discards:
+                        if event["owner"] != 0:
+                            bot_draw = True
+                        elif bot_draw:
+                            drew_again = True
+        self.assertTrue(drew_again)
+        self.assertEqual(g["stage"],"finished")
+        self.assertEqual(len(g["history"]),5)
+        self.assertEqual(self.api(0,"state",modset=signature)["user"]["points"],0)
+        capture = service.DATA / "mod-responses.json"
+        capture.write_text(json.dumps(recorded,ensure_ascii=False),encoding="utf-8")
+        replay = subprocess.run([os.environ.get("GODOT","godot"),"--headless","--path",str(project/"client"),
+                                 "--script",str(project/"server/test_mod_ui.gd"),"--",str(capture)],
+                                stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding="utf-8",errors="replace",
+                                check=True,timeout=45)
+        self.assertNotIn("ERROR:",replay.stdout)
+        self.assertIn("HTTP mod room playback: 0 failures.",replay.stdout)
+        self.api(0,"leave",code=code)
+        ordinary = self.api(0,"create",modset=signature)["room"]
+        self.assertNotIn("modset",ordinary)
+        referee = service.engine.run({"names":["东","南","西","北"]})
+        self.assertTrue(all(1<=i<=28 for v in referee["views"] for i in v["offers"]))
+
+    def test_expansion_resume_and_early_end(self):
+        os.environ["MAHJONG_MODS"] = str(Path(__file__).resolve().parents[1]/"modding/examples")
+        signature = service.engine.run({"catalog":True})["signature"]
+        with service.database(True) as db:
+            invite = service.issue_invite(db)
+        self.tokens[0] = self.api(0,"register",name="扩展房主",password="test-password",invite=invite)["token"]
+        room = self.api(0,"create",modded=True,modset=signature)["room"]
+        code = room["code"]
+
+        def send(route, **kwargs):
+            return self.api(0,route,code=code,rev=room["rev"],modset=signature,**kwargs)["room"]
+
+        for _ in range(3):
+            room = send("add_bot")
+        room = send("start")
+        service.engine.close()
+        with patch.dict(os.environ, MAHJONG_MODS=str(service.DATA/"empty")):
+            with self.rejected():
+                send("move",action={"op":"pick","value":room["game"]["offers"][0]})
+            self.assertEqual(self.api(0,"state",modset=signature)["room"],room)
+        service.engine.close()
+        room = send("move",action={"op":"pick","value":room["game"]["offers"][0]})
+        for _ in range(300):
+            if room["game"]["stage"]=="between":
+                break
+            room = send("move",action=legal_move(room["game"]))
+        self.assertEqual(room["game"]["stage"],"between")
+        room = send("end_match")
+        self.assertEqual(room["status"],"waiting")
+        self.assertEqual(self.api(0,"state",modset=signature)["user"]["points"],0)
+
+    def test_previous_rooms_migrate_as_official(self):
+        with service.database(True) as db:
+            db.execute("ALTER TABLE rooms DROP COLUMN modset")
+            db.execute("INSERT INTO rooms(code,status,rev,state) VALUES('123456','playing',7,'old')")
+        service.initialize()
+        service.initialize()
+        with service.database() as db:
+            row = db.execute("SELECT modset,rev,state FROM rooms WHERE code='123456'").fetchone()
+        self.assertEqual(tuple(row),("",7,"old"))
 
     def test_bot_room(self):
         for i in range(2):

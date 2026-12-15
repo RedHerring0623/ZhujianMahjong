@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
                             s.room_action(db,uid,route,body)
                         elif route!="state":
                             raise s.Rejected("接口不存在",404)
-                        data = s.dashboard(db,uid)
+                        data = s.dashboard(db,uid,body.get("modset",""))
             self.send_body(200,data)
         except s.Rejected as error:
             self.send_body(error.status,{"error":str(error)})

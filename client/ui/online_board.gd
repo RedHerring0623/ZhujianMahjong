@@ -307,6 +307,8 @@ func _draw() -> void:
 	Felt.surround(self)
 	Felt.masthead(self,heading)
 	var room_name := "人机海克斯" if room.get("local",false) else "房间 %s" % room.code
+	if room.has("modset"):
+		room_name = "扩展房 %s" % room.code
 	var title_text := "%s  ·  第 %d / %d 局" % [room_name,g.number,g.get("total_hands",3)]
 	if Phone.active:
 		Felt.phone_header(self,font,title_text,g.wildcard if g.stage=="play" else -1)
@@ -785,6 +787,8 @@ func _next_hand() -> Button:
 	return next
 
 func _balance_text(seat: int) -> String:
+	if room.has("modset"):
+		return "扩展房 · 不计积分"
 	var title := "本地积分" if room.get("local",false) else "账户积分"
 	return "%s  %d" % [title,room.members[seat].points]
 

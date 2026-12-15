@@ -57,6 +57,11 @@ class ClientBuildTest(unittest.TestCase):
         self.assertTrue((project / "game/match_state.gd").is_file())
         self.assertTrue((project / "ui/local_history.gd").is_file())
         self.assertTrue((project / "tests/local_room_test.gd").is_file())
+        self.assertTrue((project / "game/augments/catalog.json").is_file())
+        self.assertTrue((project / "game/augments/rules.json").is_file())
+        self.assertTrue((project / "ui/augment_gallery.gd").is_file())
+        self.assertFalse(list(project.rglob("*augment_editor*")))
+        self.assertFalse((project / "mods").exists())
 
     @patch("builtins.print")
     @patch("client_build.run", side_effect=subprocess.CalledProcessError(35, "curl.exe"))
@@ -79,6 +84,7 @@ class ClientBuildTest(unittest.TestCase):
             write_presets(self.cfg.parent, index, Path("templates/release"))
             settings = (self.cfg.parent / "export_presets.cfg").read_text(encoding="utf-8")
             self.assertEqual(settings.count("custom_template/release"), 1)
+            self.assertEqual(settings.count("game/augments/*.json"), 2)
             self.assertIn(f'[preset.{index}.options]\ncustom_template/release="templates/release"', settings)
 
     @patch("builtins.print")

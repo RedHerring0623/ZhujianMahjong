@@ -23,6 +23,7 @@ VERSION = "4.7.2"
 RELEASE = f"https://github.com/godotengine/godot-builds/releases/download/{VERSION}-stable"
 EDITOR = f"Godot_v{VERSION}-stable_win64"
 CLIENT_CHECKS = {
+    "augment_registry_test.gd": "Official augment registry, art and hook checks: 0 failures.",
     "scoring_test.gd": "Verified positive scoring coverage 81/81; failures 0.",
     "local_store_test.gd": "Local SQLite: 0 failures.",
     "local_hex_test.gd": "Offline five-hand matches: 0 failures.",

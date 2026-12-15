@@ -3,11 +3,18 @@ extends "res://game/match_state.gd"
 # One request gets a fresh referee. Only the server sees the full checkpoint
 # and all four views. The service delivers each player their own view.
 func process_command(cmd: Dictionary) -> Dictionary:
+	if cmd.has("catalog"):
+		return {"signature":Cards.signature,"packs":Cards.packs,"errors":Cards.errors}
 	if cmd.has("names"):
+		ruleset = cmd.get("modset","")
+		if not ruleset.is_empty() and (ruleset != Cards.signature or not Cards.errors.is_empty()):
+			return {"error":"服务端扩展包已变更或加载失败，请核对版本。"}
 		start(cmd.names)
 	else:
 		if not restore(cmd.state):
-			return {"error":"牌局存档无法读取"}
+			return {"error":restore_error if not restore_error.is_empty() else "牌局存档无法读取"}
+		if ruleset != cmd.get("modset",""):
+			return {"error":"房间与牌局规则不一致"}
 		if not move(cmd.seat,cmd.action):
 			return {"error":"该操作不符合当前牌局规则"}
 	var result := run_bots(Array(PackedInt32Array(cmd.get("bots",[]))))

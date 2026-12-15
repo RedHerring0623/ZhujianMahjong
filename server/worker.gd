@@ -4,6 +4,7 @@ const MatchState = preload("match.gd")
 var peer := StreamPeerTCP.new()
 
 func _initialize() -> void:
+	MatchState.Cards.load_mods()
 	call_deferred("_serve")
 
 func _serve() -> void:

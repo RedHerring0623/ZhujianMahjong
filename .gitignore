@@ -6,6 +6,7 @@
 /client/addons/mcr/bin/~*.dll
 /client/addons/mcr/bin/*.so
 /server/data/
+/server/mods/
 __pycache__/
 /client/build/
 /client/override.cfg

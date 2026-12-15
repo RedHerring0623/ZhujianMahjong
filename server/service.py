@@ -47,13 +47,15 @@ def initialize():
         CREATE TABLE IF NOT EXISTS friends(sender INTEGER REFERENCES users, target INTEGER REFERENCES users,
             accepted INTEGER DEFAULT 0, PRIMARY KEY(sender,target));
         CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, status TEXT NOT NULL, rev INTEGER DEFAULT 0,
-            state TEXT, views TEXT);
+            state TEXT, views TEXT, modset TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS seats(code TEXT REFERENCES rooms, seat INTEGER, uid INTEGER REFERENCES users,
             active INTEGER DEFAULT 1, PRIMARY KEY(code,seat));
         CREATE UNIQUE INDEX IF NOT EXISTS one_active_seat ON seats(uid) WHERE active=1;
         CREATE TABLE IF NOT EXISTS challenges(code TEXT REFERENCES rooms, sender INTEGER REFERENCES users,
             target INTEGER REFERENCES users, PRIMARY KEY(code,target));
         """)
+        if "modset" not in {r["name"] for r in db.execute("PRAGMA table_info(rooms)")}:
+            db.execute("ALTER TABLE rooms ADD COLUMN modset TEXT NOT NULL DEFAULT ''")
     password = os.getenv("MAHJONG_ADMIN_PASSWORD")
     if password:
         return password
@@ -134,7 +136,7 @@ def room_host(db, code):
                       (code,)).fetchone()
 
 
-def dashboard(db, uid):
+def dashboard(db, uid, modset=""):
     user = dict(db.execute("SELECT name,points FROM users WHERE id=?", (uid,)).fetchone())
     friends = [dict(row) for row in db.execute("""SELECT name,points,accepted,sender=? AS outgoing
         FROM friends JOIN users ON id=CASE WHEN sender=? THEN target ELSE sender END
@@ -148,14 +150,34 @@ def dashboard(db, uid):
         info["members"] = members(db,room["code"])
         info["host_seat"] = room_host(db,room["code"])["seat"]
         info["can_end_match"] = room["status"] == "playing" and room["seat"] == info["host_seat"]
-        if room["views"]:
+        if room["modset"]:
+            info["modset"] = room["modset"]
+            info["incompatible"] = modset != room["modset"]
+        if room["views"] and not info.get("incompatible"):
             views = json.loads(room["views"])
             game = views[room["seat"]]
             if game["stage"] == "play" and "seat_cards" not in game:
                 # Older saved views carry the same public picks on each owner's board.
                 game["seat_cards"] = [v["cards"] if "cards" in v else [v["card"]] for v in views]
             info["game"] = game
-    return {"user":user,"friends":friends,"challenges":challenges,"room":info}
+    return {"user":user,"friends":friends,"challenges":challenges,"room":info,"augment_api":1}
+
+
+def require_modset(required, body):
+    if required and required != body.get("modset"):
+        raise Rejected("扩展包与房间不一致，请安装相同版本并重启游戏", 412)
+
+
+def requested_modset(body):
+    if body.get("modded") is not True:
+        return ""
+    catalog = engine.run({"catalog":True})
+    if catalog["errors"]:
+        raise Rejected("服务端扩展包加载失败，请联系房主检查配置")
+    if not catalog["signature"]:
+        raise Rejected("服务端尚未安装扩展包")
+    require_modset(catalog["signature"],body)
+    return catalog["signature"]
 
 
 def room_action(db, uid, route, body):
@@ -168,11 +190,13 @@ def room_action(db, uid, route, body):
                 code = str(secrets.randbelow(900000)+100000)
                 if not db.execute("SELECT 1 FROM rooms WHERE code=?", (code,)).fetchone():
                     break
-            db.execute("INSERT INTO rooms(code,status) VALUES(?,'waiting')",(code,))
+            db.execute("INSERT INTO rooms(code,status,modset) VALUES(?,'waiting',?)",(code,requested_modset(body)))
         else:
             code = field(body,"code",6)
-            if not db.execute("SELECT 1 FROM rooms WHERE code=? AND status='waiting'",(code,)).fetchone():
+            target = db.execute("SELECT modset FROM rooms WHERE code=? AND status='waiting'",(code,)).fetchone()
+            if not target:
                 raise Rejected("房间不存在或已经开始")
+            require_modset(target["modset"],body)
         taken = {p["seat"] for p in members(db,code)}
         if len(taken)==4:
             raise Rejected("房间已满")
@@ -211,11 +235,13 @@ def room_action(db, uid, route, body):
             raise Rejected("只有房主可以提前结束进行中的对局", 403)
         # The engine records a delta only after a hand has fully settled.
         history = previous_views[0]["history"]
-        db.executemany("UPDATE users SET points=points+? WHERE id=?",
-                       [(sum(hand["delta"][p["seat"]] for hand in history), p["uid"])
-                        for p in players if not p["is_bot"]])
+        if not room["modset"]:
+            db.executemany("UPDATE users SET points=points+? WHERE id=?",
+                           [(sum(hand["delta"][p["seat"]] for hand in history), p["uid"])
+                            for p in players if not p["is_bot"]])
         db.execute("UPDATE rooms SET status='waiting', state=NULL, views=NULL, rev=rev+1 WHERE code=?", (code,))
         return
+    require_modset(room["modset"],body)
     if route == "add_bot":
         if status != "waiting" or uid != host["uid"]:
             raise Rejected("只有房主可以在开局前添加人机")
@@ -229,18 +255,23 @@ def room_action(db, uid, route, body):
     if route == "start":
         if status != "waiting" or len(players)!=4 or host["uid"]!=uid:
             raise Rejected("需坐满四人，由首位玩家开局")
-        result = engine.run({"names":[p["name"] for p in players],"bots":bots})
+        result = engine.run({"names":[p["name"] for p in players],"bots":bots,"modset":room["modset"]})
         db.execute("DELETE FROM challenges WHERE code=?", (code,))
     elif route == "move" and status == "playing":
         action = body.get("action")
         if not isinstance(action,dict) or not isinstance(action.get("op"),str):
             raise Rejected("无效操作")
-        if any(type(action.get(k,-1)) is not int or abs(action.get(k,-1))>1000000 for k in ("value","extra","card")):
-            raise Rejected("无效选项")
+        for key in ("value","extra","card"):
+            value = action.get(key,-1)
+            card_id = (key == "value" and action["op"] == "pick") or (key == "card" and action["op"] == "item")
+            maximum = 100000 + 0x0fffffff if card_id and room["modset"] else 1000000
+            if type(value) is not int or not -1000000 <= value <= maximum:
+                raise Rejected("无效选项")
         tiles = action.get("tiles",[])
         if not isinstance(tiles,list) or len(tiles)>7 or any(type(t) is not int or not 0<=t<=33 for t in tiles):
             raise Rejected("无效牌面")
-        result = engine.run({"state":room["state"],"seat":room["seat"],"action":action,"bots":bots})
+        result = engine.run({"state":room["state"],"seat":room["seat"],"action":action,
+                             "bots":bots,"modset":room["modset"]})
     else:
         raise Rejected("当前无法执行此操作")
     if "error" in result:
@@ -267,7 +298,7 @@ def room_action(db, uid, route, body):
     finished = result["stage"]=="finished"
     db.execute("UPDATE rooms SET state=?, views=?, rev=rev+1,status=? WHERE code=?",
                (result["state"],json.dumps(result["views"],ensure_ascii=False),"finished" if finished else "playing",code))
-    if finished:
+    if finished and not room["modset"]:
         db.executemany("UPDATE users SET points=points+? WHERE id=?",
                        [(result["scores"][p["seat"]],p["uid"]) for p in players if not p["is_bot"]])
 

@@ -120,7 +120,8 @@ func _table_menu() -> void:
 	Phone.dialog(self,"牌桌菜单","暂离会保留座位，重新登录就可以回来。",actions,"继续对局")
 
 func _confirm_end() -> void:
-	Phone.dialog(self,"提前结束对局","只结算已打完的局，所有玩家将回到本房间。",
+	var message := "扩展房不计账户积分，所有玩家将回到本房间。" if board.room.has("modset") else "只结算已打完的局，所有玩家将回到本房间。"
+	Phone.dialog(self,"提前结束对局",message,
 		[["结束对局",_end_match]],"继续对局")
 
 func _end_match() -> void:
@@ -185,6 +186,9 @@ func request(route: String, payload := {}) -> void:
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	if not token.is_empty():
 		headers.append("Authorization: Bearer "+token)
+		if not Cards.signature.is_empty():
+			payload = payload.duplicate()
+			payload.modset = Cards.signature
 	pending = route
 	if route in ["login","register"]:
 		notice.text = "正在连接服务器…"
@@ -240,7 +244,7 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 			data = reply
 			render()
 			if previous is Dictionary and previous.get("status") == "playing" and room_returned_to_waiting(previous.code):
-				notice.text = "房主已提前结束对局，已完成的局已结算。"
+				notice.text = "扩展房已提前结束，不计账户积分。" if previous.has("modset") else "房主已提前结束对局，已完成的局已结算。"
 		if route == "state" and is_instance_valid(board):
 			board.retry_unconfirmed_pick()
 
@@ -325,7 +329,7 @@ func render() -> void:
 			return
 		var confirm := ConfirmationDialog.new()
 		confirm.title = "提前结束对局"
-		confirm.dialog_text = "只结算已打完的局，所有玩家将回到本房间。"
+		confirm.dialog_text = "扩展房不计账户积分，所有玩家将回到本房间。" if room.has("modset") else "只结算已打完的局，所有玩家将回到本房间。"
 		confirm.ok_button_text = "结束对局"
 		confirm.cancel_button_text = "继续玩"
 		confirm.confirmed.connect(_end_match)
@@ -385,6 +389,8 @@ func render() -> void:
 	if room == null:
 		var create := button(left,"创建房间",func(): request("create"))
 		if Phone.active: Ink.primary_button(create)
+		if not Cards.signature.is_empty() and data.get("augment_api",0) == Cards.Packs.API:
+			button(left,"创建扩展房  ·  不计积分",func(): request("create",{"modded":true}))
 		input_row(left,"房间码",room_code,func(v): room_code=v)
 		button(left,"加入房间",func(): request("join",{"code":room_code}))
 		for c in data.challenges:
@@ -396,6 +402,18 @@ func render() -> void:
 		else:
 			label(left,"房间  "+room.code,34)
 			label(left,"入座 %d / 4" % room.members.size(),19,Art.DIM)
+		if room.has("modset"):
+			label(left,"扩展房  ·  不计账户积分",21,Ink.GOLD)
+		if room.get("incompatible",false):
+			label(left,"扩展包版本不符，请恢复原包并重启。",22,Ink.GOLD)
+			if room.status != "playing":
+				button(left,"离开房间",func(): request("leave",{"code":room.code}))
+			elif room.get("can_end_match",false):
+				button(left,"提前结束扩展对局",func():
+					Phone.dialog(self,"提前结束对局","扩展房不计积分，所有玩家将回到房间。",
+						[["结束对局",func(): request("end_match",{"code":room.code,"rev":int(room.rev)})]],"取消"))
+			button(left,"退出账号",func(): request("logout"))
+			return
 		for p in room.members:
 			var detail := "" if p.get("is_bot", false) else "　·　%d 积分" % p.points
 			label(left,"%d 号位　%s%s" % [p.seat+1,p.name,detail])

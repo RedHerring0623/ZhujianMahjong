@@ -53,6 +53,8 @@ class Engine:
             listener.settimeout(15)
             key = secrets.token_urlsafe(32)
             env = dict(os.environ, MAHJONG_WORKER_PORT=str(listener.getsockname()[1]), MAHJONG_WORKER_KEY=key)
+            # A referee uses only the operator's directory, never a desktop profile.
+            env["MAHJONG_MODS"] = env.get("MAHJONG_MODS") or str(ROOT / "mods")
             self.process = subprocess.Popen(
                 [os.getenv("GODOT", "godot"), "--headless", "--path", str(PROJECT),
                  "--script", str(ROOT / "worker.gd")], env=env)
