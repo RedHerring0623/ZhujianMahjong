@@ -4,7 +4,42 @@ signal closed
 
 const Cards = preload("res://game/augments.gd")
 const Choice = preload("res://ui/augment_choice.gd")
-const PER_PAGE := 3
+const COLUMNS := 5
+const PER_PAGE := COLUMNS * 3
+const TILE := Vector2(244,196)
+const STEP := Vector2(260,210)
+
+class Thumbnail extends Button:
+	var card_id: int
+	var brush: Font
+
+	func _ready() -> void:
+		var data: Dictionary = Cards.CARDS[card_id]
+		accessibility_name = data.title + " · " + Choice.RANK[data.tier]
+		accessibility_description = data.rule
+		mouse_default_cursor_shape = CURSOR_POINTING_HAND
+		for state in ["normal","hover","pressed","focus","hover_pressed"]:
+			add_theme_stylebox_override(state,StyleBoxEmpty.new())
+
+	func _draw() -> void:
+		var data: Dictionary = Cards.CARDS[card_id]
+		var tint: Color = Choice.TINTS[data.tier]
+		var base: Color = Choice.BASE[data.tier]
+		var hot := is_hovered() or has_focus()
+		var frame := Rect2(Vector2.ZERO,size)
+		draw_rect(frame.grow(3),Color(tint,0.36) if hot else Color("#020e1180"))
+		draw_rect(frame,base)
+		draw_rect(frame,Ink.PAPER if hot else tint,false,2 if hot else 1.5,true)
+		var scene := Rect2(5,5,size.x-10,size.y-54)
+		Choice.paint_scene(self,card_id,scene)
+		var tag := Rect2(5,5,60,32)
+		draw_rect(tag,Color(base,0.94))
+		Art.centered(self,get_theme_default_font(),tag,Choice.RANK[data.tier],20,tint)
+		var title := Rect2(10,scene.end.y,size.x-20,48)
+		var pt := mini(28,int(title.size.x / data.title.length()))
+		Art.centered(self,brush,title,data.title,pt,Ink.PAPER)
+
+var overview := Control.new()
 var filters: Array[Button] = []
 var entries := Control.new()
 var previous: Button
@@ -12,29 +47,60 @@ var next: Button
 var page := 0
 var category := 0
 var ids := []
+var detail := Control.new()
+var shade := ColorRect.new()
+var preview: Choice
+var caption: Label
+var previous_card: Button
+var next_card: Button
+var viewing := -1
 
 func _ready() -> void:
 	super()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(overview)
 	var tabs := ["全部"] + Choice.RANK + ["扩展"]
 	for i in range(tabs.size()):
-		var tab := button(self,tabs[i],_filter.bind(i))
-		place(tab,380+134*i,46,121,73)
+		var tab := button(overview,tabs[i],_filter.bind(i))
+		place(tab,384+138*i,25,124,72)
+		tab.add_theme_color_override("font_disabled_color",Ink.INK)
+		tab.add_theme_stylebox_override("disabled",Ink.skin("normal",true))
 		filters.append(tab)
-	place(button(self,"返回菜单",_close),1180,46,185,73)
-	previous = button(self,"上一页",_turn.bind(-1))
-	next = button(self,"下一页",_turn.bind(1))
-	place(previous,393,775,180,77)
-	place(next,867,775,180,77)
-	add_child(entries)
+	place(button(overview,"返回菜单",_close),1178,25,184,72)
+	previous = button(overview,"上一页",_turn.bind(-1))
+	next = button(overview,"下一页",_turn.bind(1))
+	place(previous,413,783,180,76)
+	place(next,847,783,180,76)
+	overview.add_child(entries)
 	_filter(0)
+	_setup_detail()
+	layout_phone()
+
+func _setup_detail() -> void:
+	detail.hide()
+	add_child(detail)
+	shade.color = Color("#021216e6")
+	shade.gui_input.connect(_backdrop_input)
+	detail.add_child(shade)
+	previous_card = button(detail,"上一张",_turn.bind(-1))
+	next_card = button(detail,"下一张",_turn.bind(1))
+	place(previous_card,220,384,180,80)
+	place(next_card,1040,384,180,80)
+	place(button(detail,"返回图鉴",_close),1178,25,184,72)
+	caption = label(detail,"",25,Ink.PAPER)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	caption.clip_text = true
+	place(caption,80,805,1280,62)
 
 func layout_phone() -> void:
+	var area := Phone.screen if Phone.active else Rect2(Vector2.ZERO,Phone.BASE)
+	shade.position = area.position
+	shade.size = area.size
 	queue_redraw()
 
 func _filter(value: int) -> void:
 	category = value
-	page = 0
 	ids.clear()
 	for id in Cards.CARDS:
 		var data: Dictionary = Cards.CARDS[id]
@@ -42,51 +108,94 @@ func _filter(value: int) -> void:
 			ids.append(id)
 	for i in filters.size():
 		filters[i].disabled = category == i
-		filters[i].add_theme_color_override("font_disabled_color",Ink.GOLD)
-		for state in ["normal","disabled"]:
-			filters[i].add_theme_stylebox_override(state,Ink.skin(state,i==category))
-	_turn(0)
+	_show_page(0)
 
-func _turn(delta: int) -> void:
-	page = clampi(page+delta,0,maxi(0,(ids.size()-1)/PER_PAGE))
+func _show_page(index: int) -> void:
+	page = index
 	previous.disabled = page == 0
 	next.disabled = (page+1)*PER_PAGE >= ids.size()
 	for old in entries.get_children():
 		entries.remove_child(old)
 		old.queue_free()
 	var visible_ids := ids.slice(page*PER_PAGE,(page+1)*PER_PAGE)
+	var rows := ceili(float(visible_ids.size())/COLUMNS)
+	var columns := ceili(float(visible_ids.size())/maxi(1,rows))
+	var origin := Vector2(720,442) - TILE/2
 	for i in visible_ids.size():
-		var card := Choice.new()
+		var card := Thumbnail.new()
 		card.card_id = visible_ids[i]
-		card.font = font
-		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.focus_mode = Control.FOCUS_NONE
-		card.disabled = true
-		card.position = Vector2(720+(i-(visible_ids.size()-1)/2.0)*416,435)-Choice.FACE_SIZE/2
+		card.brush = heading
+		card.size = TILE
+		var row := i/columns
+		var in_row := mini(columns,visible_ids.size()-row*columns)
+		card.position = origin + Vector2(i%columns-(in_row-1)/2.0,row-(rows-1)/2.0)*STEP
+		card.pressed.connect(_view.bind(page*PER_PAGE+i))
 		entries.add_child(card)
-		var key: String = Cards.CARDS[card.card_id].key
-		if not key.begins_with("official:"):
-			var pack: Dictionary = Cards.packs[key.get_slice(":",0)]
-			var source := label(entries,"%s  ·  %s" % [pack.name,pack.version],20,Ink.JADE)
-			source.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			source.clip_text = true
-			place(source,card.position.x,706,352,36)
 	queue_redraw()
 
+func _view(index: int) -> void:
+	if index < 0 or index >= ids.size():
+		return
+	viewing = index
+	var id: int = ids[index]
+	var data: Dictionary = Cards.CARDS[id]
+	if preview == null:
+		preview = Choice.new()
+		preview.card_id = id
+		preview.font = font
+		preview.disabled = true
+		preview.focus_mode = Control.FOCUS_NONE
+		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		preview.resting_scale = Vector2.ONE*1.4
+		preview.position = Vector2(720,424)-Choice.FACE_SIZE/2
+		detail.add_child(preview)
+	else:
+		preview.card_id = id
+		preview.present(data,Choice.Illustrations.icon(id))
+	previous_card.disabled = index == 0
+	next_card.disabled = index == ids.size()-1
+	caption.text = "%d   /   %d" % [index+1,ids.size()]
+	if not data.key.begins_with("official:"):
+		var pack: Dictionary = Cards.packs[data.key.get_slice(":",0)]
+		caption.text += "     %s  ·  %s" % [pack.name,pack.version]
+	var pt := 25
+	while pt > 16 and font.get_string_size(caption.text,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x > caption.size.x:
+		pt -= 1
+	caption.add_theme_font_size_override("font_size",pt)
+	if not detail.visible:
+		overview.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+		detail.show()
+		queue_redraw()
+
+func _turn(delta: int) -> void:
+	if detail.visible:
+		_view(viewing+delta)
+	elif page+delta >= 0 and (page+delta)*PER_PAGE < ids.size():
+		_show_page(page+delta)
+
+func _backdrop_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		shade.accept_event()
+		_close()
+
 func _draw() -> void:
-	var area := Phone.screen if Phone.active else Rect2(0,0,1440,900)
+	var area := shade.get_rect()
 	draw_texture_rect(Ink.LAKE,area,false,Color(0.50,0.70,0.74))
 	draw_rect(area,Color("#03191fd4"))
-	Art.centered(self,heading,Rect2(50,41,280,82),"海克斯图鉴",45,Ink.PAPER)
-	Ink.rule(self,Vector2(720,146),638,Ink.LINE)
+	if detail.visible:
+		return
+	Art.centered(self,heading,Rect2(50,20,280,82),"海克斯图鉴",45,Ink.PAPER)
+	Ink.rule(self,Vector2(720,115),642,Ink.LINE)
 	if ids.is_empty():
 		Art.centered(self,font,Rect2(170,380,1100,90),"尚未加载扩展卡",32,Ink.PAPER)
 	if category == 4 and not Cards.errors.is_empty():
 		var issue := "跳过 %d 个扩展  ·  %s" % [Cards.errors.size(),Cards.errors[0]]
-		Art.centered(self,font,Rect2(110,854,1220,39),issue.left(64),18,Ink.GOLD)
+		Art.centered(self,font,Rect2(110,862,1220,36),issue.left(64),18,Ink.GOLD)
 	var pages := maxi(1,ceili(float(ids.size())/PER_PAGE))
-	Art.centered(self,font,Rect2(576,770,288,50),"%d   /   %d" % [page+1,pages],29,Ink.PAPER)
-	Art.centered(self,font,Rect2(576,814,288,42),"共 %d 张" % ids.size(),21,Ink.JADE)
+	Art.centered(self,font,Rect2(593,783,254,76),"%d   /   %d" % [page+1,pages],29,Ink.PAPER)
+	Art.label(self,font,Vector2(80,830),"共 %d 张" % ids.size(),24,Ink.JADE)
+	if not ids.is_empty():
+		Art.label(self,font,Vector2(1120,830),"点击卡片放大",24,Ink.PAPER,242,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not (event is InputEventKey and event.pressed and not event.echo):
@@ -99,6 +208,15 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _close() -> void:
+	if detail.visible:
+		detail.hide()
+		overview.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+		if viewing/PER_PAGE != page:
+			_show_page(viewing/PER_PAGE)
+		entries.get_child(viewing%PER_PAGE).grab_focus()
+		viewing = -1
+		queue_redraw()
+		return
 	hide()
 	closed.emit()
 	queue_free()

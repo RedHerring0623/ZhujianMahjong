@@ -48,15 +48,31 @@ func _run() -> void:
 	var gallery := Gallery.new()
 	root.add_child(gallery)
 	gallery._filter(4)
-	check(gallery.ids.size()==5 and gallery.entries.get_child(0).disabled,"mod illustrations in read-only catalog")
-	gallery._turn(1)
-	check(gallery.entries.get_child(0).card_id == salvage,"gallery order follows manifest")
+	check(gallery.entries.get_child_count()==5 and gallery.next.disabled,"all five mod cards on one page")
+	var fourth = gallery.entries.get_child(3)
+	check(fourth.card_id == salvage,"gallery order follows manifest")
+	fourth.pressed.emit()
+	check(gallery.preview.disabled and gallery.preview.card_id == salvage and gallery.caption.text.contains("竹林小课  ·  1.0.0"),"read-only mod preview with source")
+	_key(KEY_RIGHT)
+	check(gallery.preview.card_id == renewal and gallery.next_card.disabled,"last mod preview")
+	_key(KEY_RIGHT)
+	check(gallery.preview.card_id == renewal,"preview stays in the active filter")
+	_key(KEY_LEFT)
+	check(gallery.preview.card_id == salvage and gallery.preview.illustration == Gallery.Choice.Illustrations.icon(salvage),"keyboard updates the large illustration")
+	_key(KEY_ESCAPE)
+	check(not gallery.detail.visible and gallery.visible and gallery.category == 4,"Esc returns to the extension grid")
 	gallery.free()
 	_scoring_and_state()
 	_play()
 	_extra_hooks()
 	print("Player packs, isolated state, version lock and five-hand simulation: %d failures." % failures)
 	quit(int(failures>0))
+
+func _key(code: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	root.push_input(event,true)
 
 func _write(path: String, value: Variant) -> void:
 	var file := FileAccess.open(path,FileAccess.WRITE)
