@@ -188,6 +188,7 @@ func _deal_four(carried: Array) -> void:
 		for tile: int in hands[seat].duplicate():
 			if tile >= 34:
 				flowers[seat].append(tile)
+				Effects.emit(self,seat,"on_flower")
 				hands[seat].erase(tile)
 				hands[seat].append(_take_tile(seat, true))
 		opening_events[seat].append_array(Draw.replace_hand_suits(self,seat,range(hands[seat].size())))
@@ -220,6 +221,7 @@ func _take_tile(seat: int, from_tail: bool, growth := false, guided := false) ->
 		if tile < 34:
 			return tile
 		flowers[seat].append(tile)
+		Effects.emit(self,seat,"on_flower")
 		from_tail = true
 		kong_draw = false
 	return -1
@@ -541,7 +543,7 @@ func _meld_claims(seat: int, hand: Array, face: int) -> Array:
 		options.append({"kind": "kong"})
 	if hand.count(face) >= 2:
 		options.append({"kind": "pung"})
-	if seat == (turn + 1) % 4:
+	if Actions.may_chow(self,seat):
 		for first in Tiles.chow_starts(hand, face):
 			options.append({"kind": "chow", "first": first})
 	return options

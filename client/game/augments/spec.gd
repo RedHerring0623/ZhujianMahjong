@@ -3,11 +3,18 @@ extends RefCounted
 # API v1. Shared by the built-in catalog and data-only player packs.
 # Each schema declares the hook and accepted arguments. Unknown fields fail closed.
 const Catalog = preload("res://game/augments/catalog.gd")
+# Each extra guaranteed wildcard multiplies the native division search space.
+# Keep the same maximum as the official dragon + trick bag combination.
+const MAX_GIFT_JOKERS := 2
 const EARN := ["on_acquire","on_round_start","after_deal","before_draw","after_draw","on_discard",
-	"on_listen","on_chow","on_pung","on_kong","on_meld","on_discard_claimed","on_round_end"]
+	"on_listen","on_chow","on_pung","on_kong","on_meld","on_discard_claimed","on_round_end",
+	"on_flower","on_other_discard","on_item"]
+const TILE_EVENTS := ["after_draw","on_discard","on_other_discard","on_chow","on_pung","on_kong",
+	"on_discard_claimed","on_win","on_item","on_meld"]
 const ACTIONS := {
 	"give_tiles":[["on_opening"],["tiles"],["animation"]],
 	"give_set":[["on_opening"],["count"],[]],
+	"give_pairs":[["on_opening"],["count"],[]],
 	"give_suit":[["on_opening"],["suit","count"],["lock"]],
 	"carry":[["on_round_end"],[],[]],
 	"reforge":[["after_deal"],[],[]],
@@ -20,6 +27,7 @@ const ACTIONS := {
 	"majority_draw":[["before_draw"],["draws"],[]],
 	"replace_suit":[["on_receive"],["suit"],[]],
 	"self_draw_only":[["on_claim"],[],[]],
+	"chow_from":[["on_claim"],["from"],[]],
 	"choose_wildcard":[["on_pung"],[],[]],
 	"random_wildcard":[["on_discard_claimed","after_deal","after_draw","on_pung","on_chow"],[],["if","every","limit"]],
 	"item":[["before_discard"],["kind","name","cooldown"],[]],
@@ -32,9 +40,10 @@ const ACTIONS := {
 }
 # These capabilities each control a single shared area or phase for their owner.
 const UNIQUE := ["carry","reforge","exchange","bench","final_exchange","reorder","double_draw",
-	"guided_draw","majority_draw","self_draw_only","choose_wildcard","recommend","reveal"]
+	"guided_draw","majority_draw","self_draw_only","choose_wildcard","recommend","reveal","chow_from"]
 const PREDICATES := ["wall_lt","wall_gte","round_gte","draw_gte","dealer","listening",
-	"self_draw","supplement","tile_suit","winner","draw_game"]
+	"self_draw","supplement","tile_suit","tile_rank","is_wildcard","winner","draw_game",
+	"flower_gte","meld_kind","kong_draw","rob_kong"]
 
 static func integer(value: Variant, low: int, high: int) -> bool:
 	return (value is int or value is float) and value >= low and value <= high and int(value) == value
@@ -46,16 +55,22 @@ static func _condition(event: String, conditions: Variant) -> String:
 		var value = conditions[key]
 		if key not in PREDICATES:
 			return "不支持条件 " + str(key)
-		if key == "self_draw" and event != "on_win":
-			return "self_draw 仅用于 on_win"
+		if key in ["self_draw","kong_draw","rob_kong"] and event != "on_win":
+			return key+" 仅用于 on_win"
 		if key == "supplement" and event != "after_draw":
 			return "supplement 仅用于 after_draw"
 		if key in ["winner","draw_game"] and event != "on_round_end":
 			return "winner / draw_game 仅用于 on_round_end"
+		if key in ["tile_suit","tile_rank","is_wildcard"] and event not in TILE_EVENTS:
+			return key+" 需要带牌面的事件"
 		if key == "tile_suit":
-			if not integer(value,0,3) or event not in ["after_draw","on_discard","on_chow","on_pung","on_kong","on_discard_claimed","on_win"]:
-				return "tile_suit 需要带牌面的事件和 0～3 类别"
-		elif key in ["wall_lt","wall_gte","round_gte","draw_gte"]:
+			if not integer(value,0,3): return "tile_suit 需为 0～3"
+		elif key == "tile_rank":
+			if not integer(value,1,9): return "tile_rank 需为 1～9"
+		elif key == "meld_kind":
+			if event not in ["on_meld","on_kong"] or value not in ["chow","pung","kong","added","concealed"]:
+				return "meld_kind 需配合副露事件"
+		elif key in ["wall_lt","wall_gte","round_gte","draw_gte","flower_gte"]:
 			if not integer(value,0,144):
 				return key+" 必须为 0～144 的整数"
 		elif not value is bool:
@@ -85,10 +100,12 @@ static func _validate(e: Variant) -> String:
 				if not integer(e.suit,0,2): return "suit 需为 0～2"
 			"kind":
 				if e.kind not in ["wildcard","suit","copy"]: return "道具种类无效"
+			"from":
+				if e.from not in ["across","any"]: return "吃牌方位需为 across 或 any"
 			"name":
 				if not Catalog.valid_text(e.name,6): return "道具名称需为 1～6 个字符"
 			"count":
-				var maximum: int = {"reorder":5,"final_exchange":20}.get(e.action,13)
+				var maximum: int = {"reorder":5,"final_exchange":20,"give_pairs":6,"give_set":4}.get(e.action,13)
 				if not integer(e.count,1,maximum): return "count 需为 1～%d" % maximum
 			"numbers","honors":
 				if not integer(e[key],0,5): return "换牌数量无效"
@@ -109,7 +126,7 @@ static func _validate(e: Variant) -> String:
 					return "加番需为 1～100 的整数"
 	if e.action == "exchange" and (e.numbers+e.honors < 1 or e.numbers+e.honors > 5):
 		return "换牌区共 1～5 张"
-	if e.get("per_tile",false) and e.on not in ["on_discard","after_draw"]:
+	if e.get("per_tile",false) and e.on not in ["on_discard","on_other_discard","after_draw"]:
 		return "per_tile 仅用于出牌或摸牌"
 	if e.on == "on_round_end" and e.action == "add_bonus" and e.get("scope") != "match":
 		return "局末加番需指定 scope 为 match"
@@ -122,6 +139,7 @@ static func compile_rules(effects: Variant) -> Dictionary:
 	var traits := {}
 	var slots := 0
 	var locks := 0
+	var jokers := 0
 	var tags := []
 	var conflicts := []
 	for index in effects.size():
@@ -143,13 +161,16 @@ static func compile_rules(effects: Variant) -> Dictionary:
 		if action in UNIQUE:
 			tags.append(action)
 			conflicts.append(action)
-		if effect.on in ["on_chow","on_pung"]:
+		if effect.on in ["on_chow","on_pung"] or action == "chow_from":
 			tags.append("needs_claim")
 		match action:
 			"self_draw_only":
 				conflicts.append("needs_claim")
 			"give_tiles":
 				slots += effect.tiles.size()
+				jokers += effect.tiles.count("wildcard")
+			"give_pairs":
+				slots += 2*effect.count
 			"give_set","give_suit":
 				slots += effect.count
 				if effect.get("lock",false):
@@ -163,8 +184,11 @@ static func compile_rules(effects: Variant) -> Dictionary:
 				conflicts.append("replace%d" % effect.suit)
 	if slots > 13 or locks > 10 or (traits.has("self_draw_only") and tags.has("needs_claim")):
 		return {"error":"起手位、锁牌数量或应牌条件冲突"}
+	if jokers > MAX_GIFT_JOKERS:
+		return {"error":"起手最多指定两张癞子"}
 	if traits.has("replace_suit") and tags.has("lock%d" % traits.replace_suit.suit):
 		return {"error":"不能置换锁定的花色"}
 	if traits.has("exchange") and (traits.has("reforge") or traits.has("final_exchange")):
 		return {"error":"一张卡不能同时占用两种换牌区交互"}
-	return {"hooks":hooks,"traits":traits,"slots":slots,"locks":locks,"tags":tags,"conflicts":conflicts}
+	return {"hooks":hooks,"traits":traits,"slots":slots,"locks":locks,"jokers":jokers,
+		"tags":tags,"conflicts":conflicts}

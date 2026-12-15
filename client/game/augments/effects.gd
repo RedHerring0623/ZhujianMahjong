@@ -70,6 +70,11 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 						var face: int = g.rng.randi_range(0,33)
 						for i in e.count:
 							group.append(face)
+					"give_pairs":
+						var faces := range(34)
+						for i in e.count:
+							var face: int = faces.pop_at(g.rng.randi_range(0,faces.size()-1))
+							group.append_array([face,face])
 					"give_suit":
 						var first: int = e.suit*9
 						for i in e.count:
@@ -96,6 +101,8 @@ static func matches(g, seat: int, conditions: Dictionary, info: Dictionary) -> b
 				if g.powers[seat].active_draws < value: return false
 			"round_gte":
 				if g.number < value: return false
+			"flower_gte":
+				if g.flowers[seat].size() < value: return false
 			"dealer":
 				if (g.dealer == seat) != value: return false
 			"listening":
@@ -106,6 +113,10 @@ static func matches(g, seat: int, conditions: Dictionary, info: Dictionary) -> b
 				if (g.winner < 0) != value: return false
 			"tile_suit":
 				if int(info.get("tile",-9))/9 != int(value): return false
+			"tile_rank":
+				if info.tile >= 27 or int(info.tile)%9+1 != int(value): return false
+			"is_wildcard":
+				if (info.tile == g.wildcard) != value: return false
 			_:
 				if info.get(key) != value: return false
 	return true
@@ -117,31 +128,39 @@ static func emit(g, seat: int, event: String, info := {}) -> void:
 		_run(g,seat,card,event,info)
 
 static func _run(g, seat: int, card: int, event: String, info: Dictionary) -> void:
-	var p: Dictionary = g.powers[seat]
 	for e in Cards.hooks(card,event):
-		if e.action not in ["add_bonus","random_wildcard"] or not matches(g,seat,e.get("if",{}),info):
+		if e.action not in ["add_bonus","random_wildcard"]:
 			continue
-		if not p.abilities.has(card):
-			p.abilities[card] = {"match_bonus":0,"round_bonus":0,"counts":{}}
-		var state: Dictionary = p.abilities[card]
-		var count: int = state.counts.get(e.index,0)+1
-		state.counts[e.index] = count
-		var every: int = e.get("every",1)
-		if count % every != 0 or count/every > e.get("limit",1000000):
-			continue
+		if e.get("per_tile",false):
+			for tile in info.tiles:
+				var copy := info.duplicate()
+				copy.tile = tile
+				_trigger(g,seat,card,e,copy)
+		else:
+			_trigger(g,seat,card,e,info)
+
+static func _trigger(g, seat: int, card: int, e: Dictionary, info: Dictionary) -> void:
+	if not matches(g,seat,e.get("if",{}),info):
+		return
+	var p: Dictionary = g.powers[seat]
+	if not p.abilities.has(card):
+		p.abilities[card] = {"match_bonus":0,"round_bonus":0,"counts":{}}
+	var state: Dictionary = p.abilities[card]
+	var count: int = state.counts.get(e.index,0)+1
+	state.counts[e.index] = count
+	var every: int = e.get("every",1)
+	if count % every == 0 and count/every <= e.get("limit",1000000):
 		match e.action:
 			"add_bonus":
 				var value: int = int(info.tile)%9+1 if e.value is String else e.value
-				if e.get("per_tile",false):
-					value *= info.tiles.size()
 				value = clampi(value,0,maxi(0,e.get("max",10000)-bonus_for(p,card)))
 				var key := "match_bonus" if e.get("scope") == "match" else "round_bonus"
 				state[key] += value
 				p.bonus += value
 			"random_wildcard":
 				var hand: Array = g.hands[seat]
-				if hand.is_empty() or (g.listening(seat) and event != "on_discard_claimed"):
-					continue
+				if hand.is_empty() or (g.listening(seat) and e.on != "on_discard_claimed"):
+					return
 				var index: int = g.rng.randi_range(0,hand.size()-1)
 				var before: int = hand[index]
 				g._replace_hand_tile(seat,index,g.wildcard)
@@ -153,6 +172,9 @@ static func discard(g, tiles: Array, declared: bool) -> void:
 	if declared:
 		emit(g,g.turn,"on_listen",info)
 	emit(g,g.turn,"on_discard",info)
+	for other in range(4):
+		if other != g.turn:
+			emit(g,other,"on_other_discard",info)
 	for card in g.cards_for(g.turn):
 		var wait: int = g.item_wait(g.turn,card)
 		if wait > 0:
@@ -160,7 +182,7 @@ static func discard(g, tiles: Array, declared: bool) -> void:
 
 static func meld(g, seat: int, data: Dictionary) -> void:
 	var face: int = g.offered if data.kind == "chow" else data.tiles[0]
-	var info := {"tile":face}
+	var info := {"tile":face,"meld_kind":data.kind}
 	emit(g,seat,"on_meld",info)
 	emit(g,seat,"on_"+data.kind if data.kind in ["chow","pung"] else "on_kong",info)
 
@@ -172,7 +194,8 @@ static func finish(g) -> void:
 # First account for every additive effect, then apply multipliers to every
 # division independently. Probing a win never changes player state.
 static func score(g, seat: int, result: Dictionary, hand: Array, win: int, self_draw: bool, wall: int) -> void:
-	var info := {"wall":wall,"self_draw":self_draw,"tile":win}
+	var info := {"wall":wall,"self_draw":self_draw,"tile":win,"kong_draw":self_draw and g.kong_draw,
+		"rob_kong":not self_draw and g.rob_kong}
 	var multipliers := []
 	for card in g.cards_for(seat):
 		var amount := bonus_for(g.powers[seat],card)

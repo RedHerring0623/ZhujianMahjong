@@ -54,6 +54,7 @@ func _run() -> void:
 	gallery.free()
 	_scoring_and_state()
 	_play()
+	_extra_hooks()
 	print("Player packs, isolated state, version lock and five-hand simulation: %d failures." % failures)
 	quit(int(failures>0))
 
@@ -172,3 +173,43 @@ func _play() -> void:
 			return
 	check(replay and bot_draws>0 and session.room.game.stage=="finished" and session.room.game.history.size()==5,"five hands with three bots")
 	check(db.records(1)[0].history[0].card_titles[str(twilight)]==Cards.CARDS[twilight].title,"offline title snapshot survives uninstall")
+
+func _extra_hooks() -> void:
+	var gift := {"on":"on_opening","action":"give_tiles","tiles":["wildcard"]}
+	check(Cards.Spec.compile_rules([gift,gift,gift]).has("error"),"bound promised wildcard search space")
+	Cards.register(9999,{"title":"起手组合测试","key":"test:gifts"},Cards.Spec.compile_rules([gift,gift]))
+	check(not Cards.can_add([9999],Cards.Id.TRICK_BAG) and Cards.can_add([9999],Cards.Id.ONES),"draft totals promised wildcards")
+	var rules := [
+		{"on":"on_opening","action":"give_pairs","count":2},
+		{"on":"on_claim","action":"chow_from","from":"across"},
+		{"on":"on_other_discard","action":"add_bonus","per_tile":true,"if":{"tile_suit":1},"value":3},
+		{"on":"on_discard","action":"add_bonus","per_tile":true,"if":{"tile_rank":2},"value":7},
+		{"on":"on_meld","action":"add_bonus","if":{"meld_kind":"chow"},"value":4},
+		{"on":"on_flower","action":"add_bonus","value":6},
+		{"on":"on_item","action":"add_bonus","if":{"is_wildcard":true},"value":2}]
+	var id := 9998
+	var spec := Cards.Spec.compile_rules(rules)
+	check(spec.slots==4,"two distinct pairs reserve four slots")
+	Cards.register(id,{"title":"测试触发器","key":"test:combo"},spec)
+	check(not Cards.can_add([Cards.Id.SOLO],id),"incompatible claim permissions")
+	var g := Round.new()
+	g.augment_pools[2] = [id,salvage]
+	g.wildcard = 33
+	var events := [[],[],[],[]]
+	var gifts := [[],[],[],[]]
+	Round.Effects.opening(g,[[],[],[],[]],gifts,events)
+	check(gifts[2][0]==gifts[2][1] and gifts[2][2]==gifts[2][3] and gifts[2][0]!=gifts[2][2],"generated pair values")
+	g.hands = [[0,10],[],[1,2,3,6],[1,2,3]]
+	g.double_draws = [0,10]
+	g.wall = [11,35,34]
+	g.phase = Round.Phase.DISCARD
+	check(g.discard_pair([0,10]) and g.powers[2].bonus == 3,"only the matching second discard counts")
+	var choice := {"kind":"chow","tile":0,"first":0}
+	check(g.claims(2).has(choice) and not g.claims(3).has(choice),"only enabled seats can chow across")
+	g.resolve({2:choice})
+	check(g.turn==2 and g.powers[2].bonus==7,"referee allows the same cross-table claim")
+	check(g.use_item(0,-1,salvage) and g.powers[2].bonus==9,"item hook observes successful conversion")
+	g._draw(2)
+	check(g.flowers[2]==[34] and g.powers[2].bonus==15,"draw flower hook before supplement")
+	Round.Effects.emit(g,2,"on_discard",{"tile":27,"tiles":[27,1]})
+	check(g.powers[2].bonus==22,"honors have no rank and second tile qualifies")

@@ -108,14 +108,16 @@ static func can_add(owned: Array, candidate: int) -> bool:
 	var extra: Dictionary = CARDS[candidate]
 	var slots: int = extra.slots
 	var locks: int = extra.locks
+	var jokers: int = extra.jokers
 	for id in owned:
 		var card: Dictionary = CARDS[id]
 		slots += card.slots
 		locks += card.locks
+		jokers += card.jokers
 		for tag in card.tags:
 			if extra.conflicts.has(tag):
 				return false
 		for tag in extra.tags:
 			if card.conflicts.has(tag):
 				return false
-	return slots <= 13 and locks <= 10
+	return slots <= 13 and locks <= 10 and jokers <= Spec.MAX_GIFT_JOKERS
