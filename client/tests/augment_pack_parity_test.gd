@@ -14,50 +14,66 @@ func check(ok: bool, what: String) -> void:
 		printerr("FAIL: ",what)
 
 func _write(path: String, value: Variant) -> void:
-	var file := FileAccess.open(ROOT+"/mirror/"+path,FileAccess.WRITE)
+	var file := FileAccess.open(path,FileAccess.WRITE)
 	file.store_string(JSON.stringify(value))
 	file.close()
 
-func _initialize() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(ROOT+"/mirror/augments"))
-	var manifest := {"id":"mirror","version":"1","api_version":1,"name":"规则对照","augments":[]}
+func _load_copies() -> void:
 	var rows: Array = JSON.parse_string(FileAccess.get_file_as_string(Cards.Catalog.PATH))
 	var definitions: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Cards.RULES))
-	for row in rows:
-		var id := int(row.id)
-		var path := "augments/%s.json" % row.key
-		manifest.augments.append(path)
-		aliases[id] = Cards.Packs.numeric_id("mirror:"+row.key)
-		row.id = row.key
-		row.title = "对照%02d" % id
-		row.icon = "ink:%d" % id
-		row.effects = definitions[row.key]
-		row.erase("key")
-		_write(path,row)
-	_write("mod.json",manifest)
-	Cards.load_mods(ROOT)
-	if not Cards.errors.is_empty() or Cards.CARDS.size()!=56:
+	# Use the actual pack size limit. Separate runs with different catalog sizes
+	# so an old extra manifest cannot introduce duplicate cards after a rollback.
+	var directory := ROOT+"/%d" % rows.size()
+	for start in range(0,rows.size(),Cards.Packs.MAX_PACK_CARDS):
+		var pack := "mirror_%d" % start
+		var folder := directory+"/"+pack+"/"
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder+"augments"))
+		var manifest := {"id":pack,"version":"1","api_version":Cards.Packs.API,"name":"规则对照","augments":[]}
+		for row in rows.slice(start,start+Cards.Packs.MAX_PACK_CARDS):
+			var id := int(row.id)
+			var path := "augments/%s.json" % row.key
+			manifest.augments.append(path)
+			aliases[id] = Cards.Packs.numeric_id(pack+":"+row.key)
+			row.id = row.key
+			row.title = "对照%02d" % id
+			# A custom project illustration is not a PNG bundled with the pack.
+			if not Cards.Catalog.valid_ink(row.icon):
+				row.icon = "ink:1"
+			row.effects = definitions[row.key]
+			row.erase("key")
+			_write(folder+path,row)
+		_write(folder+"mod.json",manifest)
+	Cards.load_mods(directory)
+
+func _initialize() -> void:
+	_load_copies()
+	var ids := Cards.official_ids.duplicate()
+	ids.sort()
+	var count := ids.size()
+	if not Cards.errors.is_empty() or count == 0 or aliases.size()!=count or Cards.CARDS.size()!=2*count:
 		printerr("FAIL: external round-trip ",Cards.errors)
 		quit(1)
 		return
-	for id in Cards.official_ids:
+	for id in ids:
 		var card: Dictionary = Cards.CARDS[aliases[id]]
 		check(card.hooks==Cards.CARDS[id].hooks and card.traits==Cards.CARDS[id].traits,"same hooks %d" % id)
-		for second in Cards.official_ids:
+		for second in ids:
 			check(Cards.can_add([id],second)==Cards.can_add([aliases[id]],aliases[second]),"same conflicts %d %d" % [id,second])
-	# Each seat starts in hand four, carrying a legal triple. Play two hands so
-	# carry, repeated triggers, the new dealer and end-of-match transitions run.
-	for offset in range(0,28,4):
+	# Each seat starts in hand four, carrying a legal triple. Wrap the last
+	# group to cover a catalog whose size is not a multiple of four.
+	var paired_hands := 0
+	for offset in range(0,count,4):
 		var pools := []
 		for seat in 4:
-			var owned := [1+offset+seat]
-			for i in range(1,28):
-				var next := 1+(offset+seat+9*i)%28
+			var first := offset+seat
+			var owned := [ids[first%count]]
+			for i in count:
+				var next: int = ids[(first+9+i)%count]
 				if Cards.can_add(owned,next):
 					owned.append(next)
 				if owned.size()==3:
 					break
-			check(owned.size()==3,"legal triple")
+			check(owned.size()==3,"legal triple starting at %s" % owned[0])
 			pools.append(owned)
 		var foreign := []
 		for owned in pools:
@@ -66,7 +82,8 @@ func _initialize() -> void:
 			var reference := _match(pools,seed_value+offset)
 			var replay := _match(foreign,seed_value+offset)
 			check(reference==replay,"equivalent complete games with IDs %s, seed %d" % [pools,seed_value])
-	print("All 28 external copies, 784 ordered pairs and 28 paired hands: %d failures." % failures)
+			paired_hands += reference.size()
+	print("All %d external copies, %d ordered pairs and %d paired hands: %d failures." % [count,count*count,paired_hands,failures])
 	quit(int(failures>0))
 
 func _match(pools: Array, seed_value: int) -> Array:

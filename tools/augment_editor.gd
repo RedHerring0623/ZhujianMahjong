@@ -1,7 +1,8 @@
 extends SceneTree
 
 # Source project tool. Writes display metadata, illustrations and their generated index only.
-const Catalog = preload("res://game/augments/catalog.gd")
+const Cards = preload("res://game/augments.gd")
+const Catalog = Cards.Catalog
 const Choice = preload("res://ui/augment_choice.gd")
 const Images = preload("res://ui/augment_art.gd")
 const Ink = preload("res://ui/ink.gd")
@@ -361,7 +362,7 @@ func _save() -> void:
 
 func _test() -> void:
 	var failures := []
-	if list.item_count != saved.size() or saved.size() != Catalog.INK_COUNT:
+	if list.item_count != saved.size() or saved.size() != Cards.official_ids.size():
 		failures.append("initial list")
 	filter.select(1)
 	_refresh_list()

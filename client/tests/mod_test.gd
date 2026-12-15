@@ -29,8 +29,9 @@ func _run() -> void:
 	var before := original.save()
 	_validation()
 	Cards.load_mods(ProjectSettings.globalize_path(EXAMPLES))
-	check(Cards.packs.size()==1 and Cards.CARDS.size()==33 and Cards.errors.is_empty(),"five sample cards registered atomically")
-	if Cards.CARDS.size() != 33:
+	var loaded := Cards.packs.size()==1 and Cards.CARDS.size()==Cards.official_ids.size()+5 and Cards.errors.is_empty()
+	check(loaded,"five sample cards registered atomically")
+	if not loaded:
 		quit(1)
 		return
 	steady = Cards.ids["bamboo_school:steady"]
@@ -44,7 +45,7 @@ func _run() -> void:
 	for i in range(30):
 		resumed.draft()
 		for pool in resumed.offers:
-			check(pool.all(func(id): return id<100000),"old checkpoint keeps original draft pool")
+			check(pool.all(func(id): return id in Cards.official_ids),"old checkpoint keeps original draft pool")
 	var gallery := Gallery.new()
 	root.add_child(gallery)
 	gallery._filter(4)
@@ -104,7 +105,8 @@ func _validation() -> void:
 		result = Cards.Packs.discover(base,Cards.CARDS)
 		check(result.cards.is_empty() and result.errors.size()==1,"reject bad manifest "+str(pair[0]))
 	_write(dir+"/mod.json",manifest)
-	for pair in [["id","../foo"],["title",Cards.CARDS[1].title],["tier",4],["rule",42],["icon","res://foo.png"],["icon","ink:29"],["script","evil.gd"],["effects",[]]]:
+	for pair in [["id","../foo"],["title",Cards.CARDS[1].title],["tier",4],["rule",42],
+			["icon","res://foo.png"],["icon","ink:%d" % (Cards.Catalog.INK_COUNT+1)],["script","evil.gd"],["effects",[]]]:
 		var bad := data.duplicate(true)
 		bad[pair[0]] = pair[1]
 		_write(dir+"/augments/card.json",bad)

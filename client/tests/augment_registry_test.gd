@@ -18,14 +18,20 @@ func _initialize() -> void:
 func _run() -> void:
 	var definitions: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Cards.RULES))
 	var rows: Array = JSON.parse_string(FileAccess.get_file_as_string(Cards.Catalog.PATH))
-	check(rows.size() == 28 and definitions.size() == 28,"official catalog is complete")
+	var count := Cards.Id.size()-1 # NONE is not a card.
+	if rows.size() != count or definitions.size() != count or Cards.official_ids.size() != count:
+		printerr("FAIL: official catalog mismatch: %d IDs, %d faces, %d rules, %d registered" % [
+			count,rows.size(),definitions.size(),Cards.official_ids.size()])
+		quit(1)
+		return
 	var titles := {}
 	var badge := Badge.new()
 	badge.font = SystemFont.new()
 	root.add_child(badge)
 	for raw in rows:
 		var id := int(raw.id)
-		check(Cards.Id[raw.key.to_upper()] == id and Cards.ids["official:"+raw.key] == id,"preserved id "+raw.key)
+		check(Cards.Spec.integer(raw.id,1,99999) and Cards.Id.get(raw.key.to_upper()) == id
+			and Cards.ids.get("official:"+raw.key) == id,"preserved id "+raw.key)
 		var data: Dictionary = Cards.CARDS[id]
 		check(not titles.has(raw.title) and not data.hooks.is_empty(),"unique title and rules "+raw.key)
 		titles[raw.title] = true
@@ -43,12 +49,12 @@ func _run() -> void:
 			check(icons.size()==1 and icons[0].texture == texture,"badge uses the same illustration")
 			rows_ui.free()
 		check(not Cards.can_add([id],id),"duplicate")
-		for other in range(1,29):
+		for other in Cards.official_ids:
 			check(Cards.can_add([id],other) == Cards.can_add([other],id),"mutual conflict")
 			if not Cards.can_add([id],other):
 				continue
 			var options := 0
-			for candidate in range(1,29):
+			for candidate in Cards.official_ids:
 				options += int(Cards.can_add([id,other],candidate))
 			check(options>=3,"enough options after any pair")
 	badge.free()
@@ -67,7 +73,7 @@ func _check_reusable_hooks() -> void:
 	var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Cards.RULES))
 	for key in rules:
 		var id: int = Cards.ids["official:"+key]
-		var alias: int = 2000+id
+		var alias := Cards.Packs.numeric_id("test:"+key)
 		var copy: Dictionary = Cards.CARDS[id]
 		var data := {"title":key,"key":"test:"+key,"rule":copy.rule,"icon":copy.icon,"tier":copy.tier,"color":copy.color}
 		Cards.register(alias,data,Cards.Spec.compile_rules(rules[key]))

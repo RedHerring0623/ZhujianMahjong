@@ -191,6 +191,8 @@ class OnlineMatch(unittest.TestCase):
 
     def test_expansion_room(self):
         project = Path(__file__).resolve().parents[1]
+        catalog = project / "client/game/augments/catalog.json"
+        official = {card["id"] for card in json.loads(catalog.read_text(encoding="utf-8"))}
         os.environ["MAHJONG_MODS"] = str(project / "modding/examples")
         manifest = service.engine.run({"catalog":True})
         self.assertFalse(manifest["errors"])
@@ -219,7 +221,7 @@ class OnlineMatch(unittest.TestCase):
         # Get a real draft with a player expansion in the first hand.
         for _ in range(80):
             room = send("start")
-            choices = [c for c in room["game"]["offers"] if c > 1000000]
+            choices = [c for c in room["game"]["offers"] if c not in official]
             if choices:
                 break
             room = send("end_match")
@@ -282,7 +284,9 @@ class OnlineMatch(unittest.TestCase):
         ordinary = self.api(0,"create",modset=signature)["room"]
         self.assertNotIn("modset",ordinary)
         referee = service.engine.run({"names":["东","南","西","北"]})
-        self.assertTrue(all(1<=i<=28 for v in referee["views"] for i in v["offers"]))
+        for view in referee["views"]:
+            self.assertEqual(len(view["offers"]), 3)
+            self.assertTrue(set(view["offers"]) <= official)
 
     def test_expansion_resume_and_early_end(self):
         os.environ["MAHJONG_MODS"] = str(Path(__file__).resolve().parents[1]/"modding/examples")

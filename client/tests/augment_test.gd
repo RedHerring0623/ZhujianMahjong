@@ -207,31 +207,44 @@ func _growth_and_replacements() -> void:
 		check(g.drawn / 9 != suit and g.drawn != 32 and g.wall.is_empty(), "kong and flower replacement")
 
 func _items() -> void:
+	var originals := {Augments.Id.FORGE:["wildcard",8], Augments.Id.COPY:["copy",6], Augments.Id.CHEF:["suit",4]}
 	for card in Augments.ITEMS:
+		var item := Augments.trait_for(card,"item")
+		var wait_count: int = item.cooldown
+		if originals.has(card):
+			check([item.kind,wait_count] == originals[card],"original item kind and cooldown")
+		# This fixture exercises repeatable cooldowns. Resources, conditions and
+		# usage limits need their own setup in augment_state_test.gd.
+		if item.has("cost") or item.has("if") or item.has("limit"):
+			continue
 		var g := Round.new()
 		g.augment = card
 		g.wildcard = 32
 		g.hands[0] = [3, 3, 9, 32]
+		g.rivers[0] = [18]
 		g.drawn = 3
 		g.phase = Round.Phase.DISCARD
+		var target: int = {"shift":1,"echo":-1,"wildcard":-1}.get(item.kind,2)
 		check(not g.use_item(-1, 2), "item rejects bad source")
-		if card == Augments.Id.COPY:
+		if item.kind == "copy":
 			check(not g.use_item(1, 1) and not g.use_item(1, 3) and not g.use_item(3, 1), "copy rejects same slot and either joker")
-		check(g.use_item(1, 2), "charged item accepted")
+		check(g.use_item(1, target), "charged item accepted")
 		check(g.hands[0].size() == 4 and g.hands[0].has(g.drawn), "item preserves draw and hand size")
-		match card:
-			Augments.Id.COPY: check(g.drawn == 9, "copy target")
-			Augments.Id.FORGE: check(g.drawn == 32, "forge target")
-			Augments.Id.CHEF: check(g.drawn / 9 == 2 and g.drawn != 32, "spatula suit")
-		check(not g.use_item(0, 1), "no immediate reuse")
-		var wait_count: int = {Augments.Id.FORGE:8, Augments.Id.COPY:6, Augments.Id.CHEF:4}[card]
+		match item.kind:
+			"copy": check(g.drawn == 9, "copy target")
+			"wildcard": check(g.drawn == 32, "forge target")
+			"suit": check(g.drawn / 9 == 2 and g.drawn != 32, "spatula suit")
+			"shift": check(g.drawn == 4, "rank shift")
+			"resuit": check(g.drawn == 21, "same rank in another suit")
+			"echo": check(g.drawn == 18, "echo last discard")
+		check(not g.use_item(0, target), "no immediate reuse")
 		for i in range(wait_count):
 			g.phase = Round.Phase.DISCARD
-			check(not g.use_item(0,1), "item stays locked until its last required discard")
+			check(g.item_wait(0,card) == wait_count-i and not g.use_item(0,target), "item stays locked until its last required discard")
 			g.hands[0].append(4)
 			check(g.discard(4), "recharge on own discard")
 		g.phase = Round.Phase.DISCARD
-		check(g.use_item(0, 1), "item recharge duration")
+		check(g.use_item(0, target), "item recharge duration")
 		g.start_hand()
 		check(g.powers[0].item_wait == 0, "items start ready each hand")
 
@@ -813,7 +826,10 @@ func _new_card_controls() -> void:
 		check(g.augment == id, "new card reachable from paginated selector")
 		if Augments.SUITS.has(id):
 			var deal: Dictionary = table.motion.queue[0]
-			check(deal.locks.count(1) == 5 and deal.locks.slice(0,5).count(1) == 5, "opening lock badges follow the five gift copies through sorting")
+			var locked_count := g.locked_tiles.size()
+			check(deal.locks.count(1) == locked_count, "opening lock badges match the actual gift copies")
+			if id in [Augments.Id.CHARACTERS, Augments.Id.DOTS, Augments.Id.BAMBOO]:
+				check(deal.locks.slice(0,5).count(1) == 5, "five locked gifts stay first through sorting")
 		while table.motion.kind() != Motion.Kind.IDLE:
 			table._process(3)
 		match id:
