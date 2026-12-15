@@ -1,6 +1,8 @@
 # 竹间麻将
 
-竹间麻将是用 Godot 4 制作的四人麻将，支持 Windows 和 Android 横屏游玩。首页提供「人机对战(标准)」「人机对战(海克斯)」「联机对战」「测试海克斯」和「番型鉴赏」。两种人机对战都可以断网游玩。联机时，Windows 和 Android 玩家可以登录同一台服务器并同桌对战。
+竹间麻将是用 Godot 4 制作的四人麻将，支持 Windows 和 Android 横屏游玩。首页提供「人机对战(标准)」「人机对战(海克斯)」「联机对战」「测试海克斯」「海克斯图鉴」和「番型鉴赏」。两种人机对战都可以断网游玩。联机时，Windows 和 Android 玩家可以登录同一台服务器并同桌对战。
+
+**海克斯**　[官方卡清单](modding/官方海克斯.md) · [Mod 安装和开发](modding/README.md) · [效果接口](modding/API.md) · [打包前管理工具](海克斯管理.cmd)
 
 ## 开始游戏
 
@@ -104,6 +106,12 @@ server_url="https://example.com:7999"
 
 **首次打包后请单独备份仓库根目录下的 `.android-signing/`**，其中包含自动生成的本地密钥库和随机密码。该目录由 Git 忽略，不能随安装包分发。换机打包时先恢复该目录，保持应用签名一致才能覆盖安装。如已有签名，可同时设置环境变量 `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`、`GODOT_ANDROID_KEYSTORE_RELEASE_USER` 和 `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`，分别提供密钥库路径、别名和密码（密钥与密钥库同密码）。发布新版本可修改 `client/export_presets.cfg` 中 Android 的 `version/code` 和 `version/name`。
 
+## 海克斯图鉴与扩展
+
+首页右上角的「海克斯图鉴」只供浏览，可按白银、黄金、棱彩或扩展筛选。牌桌悬浮列表、手机查看列表和选卡共用相同的插画。要调整内置卡的名称、稀有度、强调色、插画或说明，在源码工程中双击 [海克斯管理.cmd](海克斯管理.cmd)，保存后重新打包。游戏中没有编辑入口。
+
+玩家可以把包含 `mod.json` 的包文件夹放到 `user://mods` 后重启。详见 [安装与制作第一张卡](modding/README.md)，包括 Windows 路径、示例包、校验命令和故障排查。新开的本地海克斯五局场会自动加入已加载的扩展。联机普通房仅用官方卡，扩展房需玩家和服务端安装相同的包，房内结算不计账号积分。
+
 ## 海克斯测试模式
 
 **生成牌的默认规则**：除非海克斯效果另有说明，所有由海克斯生成的麻将牌都不计入牌库。生成时不从牌墙扣牌，也不占用该牌面在牌库中的张数。
@@ -188,6 +196,9 @@ godot --headless --path . --script tests/round_test.gd
 godot --headless --path . --script tests/scoring_test.gd
 godot --headless --path . --script tests/table_test.gd
 godot --headless --path . --script tests/augment_test.gd
+godot --headless --path . --script tests/augment_registry_test.gd
+godot --headless --path . --script tests/mod_test.gd
+godot --headless --path . --script tests/augment_state_test.gd
 godot --headless --path . --script tests/local_store_test.gd
 godot --headless --path . --script tests/local_hex_test.gd
 godot --headless --path . --script tests/local_room_test.gd
