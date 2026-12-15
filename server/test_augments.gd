@@ -525,7 +525,7 @@ func _check_pool_ui() -> void:
 			else:
 				var labels := slot.find_children("*","Label",true,false)
 				var icons := slot.find_children("*","TextureRect",true,false)
-				check(labels[0].text == Cards.CARDS[owned[i]].title and labels[1].text == Cards.rule(owned[i]) and icons[0].texture == Board.CardPanel.ICONS[owned[i]],"JSON seat selections keep their order, icons and rules")
+				check(labels[0].text == Cards.CARDS[owned[i]].title and labels[1].text == Cards.rule(owned[i]) and icons[0].texture == Board.CardPanel.Choice.Illustrations.icon(owned[i]),"JSON seat selections keep their order, icons and rules")
 		slots.free()
 	check(board._bench_enabled() and board.item_bar.card == Cards.Id.FORGE,"bench and item controls coexist in JSON view")
 	var selector: OptionButton = board.controls.find_children("*","OptionButton",true,false)[0]

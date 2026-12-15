@@ -1,0 +1,254 @@
+[
+	{
+		"id": 1,
+		"key": "dragons",
+		"title": "大三元！",
+		"tier": "prismatic",
+		"color": "#ffbc85",
+		"icon": "ink:1",
+		"rule": "起手自带中、发、白和本局癞子，各占一个起手位。"
+	},
+	{
+		"id": 2,
+		"key": "last_dance",
+		"title": "最后一舞",
+		"tier": "gold",
+		"color": "#adbeff",
+		"icon": "ink:2",
+		"rule": "第八次主动摸牌时展开最多二十张。拖一张进手牌，再自由拖换，可自摸。此后跳过主动摸牌，仍可应牌。"
+	},
+	{
+		"id": 3,
+		"key": "reforge",
+		"title": "变形重组器",
+		"tier": "silver",
+		"color": "#f3cf7b",
+		"icon": "ink:3",
+		"rule": "起手发牌后，可将最多七张手牌拖入变形区，各自随机变成一张其他的牌。每盘一次。"
+	},
+	{
+		"id": 4,
+		"key": "pandora",
+		"title": "潘朵拉的备战席",
+		"tier": "prismatic",
+		"color": "#86e0cc",
+		"icon": "ink:4",
+		"rule": "手牌可拖入备战席，也可拖回。每次主动摸牌前，留在栏内的牌各变一次，照常参与吃碰杠胡。"
+	},
+	{
+		"id": 5,
+		"key": "ones",
+		"title": "别再错过",
+		"tier": "silver",
+		"color": "#e5cf86",
+		"icon": "ink:5",
+		"rule": "每盘起手自带一万、一筒、一条各一张。"
+	},
+	{
+		"id": 6,
+		"key": "quick_start",
+		"title": "快速启动",
+		"tier": "silver",
+		"color": "#eda383",
+		"icon": "ink:6",
+		"rule": "每盘起手自带三张相同的随机基础牌，作为手牌。"
+	},
+	{
+		"id": 7,
+		"key": "path",
+		"title": "路径依赖",
+		"tier": "gold",
+		"color": "#9fdaba",
+		"icon": "ink:7",
+		"rule": "每盘结算后，可从自己的手牌和副露中选五张，带入下一盘起手。"
+	},
+	{
+		"id": 8,
+		"key": "ascension",
+		"title": "飞升",
+		"tier": "gold",
+		"color": "#f3cf7b",
+		"icon": "ink:8",
+		"rule": "牌墙余张少于二十时胡牌，本次总番数翻倍。"
+	},
+	{
+		"id": 9,
+		"key": "grab_bag",
+		"title": "大百宝袋",
+		"tier": "gold",
+		"color": "#ccafea",
+		"icon": "ink:9",
+		"rule": "发牌后，换牌区生成三张随机数牌和两张随机字牌，可与手牌等量交换。"
+	},
+	{
+		"id": 10,
+		"key": "characters",
+		"title": "这是“万”！",
+		"tier": "gold",
+		"color": "#ffbc85",
+		"icon": "ink:10",
+		"rule": "起手获得五张锁定的万牌。可用于吃碰杠，也可在吃碰杠后打出。胡牌时每张万牌加一番（含副露）。"
+	},
+	{
+		"id": 11,
+		"key": "dots",
+		"title": "这是“筒”！",
+		"tier": "gold",
+		"color": "#adbeff",
+		"icon": "ink:11",
+		"rule": "起手获得五张锁定的筒牌。可用于吃碰杠，也可在吃碰杠后打出。胡牌时每张筒牌加一番（含副露）。"
+	},
+	{
+		"id": 12,
+		"key": "bamboo",
+		"title": "这是“条”！",
+		"tier": "gold",
+		"color": "#86e0cc",
+		"icon": "ink:12",
+		"rule": "起手获得五张锁定的条牌。可用于吃碰杠，也可在吃碰杠后打出。胡牌时每张条牌加一番（含副露）。"
+	},
+	{
+		"id": 13,
+		"key": "worth_waiting",
+		"title": "值得等待",
+		"tier": "gold",
+		"color": "#f3cf7b",
+		"icon": "ink:13",
+		"rule": "每盘第一次碰牌后，点击一张手牌，将它变为本局癞子，然后出牌。"
+	},
+	{
+		"id": 14,
+		"key": "trick_bag",
+		"title": "老千百宝袋",
+		"tier": "prismatic",
+		"color": "#f3cf7b",
+		"icon": "ink:14",
+		"rule": "起手自带一张癞子。你的弃牌被人吃、碰或明杠后，随机一张手牌变为本局癞子。"
+	},
+	{
+		"id": 15,
+		"key": "stargaze",
+		"title": "观星",
+		"tier": "gold",
+		"color": "#adbeff",
+		"icon": "ink:15",
+		"rule": "每次主动摸牌前，可以将牌墙顶最多五张按接下来的摸牌顺序重新排列。"
+	},
+	{
+		"id": 16,
+		"key": "solo",
+		"title": "独自升级",
+		"tier": "prismatic",
+		"color": "#ffbc85",
+		"icon": "ink:16",
+		"rule": "只能自摸，可暗杠。每打出一张牌累计 10 番，胡牌时一并结算。"
+	},
+	{
+		"id": 17,
+		"key": "open_hand",
+		"title": "明牌",
+		"tier": "silver",
+		"color": "#9fdaba",
+		"icon": "ink:17",
+		"rule": "你能看到其余三家的手牌，他们也能看到你的手牌。"
+	},
+	{
+		"id": 18,
+		"key": "heroic",
+		"title": "英姿",
+		"tier": "prismatic",
+		"color": "#86e0cc",
+		"icon": "ink:18",
+		"rule": "主动摸牌时连摸两张，可分别试胡。否则选两张手牌一起打出，两张均可被应牌。"
+	},
+	{
+		"id": 19,
+		"key": "glutton",
+		"title": "暴食",
+		"tier": "gold",
+		"color": "#eda383",
+		"icon": "ink:19",
+		"rule": "每次成功吃牌，累计所吃弃牌点数的番数，胡牌时一并结算。"
+	},
+	{
+		"id": 20,
+		"key": "guided_draw",
+		"title": "幸运手套",
+		"tier": "prismatic",
+		"color": "#9fdaba",
+		"icon": "ink:20",
+		"rule": "你的摸牌变得更幸运"
+	},
+	{
+		"id": 28,
+		"key": "oracle",
+		"title": "请神上身",
+		"tier": "gold",
+		"color": "#c5b6fb",
+		"icon": "ink:28",
+		"rule": "为你标记出最佳弃牌"
+	},
+	{
+		"id": 21,
+		"key": "growth",
+		"title": "爆炸式增长",
+		"tier": "prismatic",
+		"color": "#ecc478",
+		"icon": "ink:21",
+		"rule": "前四次主动摸牌必得手牌中最多的一类。并列时均可摸入，墙内该类已尽则额外生成。"
+	},
+	{
+		"id": 22,
+		"key": "forge",
+		"title": "便携锻炉",
+		"tier": "gold",
+		"color": "#ecc478",
+		"icon": "ink:22",
+		"rule": "出牌前用锤子将一张手牌变成癞子。每打出八张牌可再次使用。"
+	},
+	{
+		"id": 23,
+		"key": "chef",
+		"title": "厨神阿福",
+		"tier": "silver",
+		"color": "#ecc478",
+		"icon": "ink:23",
+		"rule": "金铲铲将一张手牌随机变为指定类别（万、筒、条、字）的一张其他非癞子牌。每次使用后，自己再打出四张牌即可再次使用。"
+	},
+	{
+		"id": 24,
+		"key": "copy",
+		"title": "妮蔻之助",
+		"tier": "gold",
+		"color": "#ecc478",
+		"icon": "ink:24",
+		"rule": "先选要改变的牌，再选要复制的手牌。两张都不能是癞子。每打出六张牌可再次使用。"
+	},
+	{
+		"id": 25,
+		"key": "swap_characters",
+		"title": "置换“万”",
+		"tier": "silver",
+		"color": "#ecc478",
+		"icon": "ink:25",
+		"rule": "起手和之后摸到的万牌都会变成其他类别的随机基础牌，结果不会是癞子。"
+	},
+	{
+		"id": 26,
+		"key": "swap_dots",
+		"title": "置换“筒”",
+		"tier": "silver",
+		"color": "#ecc478",
+		"icon": "ink:26",
+		"rule": "起手和之后摸到的筒牌都会变成其他类别的随机基础牌，结果不会是癞子。"
+	},
+	{
+		"id": 27,
+		"key": "swap_bamboo",
+		"title": "置换“条”",
+		"tier": "silver",
+		"color": "#ecc478",
+		"icon": "ink:27",
+		"rule": "起手和之后摸到的条牌都会变成其他类别的随机基础牌，结果不会是癞子。"
+	}
+]

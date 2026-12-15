@@ -6,7 +6,7 @@ signal selecting
 const Ink = preload("res://ui/ink.gd")
 const Phone = preload("res://ui/phone.gd")
 const Cards = preload("res://game/augments.gd")
-const CardPanel = preload("res://ui/augment_panel.gd")
+const Illustrations = preload("res://ui/augment_art.gd")
 var card: int
 var active := false
 var source := -1
@@ -50,7 +50,8 @@ func configure(id: int, wait_count: int, can_use := true) -> void:
 	toggle.add_theme_color_override("font_color",Ink.PAPER)
 	toggle.add_theme_color_override("font_disabled_color",Color("#96ada9"))
 	toggle.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	toggle.icon = CardPanel.ICONS[card]
+	toggle.icon = Illustrations.icon(card)
+	toggle.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	toggle.expand_icon = true
 	toggle.custom_minimum_size = Vector2(158, 40)
 	toggle.disabled = not can_use

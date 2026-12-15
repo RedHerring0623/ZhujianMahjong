@@ -1,7 +1,7 @@
 extends TextureRect
 
 const Cards = preload("res://game/augments.gd")
-const CardPanel = preload("res://ui/augment_panel.gd")
+const Illustrations = preload("res://ui/augment_art.gd")
 const Ink = preload("res://ui/ink.gd")
 const Art = preload("res://ui/art.gd")
 const Phone = preload("res://ui/phone.gd")
@@ -80,8 +80,9 @@ func _card_rows(mobile: bool) -> Control:
 		header.add_theme_constant_override("separation",8)
 		column.add_child(header)
 		var icon := TextureRect.new()
-		icon.texture = CardPanel.ICONS[card]
-		icon.custom_minimum_size = Vector2(54,54) if mobile else Vector2(38,38)
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		icon.texture = Illustrations.icon(card)
+		icon.custom_minimum_size = Vector2(84,56) if mobile else Vector2(60,40)
 		icon.expand_mode = EXPAND_IGNORE_SIZE
 		icon.stretch_mode = STRETCH_KEEP_ASPECT_CENTERED
 		header.add_child(icon)

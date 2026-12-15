@@ -6,26 +6,13 @@ const Cards = preload("res://game/augments.gd")
 const FACE_SIZE := Vector2(352, 520)
 const Ink = preload("res://ui/ink.gd")
 const RULE_BOUNDS := Rect2(32,296,288,154)
-const ART := [
-	preload("res://assets/ink/cards1.webp"),preload("res://assets/ink/cards2.webp"),
-	preload("res://assets/ink/cards3.webp"),preload("res://assets/ink/cards4.webp"),
-	preload("res://assets/ink/cards5.webp"),preload("res://assets/ink/cards6.webp"),
-	preload("res://assets/ink/cards7.webp"),
-]
+const Illustrations = preload("res://ui/augment_art.gd")
 const TINTS := [Color("#c4e1e8"),Color("#f4cd78"),Color("#dcb8ff")]
 const RANK := ["白银","黄金","棱彩"]
 const BASE := [Color("#102a32"),Color("#25221c"),Color("#211e34")]
 
-# Images are in saved ID order, independent of the offer order and test pagination.
 static func paint_scene(canvas: CanvasItem, id: int, area: Rect2, margin := 0.0) -> void:
-	var index := id-1
-	if index < 0 or index >= ART.size()*4:
-		return
-	var sheet: Texture2D = ART[index/4]
-	var cell := sheet.get_size()/2
-	var origin := Vector2(index%2,(index/2)%2)*cell
-	var crop := Rect2(origin,cell).grow(-6.0-margin)
-	canvas.draw_texture_rect_region(sheet,area,crop)
+	Illustrations.paint(canvas,Illustrations.icon(id),area,margin)
 
 var card_id: int
 var tier: int
@@ -42,20 +29,26 @@ var sweep := 0.0:
 var rule_size := 19
 var motion: Tween
 var resting_scale := Vector2.ONE
+var illustration: Texture2D
+
+func present(data: Dictionary, image: Texture2D) -> void:
+	illustration = image
+	tier = data.tier
+	accessibility_name = data.title
+	rule_size = 21 if Phone.active else 19
+	if not Phone.active:
+		tooltip_text = accessibility_name
+	accessibility_description = data.rule
+	while rule_size > 15 and font.get_multiline_string_size(accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.WRAP).y > RULE_BOUNDS.size.y:
+		rule_size -= 1
+	queue_redraw()
 
 func _ready() -> void:
 	size = FACE_SIZE
 	pivot_offset = size / 2
 	scale = resting_scale
 	brush.font_names = PackedStringArray(Ink.BRUSH_FONTS)
-	accessibility_name = Cards.CARDS[card_id].title
-	if Phone.active:
-		rule_size = 21
-	else:
-		tooltip_text = accessibility_name
-	accessibility_description = Cards.rule(card_id)
-	while rule_size > 15 and font.get_multiline_string_size(accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.WRAP).y > RULE_BOUNDS.size.y:
-		rule_size -= 1
+	present(Cards.CARDS[card_id],Illustrations.icon(card_id))
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	for state in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
 		add_theme_stylebox_override(state, StyleBoxEmpty.new())
@@ -72,7 +65,7 @@ func _draw() -> void:
 	draw_rect(box.grow(2),Color(tint,highlight*0.63))
 	Ink.panel(self,box,BASE[tier],tint)
 	var picture := Rect2(10,10,size.x-20,222)
-	paint_scene(self,card_id,picture,highlight*11)
+	Illustrations.paint(self,illustration,picture,highlight*11)
 	var edge := picture.end.y
 	var fade := Color(BASE[tier],0)
 	draw_polygon(PackedVector2Array([Vector2(10,edge-60),picture.end-Vector2(0,60),picture.end,Vector2(10,edge)]),
@@ -82,7 +75,7 @@ func _draw() -> void:
 	draw_texture_rect_region(Ink.LAKE,valley,Rect2(mountain*Vector2(0,0.6),mountain*Vector2(1,0.4)),Color(1,1,1,0.40))
 	draw_polygon(PackedVector2Array([valley.position,Vector2(valley.end.x,382),valley.end,Vector2(9,511)]),
 		PackedColorArray([BASE[tier],BASE[tier],fade,fade]))
-	Art.centered(self,brush,Rect2(15,213,size.x-30,57),Cards.CARDS[card_id].title,33,Ink.PAPER)
+	Art.centered(self,brush,Rect2(15,213,size.x-30,57),accessibility_name,mini(33,315/maxi(1,accessibility_name.length())),Ink.PAPER)
 	Ink.rule(self,Vector2(center,276),center-32,Color(tint,0.8))
 	var baseline := RULE_BOUNDS.position+Vector2(0,font.get_ascent(rule_size))
 	draw_multiline_string(font,baseline,accessibility_description,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.IVORY,Art.WRAP)

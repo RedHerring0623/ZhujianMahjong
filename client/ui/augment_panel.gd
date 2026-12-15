@@ -6,36 +6,6 @@ signal closed
 const Augments = preload("res://game/augments.gd")
 const Art = preload("res://ui/art.gd")
 const Phone = preload("res://ui/phone.gd")
-const ICONS := {
-	Augments.Id.DRAGONS: preload("res://assets/augments/dragons.png"),
-	Augments.Id.LAST_DANCE: preload("res://assets/augments/dance.png"),
-	Augments.Id.REFORGE: preload("res://assets/augments/reforge.png"),
-	Augments.Id.PANDORA: preload("res://assets/augments/pandora.png"),
-	Augments.Id.ONES: preload("res://assets/augments/ones.png"),
-	Augments.Id.QUICK_START: preload("res://assets/augments/quick_start.png"),
-	Augments.Id.PATH: preload("res://assets/augments/path.png"),
-	Augments.Id.ASCENSION: preload("res://assets/augments/ascension.png"),
-	Augments.Id.GRAB_BAG: preload("res://assets/augments/grab_bag.png"),
-	Augments.Id.CHARACTERS: preload("res://assets/augments/suit.png"),
-	Augments.Id.DOTS: preload("res://assets/augments/suit.png"),
-	Augments.Id.BAMBOO: preload("res://assets/augments/suit.png"),
-	Augments.Id.WORTH_WAITING: preload("res://assets/augments/worth_waiting.png"),
-	Augments.Id.TRICK_BAG: preload("res://assets/augments/trick_bag.png"),
-	Augments.Id.STARGAZE: preload("res://assets/augments/stargaze.png"),
-	Augments.Id.SOLO: preload("res://assets/augments/solo.png"),
-	Augments.Id.OPEN_HAND: preload("res://assets/augments/open_hand.png"),
-	Augments.Id.HEROIC: preload("res://assets/augments/heroic.png"),
-	Augments.Id.GLUTTON: preload("res://assets/augments/glutton.png"),
-	Augments.Id.GROWTH: preload("res://assets/augments/ascension.png"),
-	Augments.Id.FORGE: preload("res://assets/augments/hammer.svg"),
-	Augments.Id.CHEF: preload("res://assets/augments/spatula.svg"),
-	Augments.Id.COPY: preload("res://assets/augments/duplicator.svg"),
-	Augments.Id.SWAP_CHARACTERS: preload("res://assets/augments/swap_suit.png"),
-	Augments.Id.SWAP_DOTS: preload("res://assets/augments/swap_suit.png"),
-	Augments.Id.SWAP_BAMBOO: preload("res://assets/augments/swap_suit.png"),
-	Augments.Id.GUIDED_DRAW: preload("res://assets/augments/lucky_gloves.png"),
-	Augments.Id.ORACLE: preload("res://assets/augments/stargaze.png"),
-}
 const Choice = preload("res://ui/augment_choice.gd")
 const Ink = preload("res://ui/ink.gd")
 const PAGE_SIZE := 3

@@ -55,7 +55,7 @@ func _artwork() -> void:
 				continue
 			var id: int = choice.card_id
 			seen.append(id)
-			check(id > 0 and id <= PanelScript.Choice.ART.size()*4,"draft illustration exists for %d" % id)
+			check(PanelScript.Choice.Illustrations.icon(id) != null,"draft illustration exists for %d" % id)
 			check(choice.accessibility_description == Augments.rule(id),"card description matches its saved ID")
 			var bounds := PanelScript.Choice.RULE_BOUNDS
 			var text_size := panel.font.get_multiline_string_size(Augments.rule(id),HORIZONTAL_ALIGNMENT_LEFT,bounds.size.x,choice.rule_size)

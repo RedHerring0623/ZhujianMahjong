@@ -1,0 +1,342 @@
+extends SceneTree
+
+# Source project tool. No access to the rules file or runtime save data.
+const Catalog = preload("res://game/augments/catalog.gd")
+const Choice = preload("res://ui/augment_choice.gd")
+const Images = preload("res://ui/augment_art.gd")
+const Ink = preload("res://ui/ink.gd")
+const Art = preload("res://ui/art.gd")
+
+var canvas := Control.new()
+var search := LineEdit.new()
+var filter := OptionButton.new()
+var list := ItemList.new()
+var count := Label.new()
+var identity := Label.new()
+var title := LineEdit.new()
+var tier := OptionButton.new()
+var color := ColorPickerButton.new()
+var rule := TextEdit.new()
+var icon := OptionButton.new()
+var preview := Choice.new()
+var status := Label.new()
+var choose_file := FileDialog.new()
+var closing := ConfirmationDialog.new()
+var save := Button.new()
+var saved: Array
+var edited: Array
+var original: String
+var index := 0
+var refreshing := false
+var imported := {}
+var pending := {}
+var target := Catalog.PATH
+var asset_dir := Catalog.CUSTOM
+
+func _initialize() -> void:
+	call_deferred("_open")
+
+func _open() -> void:
+	root.title = "竹间麻将 · 海克斯图鉴编辑器"
+	root.content_scale_size = Vector2i(1440,900)
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	auto_accept_quit = false
+	root.close_requested.connect(_close)
+	var args := OS.get_cmdline_user_args()
+	original = FileAccess.get_file_as_string(target)
+	if args.has("--self-test"):
+		target = "user://catalog-test.json"
+		asset_dir = "user://art-test/"
+		var copy := FileAccess.open(target,FileAccess.WRITE)
+		copy.store_string(original)
+		copy.close()
+	saved = JSON.parse_string(original)
+	for row in saved:
+		row.id = int(row.id)
+	edited = saved.duplicate(true)
+	root.add_child(canvas)
+	canvas.size = Vector2(1440,900)
+	canvas.draw.connect(_paint)
+	var theme := Theme.new()
+	theme.default_font_size = 20
+	theme.default_font = SystemFont.new()
+	theme.default_font.font_names = PackedStringArray(["Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC"])
+	canvas.theme = theme
+	_build()
+	_select(0)
+	if args.has("--self-test"):
+		await process_frame
+		if args.has("--capture") and DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../build/mod-tests/editor.png"))
+		_test()
+
+func _paint() -> void:
+	canvas.draw_texture_rect(Ink.LAKE,Rect2(0,0,1440,900),false,Color(0.45,0.58,0.62))
+	canvas.draw_rect(Rect2(0,0,1440,900),Color("#03181ee0"))
+	Ink.panel(canvas,Rect2(36,110,492,748),Ink.INK,Ink.LINE)
+	Ink.panel(canvas,Rect2(550,110,854,748),Ink.INK,Ink.LINE)
+	Ink.rule(canvas,Vector2(970,713),388,Ink.LINE)
+
+func _place(node: Control, x: int, y: int, w: int, h: int) -> void:
+	node.position = Vector2(x,y)
+	node.size = Vector2(w,h)
+	canvas.add_child(node)
+
+func _label(text: String, x: int, y: int, w: int, pt := 19, ink := Art.DIM, node := Label.new()) -> void:
+	node.text = text
+	node.add_theme_color_override("font_color",ink)
+	node.add_theme_font_size_override("font_size",pt)
+	node.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(node,x,y,w,44)
+
+func _button(text: String, x: int, y: int, w: int, callback: Callable, b := Button.new()) -> void:
+	b.text = text
+	b.pressed.connect(callback)
+	for state in ["normal","hover","pressed","focus","disabled"]:
+		b.add_theme_stylebox_override(state,Ink.skin(state,b==save))
+	b.add_theme_color_override("font_color",Ink.INK if b==save else Ink.PAPER)
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_place(b,x,y,w,50)
+
+func _build() -> void:
+	_label("竹间  /  海克斯图鉴",39,33,480,34,Ink.PAPER)
+	_label("卡面管理    ·    规则与编号只读",552,36,630,21,Ink.GOLD)
+	_label("",1226,36,180,20,Ink.JADE,count)
+	search.placeholder_text = "搜索名称、编号或说明"
+	search.clear_button_enabled = true
+	search.text_changed.connect(func(_v): _refresh_list())
+	_place(search,58,136,285,48)
+	filter.add_item("全部品质")
+	for rank in Choice.RANK:
+		filter.add_item(rank)
+		tier.add_item(rank)
+	filter.item_selected.connect(func(_i): _refresh_list())
+	_place(filter,354,136,150,48)
+	list.fixed_icon_size = Vector2i(84,56)
+	list.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	list.add_theme_constant_override("v_separation",10)
+	list.add_theme_constant_override("icon_margin",16)
+	list.item_selected.connect(func(i): _select(list.get_item_metadata(i)))
+	_place(list,58,207,446,622)
+	_label("",579,134,780,18,Ink.JADE,identity)
+	_label("名称",579,199,70)
+	title.max_length = Catalog.MAX_TITLE
+	title.text_changed.connect(_edit)
+	_place(title,652,199,320,46)
+	_label("品质",579,267,70)
+	tier.item_selected.connect(_edit)
+	_place(tier,652,267,140,46)
+	_label("强调色",813,267,74)
+	color.edit_alpha = false
+	color.color_changed.connect(_edit)
+	_place(color,891,267,81,46)
+	_label("卡面说明",579,337,155)
+	rule.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rule.text_changed.connect(_edit)
+	_place(rule,579,387,393,130)
+	_label("插画与悬浮图标",579,535,325)
+	icon.fit_to_longest_item = false
+	icon.item_selected.connect(_edit)
+	_place(icon,579,589,212,49)
+	_button("导入图片…",805,589,167,_browse)
+	_label("支持 PNG、WebP，建议使用 3∶2 横图",579,647,420,17)
+	preview.font = canvas.theme.default_font
+	preview.card_id = 1
+	_place(preview,1016,168,352,520)
+	_label("",579,730,787,18,Ink.JADE,status)
+	_button("还原当前卡",579,784,170,_revert)
+	_button("保存全部    Ctrl+S",1106,784,262,_save,save)
+	choose_file.access = FileDialog.ACCESS_FILESYSTEM
+	choose_file.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	choose_file.filters = PackedStringArray(["*.png,*.webp ; 插画"])
+	choose_file.file_selected.connect(_import_image)
+	canvas.add_child(choose_file)
+	closing.dialog_text = "有未保存的修改，确定要放弃并关闭吗？"
+	closing.ok_button_text = "放弃修改"
+	closing.cancel_button_text = "继续编辑"
+	closing.confirmed.connect(quit)
+	canvas.add_child(closing)
+	root.files_dropped.connect(func(files):
+		if not files.is_empty(): _import_image(files[0]))
+	root.window_input.connect(func(event):
+		if event is InputEventKey and event.pressed and event.ctrl_pressed and event.keycode == KEY_S:
+			_save())
+
+func _close() -> void:
+	if edited != saved:
+		closing.popup_centered()
+	else:
+		quit()
+
+func _message(value: String, error := false) -> void:
+	status.text = value
+	status.add_theme_color_override("font_color",Color("#ffae93") if error else Ink.JADE)
+
+func _texture(row: Dictionary) -> Texture2D:
+	if imported.has(row.icon):
+		return imported[row.icon]
+	if Catalog.valid_ink(row.icon):
+		return Images.ink(int(row.icon.trim_prefix("ink:")))
+	return Images.icon(row.id)
+
+func _refresh_list() -> void:
+	var previous := list.get_v_scroll_bar().value
+	var query := search.text.strip_edges()
+	list.clear()
+	var dirty := 0
+	for i in edited.size():
+		var row: Dictionary = edited[i]
+		var rank := Catalog.TIERS.find(row.tier)
+		if saved[i] != row:
+			dirty += 1
+		if filter.selected and rank+1 != filter.selected:
+			continue
+		if not query.is_empty() and ("%02d %s %s %s" % [row.id,row.key,row.title,row.rule]).findn(query) < 0:
+			continue
+		var item := list.add_item("%02d   %s    %s%s" % [row.id,Choice.RANK[rank],row.title," *" if row != saved[i] else ""],_texture(row))
+		list.set_item_metadata(item,i)
+		list.set_item_custom_fg_color(item,Choice.TINTS[rank])
+		if i == index:
+			list.select(item)
+	list.get_v_scroll_bar().set_deferred("value",previous)
+	count.text = "%d / %d 张" % [list.item_count,edited.size()]
+	save.disabled = dirty == 0
+	_message("已修改 %d 张，星号表示尚未保存" % dirty if dirty else "保存后重启游戏生效。插画、名称与说明可在此预览。")
+
+func _select(i: int) -> void:
+	index = i
+	refreshing = true
+	var row: Dictionary = edited[i]
+	identity.text = "NO. %02d     /     official:%s" % [row.id,row.key]
+	title.text = row.title
+	rule.text = row.rule
+	color.color = Color(row.color)
+	tier.select(Catalog.TIERS.find(row.tier))
+	icon.clear()
+	for n in range(1,Catalog.INK_COUNT+1):
+		icon.add_item("水墨图集  %02d" % n)
+		icon.set_item_metadata(n-1,"ink:%d" % n)
+	if Catalog.valid_ink(row.icon):
+		icon.select(int(row.icon.trim_prefix("ink:"))-1)
+	else:
+		icon.add_item("自定义图片")
+		icon.set_item_metadata(icon.item_count-1,row.icon)
+		icon.select(icon.item_count-1)
+	refreshing = false
+	_edit()
+
+func _edit(_arg = null) -> void:
+	if refreshing:
+		return
+	var row: Dictionary = edited[index]
+	row.title = title.text
+	row.tier = Catalog.TIERS[tier.selected]
+	row.color = "#"+color.color.to_html(false)
+	row.rule = rule.text
+	row.icon = icon.get_selected_metadata()
+	preview.present(Catalog.metadata(row,row.key),_texture(row))
+	_refresh_list()
+	var error := Catalog.validate(row)
+	if not error.is_empty():
+		_message(error,true)
+
+func _revert() -> void:
+	edited[index] = saved[index].duplicate()
+	_select(index)
+
+func _browse() -> void:
+	choose_file.popup_centered_ratio(0.76)
+
+func _import_image(path: String) -> void:
+	var ext := path.get_extension().to_lower()
+	if ext not in ["png","webp"]:
+		_message("请选择 PNG 或 WebP 文件",true)
+		return
+	var data := FileAccess.get_file_as_bytes(path)
+	var image := Image.new()
+	var err := image.load_png_from_buffer(data) if ext == "png" else image.load_webp_from_buffer(data)
+	if err != OK or maxi(image.get_width(),image.get_height()) > 4096:
+		_message("图片无法读取，或长边超过 4096 像素",true)
+		return
+	var filename := "%s-%s.%s" % [edited[index].key,FileAccess.get_sha256(path).left(16),ext]
+	imported[filename] = ImageTexture.create_from_image(image)
+	pending[filename] = data
+	edited[index].icon = filename
+	_select(index)
+
+func _save() -> void:
+	if edited == saved:
+		return
+	if FileAccess.get_file_as_string(target) != original:
+		_message("目录文件已被外部修改，请重新打开工具以免覆盖",true)
+		return
+	var names := []
+	for row in edited:
+		var error := Catalog.validate(row)
+		if row.title in names:
+			error = "名称重复"
+		if not error.is_empty():
+			_message("第 %d 张：%s" % [row.id,error],true)
+			return
+		names.append(row.title)
+		if not pending.has(row.icon):
+			continue
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(asset_dir))
+		var image := FileAccess.open(asset_dir+row.icon,FileAccess.WRITE)
+		if image == null or not image.store_buffer(pending[row.icon]):
+			_message("无法保存图片，请检查目录权限与磁盘空间",true)
+			return
+		image.close()
+	var tmp := target+".tmp"
+	var output := FileAccess.open(tmp,FileAccess.WRITE)
+	var content := JSON.stringify(edited,"\t",false)+"\n"
+	if output == null or not output.store_string(content):
+		_message("写入失败，原文件未修改",true)
+		return
+	output.close()
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp),ProjectSettings.globalize_path(target)) != OK:
+		_message("无法替换目录文件，请检查目录权限",true)
+		return
+	original = content
+	saved = edited.duplicate(true)
+	pending.clear()
+	_refresh_list()
+	_message("已保存。重启游戏后生效，新导入的图片请一并提交。")
+
+func _test() -> void:
+	var failures := []
+	if list.item_count != saved.size() or saved.size() != Catalog.INK_COUNT:
+		failures.append("initial list")
+	filter.select(1)
+	_refresh_list()
+	if list.item_count != saved.filter(func(row): return row.tier == "silver").size():
+		failures.append("tier filter")
+	filter.select(0)
+	for i in range(saved.size()):
+		_select(i)
+		if edited[i] != saved[i] or preview.illustration == null or preview.accessibility_name != saved[i].title:
+			failures.append("preview %d" % i)
+	search.text = "quick_start"
+	_refresh_list()
+	if list.item_count != 1:
+		failures.append("filter")
+	_select(0)
+	title.text = ""
+	_edit()
+	_save()
+	if FileAccess.get_file_as_string(target) != original:
+		failures.append("invalid edit")
+	_revert()
+	title.text = "图鉴测试"
+	tier.select(0)
+	_edit()
+	_import_image("res://assets/ink/brush.png")
+	_save()
+	var result: Array = JSON.parse_string(FileAccess.get_file_as_string(target))
+	if result[0].title != "图鉴测试" or result[0].tier != "silver" or not FileAccess.file_exists(asset_dir+result[0].icon):
+		failures.append("save")
+	print("Catalog editor checks: ",failures.size()," failures. ",failures)
+	quit(int(not failures.is_empty()))
