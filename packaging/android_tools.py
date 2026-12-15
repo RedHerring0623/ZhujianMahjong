@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 
-from client_build import CLIENT, ROOT, archive, run, sha256, unpack_tool
+from client_build import CLIENT, ROOT, archive, native_sources, run, sha256
 
 
 BUILD = ROOT / "build/android"
@@ -82,17 +82,7 @@ def native_extensions(sdk):
     if not (cmake / "bin/ninja.exe").is_file():
         cmake = install(TOOLS / "cmake", "bin/ninja.exe", "cmake-3.22.1-windows.zip",
                         "c9a9d568452a20cf27d703cb21ef9529dd67bda6be048c4d4b884acb3ac3a2b8")
-    bindings = os.getenv("GODOT_CPP_SOURCE")
-    if not bindings:
-        commit = "714c9e2c165db2dcb7e6ea57e62a04204d3cfbfa"
-        bindings = unpack_tool(f"https://codeload.github.com/godotengine/godot-cpp/zip/{commit}",
-                               "godot-cpp-check.zip", "6faf8f6318d16368a964c457f529ca40b052eed2c0e11efe53d095c1c74e79e1",
-                               "godot-cpp", f"godot-cpp-{commit}/CMakeLists.txt").parent
-    # Share one verified source tree across all three NDK toolchains.
-    sqlite = unpack_tool("https://sqlite.org/2026/sqlite-amalgamation-3550000.zip",
-                         "sqlite-amalgamation-3550000.zip",
-                         "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782",
-                         "sqlite-3550000", "sqlite-amalgamation-3550000/sqlite3.c").parent
+    bindings, sqlite = native_sources()
     return [compile_abi(cmake / "bin", ndk, bindings, sqlite, abi, arch) for abi, arch in ABIS.items()]
 
 

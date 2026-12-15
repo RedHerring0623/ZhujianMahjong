@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(mahjong_mcr LANGUAGES CXX)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
 include(FetchContent)
 set(GODOTCPP_BUILD_PROFILE "${CMAKE_CURRENT_SOURCE_DIR}/profile.json" CACHE FILEPATH "")
 FetchContent_Declare(godotcpp URL https://codeload.github.com/godotengine/godot-cpp/zip/714c9e2c165db2dcb7e6ea57e62a04204d3cfbfa
@@ -28,6 +31,12 @@ if(WIN32)
 endif()
 if(MINGW)
     target_link_options(mahjong_mcr PRIVATE -static -s)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # godot-cpp's Wrapped construction pointers are statically initialized
+        # to nullptr. MinGW GCC 11 can call an unresolved weak TLS initializer
+        # when a GDExtension instance is created in the relocated DLL.
+        target_compile_options(mahjong_mcr PRIVATE -fno-extern-tls-init)
+    endif()
 endif()
 if(MSVC)
     target_compile_options(mahjong_mcr PRIVATE /utf-8)

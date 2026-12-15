@@ -7,12 +7,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 import zlib
 
 from client_build import (
-    CLIENT, ROOT, TOOLS, check_project, copy_licenses, godot_editor, release_template, run, run_godot, server_url, sha256, stage_project,
-    unpack_tool, write_presets,
+    CLIENT, ROOT, TOOLS, check_project, copy_licenses, godot_editor, native_sources, release_template, run, run_godot,
+    server_url, sha256, stage_project, unpack_tool, write_presets,
 )
 
 
@@ -40,11 +41,11 @@ def native_extension():
             versions[path] = tuple(map(int, version.split(".")))
     compiler = max(versions, key=versions.get, default=None)
     target = BUILD / "native-bin"
+    bindings, sqlite = native_sources()
     options = ["-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
                "-DGODOTCPP_USE_STATIC_CPP=ON", f"-DPython3_EXECUTABLE={sys.executable}",
+               f"-DFETCHCONTENT_SOURCE_DIR_GODOTCPP={bindings}", f"-DFETCHCONTENT_SOURCE_DIR_SQLITE={sqlite}",
                f"-DMAHJONG_EXTENSION_DIR={target}"]
-    if os.getenv("GODOT_CPP_SOURCE"):
-        options.append("-DFETCHCONTENT_SOURCE_DIR_GODOTCPP=" + os.environ["GODOT_CPP_SOURCE"])
     if compiler:
         os.environ["PATH"] = str(compiler.parent) + os.pathsep + os.environ["PATH"]
         ninja = shutil.which("ninja") or Path(cmake).parent.parent.parent / "Ninja/ninja.exe"
@@ -90,6 +91,17 @@ def export_game(stage, editor, template, extension, endpoint):
     return payload
 
 
+def replace_exe(source, destination):
+    # Windows can keep a newly written or just-exited executable open briefly.
+    for attempt in range(6):
+        try:
+            return source.replace(destination)
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.2 * 2**attempt)
+
+
 def build():
     endpoint = server_url()
     print(f"客户端联机地址：{endpoint}", flush=True)
@@ -117,7 +129,7 @@ def build():
             print("[4/4] 从空目录启动成品验证", flush=True)
             clean = stage / "standalone"
             clean.mkdir()
-            portable = portable.replace(clean / OUTPUT.name)
+            portable = replace_exe(portable, clean / OUTPUT.name)
             log = stage / "smoke.log"
             env = {**os.environ, "PATH": str(Path(os.environ["SystemRoot"]) / "System32")}
             run(portable, "--headless", "--log-file", log, "--fixed-fps", "5", "--quit-after", "20",
@@ -126,7 +138,7 @@ def build():
             if "Godot Engine" not in report or "ERROR:" in report:
                 raise RuntimeError("成品启动验证失败：\n" + report)
             OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-            portable.replace(OUTPUT)
+            replace_exe(portable, OUTPUT)
     print(f"\n打包完成：{OUTPUT}", flush=True)
 
 

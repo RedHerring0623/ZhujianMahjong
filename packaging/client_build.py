@@ -38,12 +38,14 @@ def run(*args, **kwargs):
 
 def run_godot(editor, project, *args, env=None, timeout=None, expect=None):
     """Godot can exit with status 0 after a script failed to compile or stopped early."""
+    step = args[1] if args[0] == "--script" else args[0]
+    print(f"Godot 正在运行 {step}", flush=True)
     result = subprocess.run([editor, "--headless", "--path", project, *args], env=env, timeout=timeout,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
     output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
     print(output, end="", flush=True)
     if result.returncode or "ERROR:" in output or (expect and expect not in output):
-        raise RuntimeError(f"Godot 验证失败，请检查上方日志（{args[0]}）。")
+        raise RuntimeError(f"Godot 验证失败（{step}），请检查上方日志。")
 
 
 def check_project(editor, project, env=None, *, phone=False):
@@ -66,6 +68,7 @@ def sha256(path):
 def archive(url, filename, expected, tools=TOOLS):
     path = tools / filename
     if not path.exists() or sha256(path) != expected:
+        print(f"正在下载 {filename}", flush=True)
         part = path.with_suffix(".part")
         try:
             run("curl.exe", "--fail", "--location", "--retry", "2", "--connect-timeout", "30",
@@ -94,6 +97,21 @@ def unpack_tool(url, filename, digest, directory, exe):
                 raise RuntimeError(f"工具压缩包中缺少 {exe}")
             staging.rename(target)
     return target / exe
+
+
+def native_sources():
+    """Use the same pinned source trees for Windows and all Android ABIs."""
+    bindings = os.getenv("GODOT_CPP_SOURCE")
+    if not bindings:
+        commit = "714c9e2c165db2dcb7e6ea57e62a04204d3cfbfa"
+        bindings = unpack_tool(f"https://codeload.github.com/godotengine/godot-cpp/zip/{commit}",
+                               "godot-cpp-check.zip", "6faf8f6318d16368a964c457f529ca40b052eed2c0e11efe53d095c1c74e79e1",
+                               "godot-cpp", f"godot-cpp-{commit}/CMakeLists.txt").parent
+    sqlite = unpack_tool("https://sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+                         "sqlite-amalgamation-3550000.zip",
+                         "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782",
+                         "sqlite-3550000", "sqlite-amalgamation-3550000/sqlite3.c").parent
+    return bindings, sqlite
 
 
 def godot_editor():

@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from client_build import archive, run_godot, server_url, stage_project, write_presets
+from client_build import archive, native_sources, run_godot, server_url, stage_project, write_presets
 
 
 class ClientBuildTest(unittest.TestCase):
@@ -80,6 +80,19 @@ class ClientBuildTest(unittest.TestCase):
         with archive(*args) as package:
             self.assertEqual(package.read("tool"), b"test")
 
+    @patch("client_build.archive", side_effect=AssertionError("unexpected download"))
+    def test_native_sources_reuse_the_shared_cache_and_respect_override(self, _archive):
+        tools = self.cfg.parent
+        bindings = tools / "godot-cpp/godot-cpp-714c9e2c165db2dcb7e6ea57e62a04204d3cfbfa"
+        sqlite = tools / "sqlite-3550000/sqlite-amalgamation-3550000"
+        for file in (bindings / "CMakeLists.txt", sqlite / "sqlite3.c"):
+            file.parent.mkdir(parents=True)
+            file.touch()
+        with patch("client_build.TOOLS", tools), patch.dict(os.environ, GODOT_CPP_SOURCE=""):
+            self.assertEqual(native_sources(), (bindings, sqlite))
+            os.environ["GODOT_CPP_SOURCE"] = "custom-bindings"
+            self.assertEqual(native_sources(), ("custom-bindings", sqlite))
+
     def test_template_is_only_assigned_to_the_requested_platform(self):
         for index in (0, 1):
             write_presets(self.cfg.parent, index, Path("templates/release"))
@@ -93,10 +106,39 @@ class ClientBuildTest(unittest.TestCase):
     def test_godot_must_complete_without_script_errors(self, command, _output):
         for result in ["SCRIPT ERROR: broken\n0 failures.", "partial", "\x1b[31mERROR:\x1b[0m import failed\n0 failures."]:
             command.return_value = subprocess.CompletedProcess([], 0, result)
-            with self.assertRaisesRegex(RuntimeError, "Godot"):
+            with self.assertRaisesRegex(RuntimeError, r"Godot.*test\.gd"):
                 run_godot("godot", self.cfg.parent, "--script", "test.gd", expect="0 failures.")
+        command.return_value = subprocess.CompletedProcess([], -1073741819, "CrashHandlerException: signal 11")
+        with self.assertRaisesRegex(RuntimeError, "local_store_test.gd"):
+            run_godot("godot", self.cfg.parent, "--script", "res://tests/local_store_test.gd")
         command.return_value = subprocess.CompletedProcess([], 0, "0 failures.")
         run_godot("godot", self.cfg.parent, "--script", "test.gd", expect="0 failures.")
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows EXE builder")
+class WindowsBuildTest(unittest.TestCase):
+    @patch("build_windows.time.sleep")
+    def test_exe_replace_retries_a_short_lock_and_keeps_previous_release(self, wait):
+        from build_windows import replace_exe
+        with tempfile.TemporaryDirectory() as tmp:
+            source, dest = Path(tmp) / "new.exe", Path(tmp) / "game.exe"
+            source.write_bytes(b"new")
+            dest.write_bytes(b"old")
+            replace = Path.replace
+
+            def locked_once(path, target):
+                if not wait.called:
+                    raise PermissionError
+                return replace(path, target)
+
+            with patch.object(Path, "replace", locked_once):
+                self.assertEqual(replace_exe(source, dest), dest)
+            wait.assert_called_once()
+            self.assertEqual(dest.read_bytes(), b"new")
+            source.write_bytes(b"next")
+            with patch.object(Path, "replace", side_effect=PermissionError), self.assertRaises(PermissionError):
+                replace_exe(source, dest)
+            self.assertEqual(dest.read_bytes(), b"new")
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows APK builder")
