@@ -1,0 +1,12 @@
+{
+  "id": "steps",
+  "title": "拾级而上",
+  "tier": "silver",
+  "icon": "ink:6",
+  "rule": "打出数牌时记下不同的点数，双张分别记。胡牌时集齐五种加 6 番，集齐九种则改为加 18 番。",
+  "effects": [
+    {"on":"on_discard", "action":"add_counter", "name":"台阶", "value":1, "per_tile":true, "distinct":"rank"},
+    {"on":"on_win", "action":"add_fan", "value":6, "if":{"counter_gte":{"台阶":5}, "counter_lt":{"台阶":9}}},
+    {"on":"on_win", "action":"add_fan", "value":18, "if":{"counter_gte":{"台阶":9}}}
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "guests",
+  "title": "高朋满座",
+  "tier": "gold",
+  "icon": "ink:19",
+  "rule": "每局可额外吃对家或下家打出的牌，共两次。每从一名不同的对手处吃到牌，累计 3 番，包含上家。",
+  "effects": [
+    {"on":"on_claim", "action":"chow_from", "from":"any", "limit":2},
+    {"on":"on_chow", "action":"add_bonus", "value":3, "distinct":"source"}
+  ]
+}

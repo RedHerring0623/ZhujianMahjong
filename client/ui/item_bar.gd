@@ -62,7 +62,10 @@ func configure(id: int, wait_count: int, can_use := true) -> void:
 		toggle.tooltip_text = Cards.rule(card)
 	toggle.text = Cards.ITEMS[card]
 	if wait_count != 0:
-		toggle.text += " · 已用" if wait_count < 0 else " · 还需出%d张" % wait_count
+		if wait_count == -2:
+			toggle.text += " · 条件未满足"
+		else:
+			toggle.text += " · 已用" if wait_count < 0 else " · 还需出%d张" % wait_count
 		toggle.disabled = true
 	toggle.pressed.connect(_toggle)
 	add_child(toggle)

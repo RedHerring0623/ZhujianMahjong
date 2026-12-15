@@ -2,6 +2,9 @@ extends RefCounted
 
 const Cards = preload("res://game/augments.gd")
 
+static func _fresh(amount := 0) -> Dictionary:
+	return {"match_bonus":amount,"round_bonus":0,"counts":{},"seen":{},"counters":{}}
+
 # Private state lives in the referee checkpoint. The original bonus/bench fields
 # stay readable for old saves and for legacy single-card table controls.
 static func power(card: int, previous := {}) -> Dictionary:
@@ -9,7 +12,11 @@ static func power(card: int, previous := {}) -> Dictionary:
 	var total := 0
 	for id in previous.get("abilities",{}):
 		var amount: int = previous.abilities[id].get("match_bonus",0)
-		carried[id] = {"match_bonus":amount,"round_bonus":0,"counts":{}}
+		carried[id] = _fresh(amount)
+		var scopes: Dictionary = Cards.CARDS.get(id,{}).get("counters",{})
+		for name in previous.abilities[id].get("counters",{}):
+			if scopes.get(name) == "match":
+				carried[id].counters[name] = previous.abilities[id].counters[name]
 		total += amount
 	return {"augment":card,"active_draws":0,"dance_finished":false,"dance_can_self_draw":false,
 		"exchange_pool":[],"bench":[-1,-1],"locked_tiles":[],"converted_after_pung":false,
@@ -22,7 +29,10 @@ static func restore(power_data: Dictionary, cards: Array) -> void:
 		power_data.abilities = {}
 		for card in cards:
 			var bonus: int = power_data.bonus if Cards.has(card,"add_bonus") else 0
-			power_data.abilities[card] = {"match_bonus":0,"round_bonus":bonus,"counts":{}}
+			power_data.abilities[card] = _fresh()
+			power_data.abilities[card].round_bonus = bonus
+	for state in power_data.abilities.values():
+		state.merge({"seen":{},"counters":{}})
 	# Early versions stored a spent spatula as -1 instead of a cooldown.
 	if Cards.item_kind(power_data.augment) == "suit" and power_data.get("item_wait",0) < 0:
 		power_data.item_wait = Cards.trait_for(power_data.augment,"item").cooldown
@@ -36,6 +46,42 @@ static func bonus_for(p: Dictionary, card: int) -> int:
 	var state: Dictionary = p.get("abilities",{}).get(card,{})
 	return p.bonus if state.is_empty() else state.round_bonus+state.match_bonus
 
+static func counter(p: Dictionary, card: int, name: String) -> int:
+	return p.get("abilities",{}).get(card,{}).get("counters",{}).get(name,0)
+
+static func _state(p: Dictionary, card: int) -> Dictionary:
+	if not p.abilities.has(card):
+		p.abilities[card] = _fresh()
+	return p.abilities[card]
+
+static func spent(p: Dictionary, card: int, e: Dictionary) -> int:
+	return p.get("abilities",{}).get(card,{}).get("counts",{}).get(e.index,0)
+
+# Availability is queried by bots, the UI and the referee. Only a confirmed
+# action consumes its resources. Negative status values are never saved as waits.
+static func item_status(g, seat: int, card: int, wait: int) -> int:
+	var item := Cards.trait_for(card,"item")
+	if item.is_empty():
+		return wait
+	var p: Dictionary = g.powers[seat]
+	if item.has("limit") and spent(p,card,item) >= item.limit:
+		return -1
+	if wait > 0:
+		return wait
+	if not matches(g,seat,item.get("if",{}),{},card):
+		return -2
+	for name in item.get("cost",{}):
+		if counter(p,card,name) < item.cost[name]:
+			return -2
+	return wait
+
+static func consume(p: Dictionary, card: int, effect: Dictionary) -> void:
+	var state := _state(p,card)
+	if effect.has("limit"):
+		state.counts[effect.index] = spent(p,card,effect)+1
+	for name in effect.get("cost",{}):
+		state.counters[name] -= int(effect.cost[name])
+
 static func progress(g, seat: int) -> Dictionary:
 	var result := {}
 	var p: Dictionary = g.powers[seat]
@@ -45,6 +91,11 @@ static func progress(g, seat: int) -> Dictionary:
 			lines.append("已停摸" if p.dance_finished else "%s %d / %d 摸" % [Cards.CARDS[id].title,p.active_draws,Cards.trait_for(id,"final_exchange").draw])
 		if Cards.has(id,"add_bonus"):
 			lines.append("累计 +%d 番" % bonus_for(p,id))
+		for name in Cards.CARDS[id].counters:
+			lines.append("%s %d" % [name,counter(p,id,name)])
+		var chow := Cards.trait_for(id,"chow_from")
+		if chow.has("limit"):
+			lines.append("跨位吃牌剩 %d 次" % (chow.limit-spent(p,id,chow)))
 		if not lines.is_empty():
 			result[str(id)] = " · ".join(lines)
 	return result
@@ -54,7 +105,7 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 		var p: Dictionary = g.powers[seat]
 		for card in g.cards_for(seat):
 			if not p.abilities.has(card):
-				p.abilities[card] = {"match_bonus":0,"round_bonus":0,"counts":{}}
+				p.abilities[card] = _fresh()
 				_run(g,seat,card,"on_acquire",{})
 			_run(g,seat,card,"on_round_start",{})
 			var generated := []
@@ -89,10 +140,16 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 				if e.action in ["exchange","reforge"]:
 					g.opening_queue.append([seat,card])
 
-static func matches(g, seat: int, conditions: Dictionary, info: Dictionary) -> bool:
+static func matches(g, seat: int, conditions: Dictionary, info: Dictionary, card: int) -> bool:
 	for key in conditions:
 		var value = conditions[key]
 		match key:
+			"counter_gte","counter_lt":
+				for name in value:
+					if (counter(g.powers[seat],card,name) >= value[name]) != (key=="counter_gte"):
+						return false
+			"own_item":
+				if (info.item_card == card) != value: return false
 			"wall_lt":
 				if info.get("wall",g.wall.size()) >= value: return false
 			"wall_gte":
@@ -127,9 +184,19 @@ static func emit(g, seat: int, event: String, info := {}) -> void:
 	for card in g.cards_for(seat):
 		_run(g,seat,card,event,info)
 
+static func others(g, seat: int, event: String, info := {}) -> void:
+	info.source = seat
+	for other in range(4):
+		if other != seat:
+			emit(g,other,event,info)
+
+static func flower(g, seat: int) -> void:
+	emit(g,seat,"on_flower")
+	others(g,seat,"on_other_flower")
+
 static func _run(g, seat: int, card: int, event: String, info: Dictionary) -> void:
 	for e in Cards.hooks(card,event):
-		if e.action not in ["add_bonus","random_wildcard"]:
+		if e.action not in ["add_bonus","add_counter","random_wildcard"]:
 			continue
 		if e.get("per_tile",false):
 			for tile in info.tiles:
@@ -139,18 +206,37 @@ static func _run(g, seat: int, card: int, event: String, info: Dictionary) -> vo
 		else:
 			_trigger(g,seat,card,e,info)
 
+static func _new_value(state: Dictionary, e: Dictionary, info: Dictionary) -> bool:
+	var key = info.get(e.distinct)
+	match e.distinct:
+		"rank":
+			if info.tile >= 27: return false
+			key = int(info.tile)%9+1
+		"suit":
+			key = int(info.tile)/9
+	if not state.seen.has(e.index):
+		state.seen[e.index] = {}
+	if state.seen[e.index].has(key):
+		return false
+	state.seen[e.index][key] = true
+	return true
+
 static func _trigger(g, seat: int, card: int, e: Dictionary, info: Dictionary) -> void:
-	if not matches(g,seat,e.get("if",{}),info):
+	if not matches(g,seat,e.get("if",{}),info,card):
 		return
 	var p: Dictionary = g.powers[seat]
-	if not p.abilities.has(card):
-		p.abilities[card] = {"match_bonus":0,"round_bonus":0,"counts":{}}
-	var state: Dictionary = p.abilities[card]
+	var state := _state(p,card)
+	if e.has("distinct") and not _new_value(state,e,info):
+		return
 	var count: int = state.counts.get(e.index,0)+1
 	state.counts[e.index] = count
 	var every: int = e.get("every",1)
 	if count % every == 0 and count/every <= e.get("limit",1000000):
 		match e.action:
+			"add_counter":
+				var value: int = int(info.tile)%9+1 if e.value is String else e.value
+				var old := counter(p,card,e.name)
+				state.counters[e.name] = old+clampi(value,0,maxi(0,e.get("max",1000)-old))
 			"add_bonus":
 				var value: int = int(info.tile)%9+1 if e.value is String else e.value
 				value = clampi(value,0,maxi(0,e.get("max",10000)-bonus_for(p,card)))
@@ -171,10 +257,9 @@ static func discard(g, tiles: Array, declared: bool) -> void:
 	var info := {"tiles":tiles,"tile":tiles[0]}
 	if declared:
 		emit(g,g.turn,"on_listen",info)
+		others(g,g.turn,"on_other_listen")
 	emit(g,g.turn,"on_discard",info)
-	for other in range(4):
-		if other != g.turn:
-			emit(g,other,"on_other_discard",info)
+	others(g,g.turn,"on_other_discard",info)
 	for card in g.cards_for(g.turn):
 		var wait: int = g.item_wait(g.turn,card)
 		if wait > 0:
@@ -182,9 +267,13 @@ static func discard(g, tiles: Array, declared: bool) -> void:
 
 static func meld(g, seat: int, data: Dictionary) -> void:
 	var face: int = g.offered if data.kind == "chow" else data.tiles[0]
-	var info := {"tile":face,"meld_kind":data.kind}
+	var info := {"tile":face,"meld_kind":data.kind,"source":g.turn}
+	if data.kind == "chow" and posmod(seat-g.turn,4) != 1:
+		var card: int = g.ability(seat,"chow_from")
+		if card: consume(g.powers[seat],card,Cards.trait_for(card,"chow_from"))
 	emit(g,seat,"on_meld",info)
 	emit(g,seat,"on_"+data.kind if data.kind in ["chow","pung"] else "on_kong",info)
+	others(g,seat,"on_other_meld",{"meld_kind":data.kind})
 
 static func finish(g) -> void:
 	for seat in range(4):
@@ -201,13 +290,15 @@ static func score(g, seat: int, result: Dictionary, hand: Array, win: int, self_
 		var amount := bonus_for(g.powers[seat],card)
 		var title: String = Cards.CARDS[card].title
 		for e in Cards.hooks(card,"on_win"):
-			if not matches(g,seat,e.get("if",{}),info):
+			if not matches(g,seat,e.get("if",{}),info,card):
 				continue
 			match e.action:
 				"multiply_fan":
 					multipliers.append([title,e.value])
 				"add_fan":
 					amount += e.value
+				"counter_fan":
+					amount += counter(g.powers[seat],card,e.name)*e.value
 				"suit_fan":
 					for face: int in hand:
 						if face/9 == e.suit: amount += e.value

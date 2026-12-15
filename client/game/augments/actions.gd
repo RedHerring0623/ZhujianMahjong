@@ -9,7 +9,12 @@ static func may_chow(g, seat: int) -> bool:
 	if distance == 1:
 		return true
 	var card: int = g.ability(seat,"chow_from")
-	return card != 0 and (distance==2 or (distance==3 and Cards.trait_for(card,"chow_from").from=="any"))
+	if not card:
+		return false
+	var effect := Cards.trait_for(card,"chow_from")
+	if effect.has("limit") and Effects.spent(g.powers[seat],card,effect) >= effect.limit:
+		return false
+	return distance==2 or (distance==3 and effect.from=="any")
 
 static func next_opening(g) -> void:
 	if g.opening_queue.is_empty():
@@ -59,10 +64,11 @@ static func use_item(g, source: int, target := -1, card := -1) -> bool:
 			after = hand[target]
 		_:
 			return false
+	Effects.consume(g.powers[g.turn],card,item)
 	g._set_item_wait(g.turn,card,item.cooldown)
 	g._replace_hand_tile(g.turn,source,after)
 	hand.sort()
-	Effects.emit(g,g.turn,"on_item",{"tile":after})
+	Effects.emit(g,g.turn,"on_item",{"tile":after,"item_card":card})
 	g.augment_triggered.emit(g.turn, card, item.name, [before], [after])
 	return true
 

@@ -88,9 +88,9 @@ func has_card(seat: int, card: int) -> bool:
 	return powers[seat].augment == card or augment_pools[seat].has(card)
 
 func item_wait(seat: int, card: int) -> int:
-	if powers[seat].augment == card:
-		return powers[seat].get("item_wait",0)
-	return powers[seat].get("item_waits",{}).get(card,0)
+	var p: Dictionary = powers[seat]
+	var wait: int = p.get("item_wait",0) if p.augment == card else p.get("item_waits",{}).get(card,0)
+	return Effects.item_status(self,seat,card,wait)
 
 func _set_item_wait(seat: int, card: int, wait: int) -> void:
 	if powers[seat].augment == card:
@@ -188,7 +188,7 @@ func _deal_four(carried: Array) -> void:
 		for tile: int in hands[seat].duplicate():
 			if tile >= 34:
 				flowers[seat].append(tile)
-				Effects.emit(self,seat,"on_flower")
+				Effects.flower(self,seat)
 				hands[seat].erase(tile)
 				hands[seat].append(_take_tile(seat, true))
 		opening_events[seat].append_array(Draw.replace_hand_suits(self,seat,range(hands[seat].size())))
@@ -221,7 +221,7 @@ func _take_tile(seat: int, from_tail: bool, growth := false, guided := false) ->
 		if tile < 34:
 			return tile
 		flowers[seat].append(tile)
-		Effects.emit(self,seat,"on_flower")
+		Effects.flower(self,seat)
 		from_tail = true
 		kong_draw = false
 	return -1
@@ -649,7 +649,7 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 		from_hand.erase(offered)
 		for tile in from_hand:
 			_remove_tile(claimant, tile)
-		Effects.emit(self,turn,"on_discard_claimed",{"tile":offered})
+		Effects.emit(self,turn,"on_discard_claimed",{"tile":offered,"source":claimant})
 		melds[claimant].append({"kind": best.kind, "tiles": tiles})
 		_on_meld(claimant, melds[claimant].back())
 		turn = claimant

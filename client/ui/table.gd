@@ -866,7 +866,7 @@ func _draw() -> void:
 		Art.label(self,font,Vector2(43,755),"备战席",15,Art.DIM)
 	if normal_game and game.phase != Round.Phase.EXCHANGE:
 		var progress := Round.Effects.progress(game,0)
-		Art.label(self,font,Vector2(670,722),progress.get(str(game.augment),""),17,Art.GOLD)
+		Art.label(self,font,Vector2(670,722),progress.get(str(game.augment),""),17,Art.GOLD,626)
 	Art.label(self, font, Vector2(205, 723), "%s · %d 花 · %d 分" % [game.seat_name(0).left(2), game.flowers[0].size(), game.scores[0]], 18, Art.GOLD)
 	if human_turn and not game.listening(0) and motion.kind() == Motion.Kind.IDLE:
 		var hint := "点击一张手牌打出"
@@ -907,7 +907,11 @@ func _phone_status(status: String, human_turn: bool) -> void:
 	Art.label(self,font,Vector2(x,670 if normal_game else 686),info,26,Art.GOLD,312)
 	if normal_game:
 		var title: String = Augments.CARDS[game.augment].title
-		if game.has_ability(0,"final_exchange"):
+		if game.has_ability(0,"add_counter") or game.has_ability(0,"chow_from"):
+			var progress: String = Round.Effects.progress(game,0).get(str(game.augment),"")
+			if not progress.is_empty():
+				title = progress
+		elif game.has_ability(0,"final_exchange"):
 			title += " · 已停摸" if game.dance_finished else " · %d / %d" % [game.active_draws,Augments.trait_for(game.augment,"final_exchange").draw]
 		elif game.has_ability(0,"add_bonus"):
 			title += " · +%d 番" % game.powers[0].bonus

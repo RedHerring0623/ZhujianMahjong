@@ -1,0 +1,15 @@
+{
+  "id": "flower",
+  "title": "簪花录",
+  "tier": "gold",
+  "icon": "ink:23",
+  "rule": "自己每收一花或他人合计每收两花，得一枚花签，最多存三枚。用一枚随机换到指定类别，冷却两张，每局两次。胡牌每枚余签加 4 番，本场每次使用另加 1 番。",
+  "effects": [
+    {"on":"on_flower", "action":"add_counter", "name":"花签", "value":1, "max":3},
+    {"on":"on_other_flower", "action":"add_counter", "name":"花签", "value":1, "max":3, "every":2},
+    {"on":"before_discard", "action":"item", "name":"簪花", "kind":"suit", "cooldown":2, "cost":{"花签":1}, "limit":2},
+    {"on":"on_item", "action":"add_counter", "name":"已簪", "scope":"match", "if":{"own_item":true}, "value":1},
+    {"on":"on_win", "action":"counter_fan", "name":"花签", "value":4},
+    {"on":"on_win", "action":"counter_fan", "name":"已簪", "value":1}
+  ]
+}

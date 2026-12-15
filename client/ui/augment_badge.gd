@@ -93,7 +93,10 @@ func _card_rows(mobile: bool) -> Control:
 		rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(rule)
 		if progress.has(card):
-			column.add_child(_label(progress[card],24 if mobile else 15,Art.GOLD))
+			var detail := _label(progress[card],24 if mobile else 15,Art.GOLD)
+			detail.size.x = width - 2 * SLOT_PADDING
+			detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			column.add_child(detail)
 	return slots
 
 func _label(value: String, pt: int, color: Color) -> Label:

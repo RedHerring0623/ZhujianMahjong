@@ -1,0 +1,11 @@
+{
+  "id": "tea_house",
+  "name": "茶楼手记",
+  "version": "1.0.0",
+  "api_version": 1,
+  "augments": [
+    "augments/flower.json",
+    "augments/guests.json",
+    "augments/steps.json"
+  ]
+}
