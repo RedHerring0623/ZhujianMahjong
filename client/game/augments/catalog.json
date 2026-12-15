@@ -21,7 +21,7 @@
 		"id": 3,
 		"key": "reforge",
 		"title": "变形重组器",
-		"tier": "silver",
+		"tier": "gold",
 		"color": "#f3cf7b",
 		"icon": "ink:3",
 		"rule": "起手发牌后，可将最多七张手牌拖入变形区，各自随机变成一张其他的牌。每盘一次。"
@@ -57,7 +57,7 @@
 		"id": 7,
 		"key": "path",
 		"title": "路径依赖",
-		"tier": "gold",
+		"tier": "silver",
 		"color": "#9fdaba",
 		"icon": "ink:7",
 		"rule": "每盘结算后，可从自己的手牌和副露中选五张，带入下一盘起手。"
@@ -66,7 +66,7 @@
 		"id": 8,
 		"key": "ascension",
 		"title": "飞升",
-		"tier": "gold",
+		"tier": "silver",
 		"color": "#f3cf7b",
 		"icon": "ink:8",
 		"rule": "牌墙余张少于二十时胡牌，本次总番数翻倍。"
@@ -228,7 +228,7 @@
 		"id": 25,
 		"key": "swap_characters",
 		"title": "置换“万”",
-		"tier": "silver",
+		"tier": "gold",
 		"color": "#ecc478",
 		"icon": "ink:25",
 		"rule": "起手和之后摸到的万牌都会变成其他类别的随机基础牌，结果不会是癞子。"
@@ -237,7 +237,7 @@
 		"id": 26,
 		"key": "swap_dots",
 		"title": "置换“筒”",
-		"tier": "silver",
+		"tier": "gold",
 		"color": "#ecc478",
 		"icon": "ink:26",
 		"rule": "起手和之后摸到的筒牌都会变成其他类别的随机基础牌，结果不会是癞子。"
@@ -246,7 +246,7 @@
 		"id": 27,
 		"key": "swap_bamboo",
 		"title": "置换“条”",
-		"tier": "silver",
+		"tier": "gold",
 		"color": "#ecc478",
 		"icon": "ink:27",
 		"rule": "起手和之后摸到的条牌都会变成其他类别的随机基础牌，结果不会是癞子。"
