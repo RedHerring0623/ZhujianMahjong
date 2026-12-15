@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Source project tool. No access to the rules file or runtime save data.
+# Source project tool. Writes display metadata, illustrations and their generated index only.
 const Catalog = preload("res://game/augments/catalog.gd")
 const Choice = preload("res://ui/augment_choice.gd")
 const Images = preload("res://ui/augment_art.gd")
@@ -32,6 +32,8 @@ var imported := {}
 var pending := {}
 var target := Catalog.PATH
 var asset_dir := Catalog.CUSTOM
+var index_path := ProjectSettings.globalize_path("res://../modding/官方海克斯.md").simplify_path()
+var original_index := ""
 
 func _initialize() -> void:
 	call_deferred("_open")
@@ -48,9 +50,12 @@ func _open() -> void:
 	if args.has("--self-test"):
 		target = "user://catalog-test.json"
 		asset_dir = "user://art-test/"
+		index_path = "user://catalog-test.md"
 		var copy := FileAccess.open(target,FileAccess.WRITE)
 		copy.store_string(original)
 		copy.close()
+	if FileAccess.file_exists(index_path):
+		original_index = FileAccess.get_file_as_string(index_path)
 	saved = JSON.parse_string(original)
 	for row in saved:
 		row.id = int(row.id)
@@ -65,6 +70,11 @@ func _open() -> void:
 	canvas.theme = theme
 	_build()
 	_select(0)
+	if args.has("--write-list") or args.has("--check-list"):
+		var ok := _save_index() if args.has("--write-list") else original_index.replace("\r\n","\n")==_markdown()
+		print("官方清单已同步。" if ok else "清单不一致或写入失败，请检查 modding/官方海克斯.md。")
+		quit(int(not ok))
+		return
 	if args.has("--self-test"):
 		await process_frame
 		if args.has("--capture") and DisplayServer.get_name() != "headless":
@@ -267,6 +277,51 @@ func _import_image(path: String) -> void:
 	edited[index].icon = filename
 	_select(index)
 
+func _cell(value: String) -> String:
+	var result := value.xml_escape()
+	for token in ["\\","|","[","]","*","_","`","~"]:
+		result = result.replace(token,"\\"+token)
+	return result
+
+func _markdown() -> String:
+	var rows := saved.duplicate()
+	rows.sort_custom(func(a,b): return a.id < b.id)
+	var counts := [0,0,0]
+	var table := PackedStringArray()
+	for row in rows:
+		var rank := Catalog.TIERS.find(row.tier)
+		counts[rank] += 1
+		var path: String = "augments/custom/"+row.icon
+		if Catalog.valid_ink(row.icon):
+			var slot := int(row.icon.trim_prefix("ink:"))-1
+			path = "ink/cards%d.webp" % (1+slot/4)
+		table.append("| %02d | `%s` | %s | %s | [`%s`](../client/assets/%s) | `%s` | %s |" % [
+			row.id,row.key,_cell(row.title),Choice.RANK[rank],row.icon,path,row.color,_cell(row.rule)])
+	var header := "# 官方海克斯清单\n\n"
+	header += "共 %d 张，白银 %d 张，黄金 %d 张，棱彩 %d 张。按存档编号排序。点击插画编号可以查看对应的图集或自定义原图。\n\n" % [rows.size(),counts[0],counts[1],counts[2]]
+	header += "本表由项目内的 [海克斯管理工具](../海克斯管理.cmd) 根据 [卡面目录](../client/game/augments/catalog.json) 生成。"
+	header += "效果以 [内置规则](../client/game/augments/rules.json) 为准，按下表中的键查找。\n\n"
+	header += "| ID | 键 | 名称 | 稀有度 | 插画 | 强调色 | 卡面说明 |\n| ---: | --- | --- | --- | --- | --- | --- |\n"
+	return header+"\n".join(table)+"\n"
+
+func _replace_file(path: String, content: String) -> bool:
+	var tmp := path+".tmp"
+	var output := FileAccess.open(tmp,FileAccess.WRITE)
+	if output == null or not output.store_string(content):
+		return false
+	output.close()
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp),ProjectSettings.globalize_path(path)) == OK
+
+func _save_index() -> bool:
+	var current := FileAccess.get_file_as_string(index_path) if FileAccess.file_exists(index_path) else ""
+	if current != original_index:
+		return false
+	var content := _markdown()
+	if content != current and not _replace_file(index_path,content):
+		return false
+	original_index = content
+	return true
+
 func _save() -> void:
 	if edited == saved:
 		return
@@ -282,6 +337,7 @@ func _save() -> void:
 			_message("第 %d 张：%s" % [row.id,error],true)
 			return
 		names.append(row.title)
+	for row in edited:
 		if not pending.has(row.icon):
 			continue
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(asset_dir))
@@ -290,21 +346,18 @@ func _save() -> void:
 			_message("无法保存图片，请检查目录权限与磁盘空间",true)
 			return
 		image.close()
-	var tmp := target+".tmp"
-	var output := FileAccess.open(tmp,FileAccess.WRITE)
 	var content := JSON.stringify(edited,"\t",false)+"\n"
-	if output == null or not output.store_string(content):
-		_message("写入失败，原文件未修改",true)
-		return
-	output.close()
-	if DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp),ProjectSettings.globalize_path(target)) != OK:
+	if not _replace_file(target,content):
 		_message("无法替换目录文件，请检查目录权限",true)
 		return
 	original = content
 	saved = edited.duplicate(true)
 	pending.clear()
 	_refresh_list()
-	_message("已保存。重启游戏后生效，新导入的图片请一并提交。")
+	if not _save_index():
+		_message("卡面已保存。清单被外部修改或无法写入，请检查后运行 --write-list。",true)
+		return
+	_message("已保存卡面并同步清单。重启游戏后生效，新导入的图片请一并提交。")
 
 func _test() -> void:
 	var failures := []
@@ -338,5 +391,16 @@ func _test() -> void:
 	var result: Array = JSON.parse_string(FileAccess.get_file_as_string(target))
 	if result[0].title != "图鉴测试" or result[0].tier != "silver" or not FileAccess.file_exists(asset_dir+result[0].icon):
 		failures.append("save")
+	var doc := FileAccess.get_file_as_string(index_path)
+	if doc != _markdown() or not doc.contains("图鉴测试 | 白银") or not doc.contains(result[0].icon):
+		failures.append("markdown index")
+	if not _replace_file(index_path,"external") or _save_index() or FileAccess.get_file_as_string(index_path)!="external":
+		failures.append("index conflict protection")
+	title.text = "目录竞争测试"
+	_edit()
+	_replace_file(target,"external")
+	_save()
+	if FileAccess.get_file_as_string(target)!="external":
+		failures.append("catalog conflict protection")
 	print("Catalog editor checks: ",failures.size()," failures. ",failures)
 	quit(int(not failures.is_empty()))
