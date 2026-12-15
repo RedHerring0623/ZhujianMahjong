@@ -161,4 +161,7 @@ static func phone_action(b: Button, font: Font, faces: Array = []) -> void:
 	b.add_theme_font_size_override("font_size",27)
 	var width := font.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,27).x
 	b.custom_minimum_size = Vector2(maxf(116,width+45+faces.size()*35),77)
+	# Moving a tile to the bench can rebuild actions within a single input frame.
+	# Set the touch target immediately, before the flow container's deferred sort.
+	b.reset_size()
 	add_claim_preview(b,faces)

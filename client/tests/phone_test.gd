@@ -423,9 +423,20 @@ func _table() -> void:
 	table._start_test(Cards.Id.PANDORA)
 	table._process(3)
 	table._process(3)
+	# The bench refreshes the action row synchronously. Always exercise a hand
+	# that can declare ready instead of depending on the random opening deal.
+	table.game.wildcard = 33
+	table.game.hands[0] = [1,2,9,10,11,18,19,20,27,27,27,31,31,28]
+	table.game.drawn = 28
+	table._refresh()
+	await _settle()
 	_tap(_button(table,"＋"))
 	_tap(_tiles(table)[0])
 	check(table.game.bench[0]>=0 and _tiles(table).size()==13,"tap to reserve a tile")
+	var ready := _button(table,"听牌")
+	check(ready != null and ready.size.y >= 77,"ready button is touch-sized immediately after a bench change")
+	_controls_fit(table)
+	await _settle()
 	_controls_fit(table)
 	await _capture("bench")
 	table.game.number = 0
