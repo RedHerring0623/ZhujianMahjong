@@ -45,7 +45,7 @@ static func bonus_for(p: Dictionary, card: int) -> int:
 	if not Cards.has(card,"add_bonus"):
 		return 0
 	var state: Dictionary = p.get("abilities",{}).get(card,{})
-	return p.bonus if state.is_empty() else state.round_bonus+state.match_bonus
+	return int(p.get("bonus",0)) if state.is_empty() else state.round_bonus+state.match_bonus
 
 static func counter(p: Dictionary, card: int, name: String) -> int:
 	return p.get("abilities",{}).get(card,{}).get("counters",{}).get(name,0)
@@ -86,12 +86,18 @@ static func consume(p: Dictionary, card: int, effect: Dictionary) -> void:
 		state.counters[name] -= int(effect.cost[name])
 
 static func progress(g, seat: int) -> Dictionary:
+	return progress_for(g.cards_for(seat),g.powers[seat])
+
+# Older official servers sent bonus and active_draws on the private board.
+# Reuse the same presentation for those snapshots without exposing other seats.
+static func progress_for(owned, p: Dictionary) -> Dictionary:
 	var result := {}
-	var p: Dictionary = g.powers[seat]
-	for id in g.cards_for(seat):
+	for id in owned:
+		if not Cards.CARDS.has(id):
+			continue
 		var lines := PackedStringArray()
 		if Cards.has(id,"final_exchange"):
-			lines.append("已停摸" if p.dance_finished else "%s %d / %d 摸" % [Cards.CARDS[id].title,p.active_draws,Cards.trait_for(id,"final_exchange").draw])
+			lines.append("已停摸" if p.get("dance_finished",false) else "%s %d / %d 摸" % [Cards.CARDS[id].title,p.get("active_draws",0),Cards.trait_for(id,"final_exchange").draw])
 		if Cards.has(id,"add_bonus"):
 			lines.append("累计 +%d 番" % bonus_for(p,id))
 		for name in Cards.CARDS[id].counters:

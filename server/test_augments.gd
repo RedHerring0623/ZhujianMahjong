@@ -545,6 +545,13 @@ func _check_pool_ui() -> void:
 	board.refresh()
 	for owner in range(1,4):
 		check(board.badges[owner].visible and not board.badges[owner].cards_available,"missing legacy picks keep opponent badges visible")
+	board.g.erase("progress")
+	board.g.cards = [float(Cards.Id.SOLO),float(Cards.Id.LAST_DANCE)]
+	board.g.bonus = 30.0
+	board.g.active_draws = 4.0
+	board._update_badges()
+	check(board.badges[0].progress.get(Cards.Id.SOLO)=="累计 +30 番" and board.badges[0].progress.get(Cards.Id.LAST_DANCE,"").contains("4 / 8"),"legacy JSON keeps bonus and draw progress")
+	check(board.badges[1].progress.is_empty(),"legacy bonus remains private")
 	board.free()
 
 func _run() -> void:

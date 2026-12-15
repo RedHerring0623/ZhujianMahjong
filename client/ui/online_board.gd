@@ -292,8 +292,9 @@ func _update_badges() -> void:
 				place(badge,1167+Phone.extra,7,77,77)
 			else:
 				place(badge,620,20,52,52)
-			for id in g.get("progress",{}):
-				badge.progress[int(id)] = g.progress[id]
+			var progress: Dictionary = g.progress if g.has("progress") else Round.Effects.progress_for(badge.cards,g)
+			for id in progress:
+				badge.progress[int(id)] = progress[id]
 		elif Phone.active:
 			var x: float = [0,1335+Phone.extra,364,33-Phone.extra][_relative(owner)]
 			place(badge,x,101 if _relative(owner)==2 else 279,72,72)
