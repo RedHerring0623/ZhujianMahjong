@@ -108,6 +108,20 @@ server_url="https://example.com:7999"
 
 游戏首页右下角和 APK 的版本名共用 `client/project.godot` 中的 `config/version`。发布新版时修改该值，并递增 `client/export_presets.cfg` 中 Android 的 `version/code`，保留 `version/name` 为空。
 
+## 在 Linux 服务器上提供 APK 下载
+
+在使用 systemd 的服务器上，进入仓库的 `server/` 目录或解压后的 `mahjong-server/`，也可单独上传 [apk.sh](server/apk.sh)。在脚本所在目录运行以下命令。
+
+```bash
+sudo bash apk.sh -p 8081
+```
+
+1. 将安装包上传到 `/root/apk/mahjong/mahjong.apk`。脚本会创建目录，也可以先上传再运行。
+2. 在云服务器安全组和系统防火墙中放行所选的 TCP 端口。手机浏览器打开 `http://服务器公网IP:8081/mahjong.apk` 即可下载。链接公开可用，长期对外分发建议通过 HTTPS 反向代理提供下载。
+3. 更新时用同名文件替换即可保留链接。新文件应可读（如 `0644`），若上传工具将权限设为 `0600`，再运行一次脚本即可。换端口时用新的 `-p` 值重新运行，避开联机端口。
+
+脚本在 Ubuntu/Debian 上可自动安装 Nginx。下载服务 `mahjong-apk.service` 独立开机启动，只读挂载指定目录，保留 `/root` 权限。仅公开该目录第一层的非隐藏 APK 文件，不列目录，也不跟随符号链接。用 `systemctl status mahjong-apk` 查看状态，用 `sudo systemctl disable --now mahjong-apk` 停止并取消开机启动。
+
 ## 海克斯图鉴与扩展
 
 ### 五局选卡
