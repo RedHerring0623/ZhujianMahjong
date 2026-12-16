@@ -42,7 +42,7 @@ static func plan(g, seat: int, supplement: bool) -> Dictionary:
 	if growth and int(g.powers[seat].active_draws) > Cards.trait_for(growth,"majority_draw").draws:
 		growth = 0
 	return {"growth":growth,"guided":0 if fixed else g.ability(seat,"guided_draw"),
-		"count":2 if not supplement and g.has_ability(seat,"double_draw") else 1}
+		"count":2 if not supplement and (g.has_ability(seat,"double_draw") or g.powers[seat].active_draws<=g.powers[seat].get("lock_until",-1)) else 1}
 
 # Once per round. Consider physical copies, not just distinct winning faces.
 # The successful draw bypasses guidance for the first tile only.

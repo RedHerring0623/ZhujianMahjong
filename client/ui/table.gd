@@ -24,7 +24,7 @@ const Augments = preload("res://game/augments.gd")
 const AugmentPanel = preload("res://ui/augment_panel.gd")
 const AugmentTray = preload("res://ui/augment_tray.gd")
 const SEATS := ["我", "右家", "对家", "左家"]
-const ACTIONS := {"win":"胡牌", "pung":"碰", "kong":"明杠", "chow":"吃", "concealed":"暗杠", "added":"补杠"}
+const ACTIONS := {"pass_lock":"过胡锁手", "win":"胡牌", "pung":"碰", "kong":"明杠", "chow":"吃", "concealed":"暗杠", "added":"补杠"}
 const CREAM := Color("#f0ebd9")
 
 var game := Round.new()
@@ -892,6 +892,8 @@ func _draw() -> void:
 		status = "起手变形"
 	elif not local_claims.is_empty():
 		status = "请选择操作"
+	elif game.pass_locked(0):
+		status = "已锁手 · 仅可自摸"
 	elif game.listening(0):
 		status = "已听牌 · 可撤听或继续" if decisions.get("withdraw",false) else "已听牌 · 等待胡牌"
 	elif human_turn:

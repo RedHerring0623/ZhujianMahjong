@@ -126,6 +126,11 @@ static func progress_for(owned, p: Dictionary) -> Dictionary:
 			continue
 		var lines := PackedStringArray()
 		var ability: Dictionary = p.get("abilities",{}).get(id,{})
+		if Cards.has(id,"pass_lock"):
+			if p.has("lock_until"):
+				lines.append("锁手 · 双摸还剩 %d 次"%maxi(0,p.lock_until-p.active_draws))
+			elif p.get("lock_offered",false):
+				lines.append("已过锁手机会")
 		if ability.has("accepted"):
 			lines.append("已"+Cards.trait_for(id,"pledge").name if ability.accepted else "已放弃")
 		if p.get("picks",{}).has(id):
@@ -338,7 +343,9 @@ static func matches(g, seat: int, conditions: Dictionary, info: Dictionary, card
 			"dealer":
 				if (g.dealer == seat) != value: return false
 			"listening":
-				if g.listening(seat) != value: return false
+				if g.powers[seat].get("listening",false)!=value: return false
+			"hand_locked":
+				if g.listening(seat)!=value: return false
 			"winner":
 				if (g.winner == seat) != value: return false
 			"draw_game":
@@ -493,7 +500,7 @@ static func _trigger(g, seat: int, card: int, e: Dictionary, info: Dictionary) -
 				p.bonus += value
 			"random_wildcard":
 				var hand: Array = g.hands[seat]
-				if hand.is_empty() or (g.listening(seat) and e.on != "on_discard_claimed"):
+				if hand.is_empty() or g.pass_locked(seat) or (g.listening(seat) and e.on != "on_discard_claimed"):
 					return
 				var index: int = g.rng.randi_range(0,hand.size()-1)
 				var before: int = hand[index]

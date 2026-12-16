@@ -19,7 +19,7 @@ const Edits = preload("res://game/augments/edits.gd")
 const Decisions = preload("res://game/augments/decisions.gd")
 enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGAZE, SUIT, PREPARE, SUPPLEMENT, PLEDGE }
 const BOT_MIN_FAN := 8
-const PRIORITY := {"pass": 0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
+const PRIORITY := {"pass": 0, "pass_lock":0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
 
 var rng := RandomNumberGenerator.new()
 var guided_weights := [34, 33, 32, 1]
@@ -337,7 +337,7 @@ func claims_blocked(seat: int) -> bool:
 	return Effects.active(self,seat,"self_draw_only")
 
 func may_claim_win(seat: int) -> bool:
-	return not claims_blocked(seat) and not Effects.active(self,seat,"deny_win")
+	return not pass_locked(seat) and not claims_blocked(seat) and not Effects.active(self,seat,"deny_win")
 
 func _score(seat: int, extra := -1, list_options := false) -> Dictionary:
 	if extra >= 0 and not may_claim_win(seat):
@@ -436,8 +436,13 @@ func self_win(option := -1) -> bool:
 	_finish_win(turn, -1, score)
 	return true
 
+func pass_locked(seat: int) -> bool:
+	return powers[seat].has("lock_until")
+
 func listening(seat: int) -> bool:
-	return powers[seat].get("listening",false)
+	# Both kinds of locked hands use automatic discard. Only an explicit
+	# declaration awards on_listen and listening fan.
+	return pass_locked(seat) or powers[seat].get("listening",false)
 
 func listen_discards(seat: int) -> Array:
 	if phase != Phase.DISCARD or seat != turn or listening(seat):
@@ -592,7 +597,28 @@ func claims(seat: int) -> Array:
 			if not offered_pair.is_empty():
 				choice.tile = face
 			options.append(choice)
+	if _can_offer_lock(seat) and options.any(func(option): return option.kind=="win"):
+		options.append({"kind":"pass_lock"})
 	return options
+
+func _can_offer_lock(seat: int) -> bool:
+	return not rob_kong and not powers[seat].get("lock_offered",false) and Effects.active(self,seat,"pass_lock")
+
+# The choice is a pass, independent of which opponent takes the discard.
+# Only adjudication consumes the first opportunity. Polls and invalid win
+# divisions must never change a player's hand or their remaining opportunity.
+func _settle_passes(choices: Dictionary) -> void:
+	for seat in 4:
+		if seat==turn or not _can_offer_lock(seat) or not claims(seat).has({"kind":"pass_lock"}):
+			continue
+		var p: Dictionary = powers[seat]
+		p.lock_offered = true
+		if choices.get(seat,{})!={"kind":"pass_lock"}:
+			continue
+		var card := ability(seat,"pass_lock")
+		p.lock_until = p.active_draws+Augments.trait_for(card,"pass_lock").draws
+		p.bench.fill(-1)
+		augment_triggered.emit(seat,card,Augments.CARDS[card].title+" · 过胡锁手",[],[])
 
 func _meld_claims(seat: int, hand: Array, face: int) -> Array:
 	var options := []
@@ -675,6 +701,8 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 		if _meld_claims(seat, hands[seat], face).has(target):
 			best = choice
 			claimant = seat
+	if best.kind!="win":
+		_settle_passes(choices)
 	offered = best.get("tile", offered)
 	offered_pair.clear()
 	if best.kind == "win":
@@ -908,6 +936,9 @@ func bot_claim(seat: int) -> Dictionary:
 			if fan > best_fan:
 				best = option
 				best_fan = fan
+			continue
+		if option.kind=="pass_lock":
+			if best_fan<0 and wall.size()>=4: best = option
 			continue
 		if plan.pattern == BotPattern.SEVEN_PAIRS or (plan.pattern == BotPattern.ALL_PUNGS and option.kind == "chow"):
 			continue

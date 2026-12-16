@@ -335,3 +335,13 @@
 ```
 
 缺少 `pledge` 或发牌前判断 `accepted` 均无效。原生弃牌路线与摸牌分类和算番一致，使用 -1 表示无癞子。见 `res://tests/augment_pledge_api_test.gd`。
+
+## 过胡锁手
+
+`on_claim` 的 `pass_lock` 在本人第一次满足条件且能合法点胡时增加“过胡锁手”选项。抢杠不触发。普通过牌也结束本局这次机会，轮询不消耗。选择锁手按过牌参与应牌仲裁，其他人仍能应牌。本人此后仅能自摸，不能撤听、改牌或开杠。接下来 `draws` 次主动摸牌各取两张，任一张可胡，否则两张均打出，之后恢复单摸摸切。牌墙只剩一张时按实际摸入数处理。
+
+```json
+[{"on":"on_claim","action":"pass_lock","draws":3,"if":{"closed":true}}]
+```
+
+显式报听用 `listening` 判断。需要同时涵盖过胡锁手时用 `hand_locked`。锁手不会触发报听事件。重复双摸、禁止应牌、定向自摸、最终换牌与本动作互斥，`draws` 不能为零。见 `res://tests/augment_lock_api_test.gd`。

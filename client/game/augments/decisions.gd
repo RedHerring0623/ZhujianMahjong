@@ -46,7 +46,7 @@ static func view(g, seat: int) -> Dictionary:
 	return {}
 
 static func can_withdraw(g, seat: int) -> bool:
-	if g.turn!=seat or g.phase!=g.Phase.DISCARD or not g.listening(seat) or g.drawn<0:
+	if g.turn!=seat or g.phase!=g.Phase.DISCARD or not g.listening(seat) or g.pass_locked(seat) or g.drawn<0:
 		return false
 	var card: int = g.ability(seat,"withdraw_listen")
 	if not card:

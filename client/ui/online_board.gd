@@ -20,7 +20,7 @@ const Stargaze = preload("res://ui/stargaze.gd")
 const AugmentBadge = preload("res://ui/augment_badge.gd")
 var badges: Array[AugmentBadge] = []
 const CardPanel = preload("res://ui/augment_panel.gd")
-const ACTIONS := {"pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
+const ACTIONS := {"pass_lock":"过胡锁手","pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
 const Motion = preload("res://ui/table_playback.gd")
 var motion := Motion.new()
 const Felt = preload("res://ui/table_felt.gd")
@@ -371,6 +371,7 @@ func hint() -> String:
 	if bench_slot >= 0: return "选择放入备战席的手牌"
 	if not g.claims.is_empty(): return "请选择应牌方式"
 	if g.get("withdraw",false): return "已听牌 · 可撤听或继续"
+	if g.get("pass_locked",false): return "已锁手 · 仅可自摸"
 	if g.get("listening",false): return "已听牌 · 可自摸或跳过" if g.get("win",false) else "已听牌 · 等待胡牌"
 	if g.phase == Round.Phase.CLAIM: return "等待其他玩家应牌"
 	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"

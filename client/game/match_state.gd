@@ -77,7 +77,7 @@ func _board(seat: int) -> Dictionary:
 	for card in game.cards_for(seat):
 		if Cards.ITEMS.has(card):
 			waits[str(card)] = game.item_wait(seat,card)
-	return {"seat_cards":seat_cards,"listening":game.listening(seat),"item_waits":waits,"progress":Round.Effects.progress(game,seat),"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
+	return {"seat_cards":seat_cards,"listening":game.listening(seat),"pass_locked":game.pass_locked(seat),"item_waits":waits,"progress":Round.Effects.progress(game,seat),"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
 		"hand":game.hands[seat],"counts":game.hands.map(func(h): return h.size()),
 		"rivers":game.rivers,"guarded":game.powers.map(func(p): return p.guarded),"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
 		"wildcard":game.wildcard,"scoring_joker":game.scoring_wildcard(seat),"wall":game.wall.size(),"last":game.last_play,
@@ -325,7 +325,7 @@ func bot_command(seat: int) -> Dictionary:
 			var slot := bench.find(face) if bench.count(face) == game.hands[seat].count(face) else -1
 			return {"op":"convert","value":face,"extra":slot}
 		Round.Phase.DISCARD:
-			if game.can_self_win(Round.BOT_MIN_FAN):
+			if game.can_self_win(1 if game.pass_locked(seat) else Round.BOT_MIN_FAN):
 				return {"op":"win"}
 			if game.listening(seat):
 				if game.can_self_win():

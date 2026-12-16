@@ -38,6 +38,7 @@ const ACTIONS := {
 	"replace_suit":[["on_receive"],["suit"],[]],
 	"pledge":[["after_deal"],["name"],[]],
 	"seal_wildcard":[["on_claim"],[],["if"]],
+	"pass_lock":[["on_claim"],["draws"],["if"]],
 	"deny_win":[["on_claim"],[],["if"]],
 	"self_draw_only":[["on_claim"],[],["if"]],
 	"chow_from":[["on_claim"],["from"],["limit"]],
@@ -66,13 +67,13 @@ const ACTIONS := {
 # These capabilities each control a single shared area or phase for their owner.
 const UNIQUE := ["carry","reforge","exchange","bench","final_exchange","reorder","double_draw",
 	"guided_draw","majority_draw","self_draw_only","choose_wildcard","recommend","reveal","chow_from",
-	"choose_tail","withdraw_listen","winning_draw","risk","inspect","reduce_wait","seal_wildcard"]
+	"choose_tail","withdraw_listen","winning_draw","risk","inspect","reduce_wait","seal_wildcard","pass_lock"]
 const PREDICATES := ["wall_lt","wall_gte","round_gte","draw_gte","dealer","listening",
 	"self_draw","supplement","tile_suit","tile_rank","is_wildcard","winner","draw_game",
 	"flower_gte","meld_kind","kong_draw","rob_kong","counter_gte","counter_lt","own_item",
 	"draw_lt","draw_in","closed","fan_any","fan_all","wildcards_gte","wildcards_lt","seat_wind",
 	"last_winner","higher_scores","tier_count","source_dealer","source_offset","flower_group",
-	"meld_in","tile_kind","manual","pair_count","chosen_flush","chosen_suit","chosen_flower","accepted","passed_draw_gte","passed_draw_lt"]
+	"meld_in","tile_kind","manual","pair_count","chosen_flush","chosen_suit","chosen_flower","accepted","hand_locked","passed_draw_gte","passed_draw_lt"]
 
 static func integer(value: Variant, low: int, high: int) -> bool:
 	return (value is int or value is float) and value >= low and value <= high and int(value) == value
@@ -362,6 +363,8 @@ static func compile_rules(effects: Variant) -> Dictionary:
 				effect.lines = effect.lines.map(func(line): return Array(PackedInt32Array(line)))
 			"self_draw_only":
 				if effect.get("if",{}).is_empty(): conflicts.append("needs_claim")
+			"pass_lock":
+				conflicts.append_array(["double_draw","self_draw_only","winning_draw","final_exchange"])
 			"deny_win":
 				if effect.get("if",{}).has("passed_draw_gte"):
 					conflicts.append("final_exchange")
@@ -419,6 +422,8 @@ static func compile_rules(effects: Variant) -> Dictionary:
 		return {"error":"不能置换锁定的花色"}
 	if traits.has("exchange") and (traits.has("reforge") or traits.has("final_exchange")):
 		return {"error":"一张卡不能同时占用两种换牌区交互"}
+	if traits.has("pass_lock") and ["double_draw","self_draw_only","winning_draw","final_exchange"].any(func(x): return traits.has(x)):
+		return {"error":"过胡锁手与双摸、禁止应牌、定向摸牌或停摸冲突"}
 	if traits.has("winning_draw") and traits.has("final_exchange"):
 		return {"error":"定向摸牌与最终换牌冲突"}
 	if traits.has("replace_suit") and traits.get("give_pairs",{}).get("pattern")=="same_rank":
