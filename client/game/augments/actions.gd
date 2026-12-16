@@ -96,7 +96,7 @@ static func use_item(g, source: int, target := -1, card := -1) -> bool:
 	g._set_item_wait(g.turn,card,item.cooldown)
 	g._replace_hand_tile(g.turn,source,after)
 	hand.sort()
-	Effects.emit(g,g.turn,"on_item",{"tile":after,"item_card":card})
+	Effects.item_used(g,g.turn,card,item.kind,after)
 	g.augment_triggered.emit(g.turn, card, item.name, [before], [after])
 	return true
 

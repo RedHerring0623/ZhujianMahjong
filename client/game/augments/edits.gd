@@ -49,6 +49,45 @@ static func draw_indices(hand: Array, drawn: int, pair: Array, supplement: bool)
 		result.append(hand.rfind(drawn))
 	return result
 
+static func _item_mode(g, seat: int, card: int, kind: String) -> Dictionary:
+	var p: Dictionary = g.powers[seat]
+	var m := _mode(kind)
+	match kind:
+		"to_suit":
+			m.suit = p.picks.get(card,-1)
+			if m.suit>=0: m.name = "换成"+Tiles.SUITS[m.suit]
+		"river_next","river_across","river_prev":
+			var offset: int = {"river_next":1,"river_across":2,"river_prev":3}[kind]
+			m.faces = []
+			for face in g.rivers[(seat+offset)%4]:
+				if not m.faces.has(face): m.faces.append(face)
+		"probed_resuit":
+			m.faces = p.inspected.filter(func(f): return Effects.dangerous(g,seat,f))
+	return m
+
+static func _replays(g, seat: int, card: int) -> Array:
+	var p: Dictionary = g.powers[seat]
+	var modes := []
+	for id in g.cards_for(seat):
+		if id==card or not Cards.ITEMS.has(id): continue
+		var item := Cards.trait_for(id,"item")
+		if item.get("replay",false) or not Effects.matches(g,seat,item.get("if",{}),{},id): continue
+		if item.get("drawn_only",false) and not p.active_pickup: continue
+		for previous in p.abilities.get(id,{}).get("modes_used",[]):
+			if previous in ["added","concealed","wildcard"]: continue
+			if not Effects.matches(g,seat,item.get("mode_if",{}).get(previous,{}),{},id): continue
+			var kind: String = "roll_suit" if previous=="suit" else previous
+			if not Item.MODES.has(kind): continue
+			var m := _item_mode(g,seat,id,kind)
+			m.origin = id
+			m.name = "复·"+m.name
+			if item.get("unique_target",false):
+				m.used = Effects.used_targets(p,id,item)
+			if item.get("drawn_only",false):
+				m.fresh = draw_indices(g.hands[seat],g.drawn,g.double_draws,g.supplement_for_pair)
+			modes.append(m)
+	return modes
+
 static func context(g, seat: int, card: int, opening := false) -> Dictionary:
 	if not g.has_card(seat,card):
 		return {}
@@ -70,17 +109,9 @@ static func context(g, seat: int, card: int, opening := false) -> Dictionary:
 		if item.get("unique_target",false):
 			used = Effects.used_targets(p,card,item)
 		for kind in Effects.available_modes(g,seat,card,item):
-			var m := _mode(kind)
-			match kind:
-				"to_suit":
-					m.suit = p.picks.get(card,-1)
-					if m.suit>=0: m.name = "换成"+Tiles.SUITS[m.suit]
-				"river_next","river_across","river_prev":
-					var offset: int = {"river_next":1,"river_across":2,"river_prev":3}[kind]
-					m.faces = []
-					for face in g.rivers[(seat+offset)%4]:
-						if not m.faces.has(face): m.faces.append(face)
-			modes.append(m)
+			modes.append(_item_mode(g,seat,card,kind))
+		if item.get("replay",false):
+			modes.append_array(_replays(g,seat,card))
 	if modes.is_empty():
 		return {}
 	var fresh := draw_indices(hand,g.drawn,g.double_draws,g.supplement_for_pair) if not opening else []
@@ -129,14 +160,18 @@ static func normalize(raw: Dictionary) -> Dictionary:
 		m.min = int(m.min)
 		m.max = int(m.max)
 		if m.has("suit"): m.suit = int(m.suit)
-		if m.has("faces"): m.faces = Array(PackedInt32Array(m.faces))
+		for key in ["used","fresh","faces"]:
+			if m.has(key): m[key] = Array(PackedInt32Array(m[key]))
 	return data
 
 static func valid_source(data: Dictionary, mode: int, i: int) -> bool:
 	if not data.sources.has(i):
 		return false
 	var face: int = data.hand[i]
-	match data.modes[mode].kind:
+	var m: Dictionary = data.modes[mode]
+	if m.has("fresh") and not m.fresh.has(i): return false
+	match m.kind:
+		"probed_resuit": return face<27 and face in m.faces
 		"make_pair": return data.hand.count(face)==1
 		"orphan": return Effects._tile_kind(face,"orphan") and data.hand.count(face)>=2
 		"wind_dragon": return Effects._tile_kind(face,"wind")
@@ -157,6 +192,13 @@ static func eligible(data: Dictionary, mode: int) -> Array:
 			return data.hand[i]/9!=data.hand[j]/9 and not targets(data,mode,[i,j]).is_empty()))
 	return sources
 
+static func _random_faces(data: Dictionary, before: int, suit: int) -> Array:
+	var choices := []
+	for face in range(9*suit,mini(34,9*suit+9)):
+		if face!=data.wildcard and face!=before and data.counts[face]<4:
+			choices.append(face)
+	return choices
+
 static func targets(data: Dictionary, mode: int, indices: Array) -> Array:
 	if mode<0 or mode>=data.modes.size():
 		return []
@@ -176,7 +218,11 @@ static func targets(data: Dictionary, mode: int, indices: Array) -> Array:
 				var face := Item.transform(op.kind,first,target,data.wildcard,data.last)
 				if face>=0:
 					candidates.append([face])
-		"resuit":
+		"roll_suit":
+			for suit in 4:
+				var possible := _random_faces(data,first,suit)
+				if not possible.is_empty(): candidates.append([possible[0]])
+		"resuit","probed_resuit":
 			for suit in 3:
 				var changed := []
 				for tile in before:
@@ -232,7 +278,7 @@ static func targets(data: Dictionary, mode: int, indices: Array) -> Array:
 				candidates.append([data.wildcard])
 	var result := []
 	for faces in candidates:
-		if faces==before or (op.kind!="wildcard" and faces.has(data.wildcard)) or data.used.has(faces[0]):
+		if faces==before or (op.kind!="wildcard" and faces.has(data.wildcard)) or data.used.has(faces[0]) or op.get("used",[]).has(faces[0]):
 			continue
 		var fits := true
 		for face in faces:
@@ -253,6 +299,9 @@ static func apply(g, seat: int, card: int, opening: bool, mode: int, indices: Ar
 	var kind: String = data.modes[mode].kind
 	var after: Array = choices[option]
 	var before := indices.map(func(i): return data.hand[i])
+	if kind=="roll_suit":
+		var faces := _random_faces(data,before[0],int(after[0])/9)
+		after = [faces[g.rng.randi_range(0,faces.size()-1)]]
 	var p: Dictionary = g.powers[seat]
 	var e: Dictionary = preparations(g,seat,card)[mode] if opening else Cards.trait_for(card,"item")
 	if e.has("mode_cost"):
@@ -261,10 +310,13 @@ static func apply(g, seat: int, card: int, opening: bool, mode: int, indices: Ar
 	Effects.consume(p,card,e)
 	if e.get("unique_target",false):
 		Effects.mark_target(p,card,e,after[0])
+	if data.modes[mode].has("used"):
+		var origin: int = data.modes[mode].origin
+		Effects.mark_target(p,origin,Cards.trait_for(origin,"item"),after[0])
 	_replace(g,seat,indices,after)
 	if not opening:
 		g._set_item_wait(seat,card,e.cooldown)
-		Effects.emit(g,seat,"on_item",{"tile":after[0],"item_card":card})
+		Effects.item_used(g,seat,card,kind,after[0])
 	g.augment_triggered.emit(seat,card,Cards.CARDS[card].title+" · "+e.name,before,after)
 	if opening:
 		if e.get("repeat",1)>1:

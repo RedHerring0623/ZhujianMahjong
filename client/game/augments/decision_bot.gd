@@ -131,13 +131,15 @@ static func discard(g, seat: int, first: int) -> Dictionary:
 			sorted.sort()
 			tiles = sorted if choices.has(sorted) else choices[0].duplicate()
 	var risk := Decisions.risk(g,seat)
-	if risk.get("warning",false):
+	if risk.get("warning",false) or risk.get("charges",0)>0:
 		var playable := Decisions.playable(g,seat)
 		for face in tiles:
 			playable.erase(face)
 		for i in tiles.size():
 			if risk.remaining>0 and not risk.checked.has(tiles[i]):
 				return {"op":"probe","value":tiles[i]}
+			if risk.get("charges",0)>0 and not risk.inspected.has(tiles[i]) and (not risk.checked.has(tiles[i]) or tiles[i] in risk.danger):
+				return {"op":"probe","value":tiles[i],"card":risk.inspect}
 			if tiles[i] not in risk.danger:
 				continue
 			if risk.guard>0:

@@ -40,11 +40,13 @@ const ACTIONS := {
 	"chow_from":[["on_claim"],["from"],["limit"]],
 	"choose_wildcard":[["on_pung"],[],[]],
 	"random_wildcard":[["on_discard_claimed","after_deal","after_draw","on_pung","on_chow"],[],["if","every","limit"]],
-	"item":[["before_discard"],["kind","name","cooldown"],["if","limit","cost","modes","mode_if","mode_cost","drawn_only","unique_target"]],
+	"item":[["before_discard"],["kind","name","cooldown"],["if","limit","cost","modes","mode_if","mode_cost","replay","drawn_only","unique_target"]],
 	"prepare":[["after_deal","on_pung"],["kind","name"],["count","cost","if","every","limit","repeat"]],
 	"choose_tail":[["on_kong"],["count"],[]],
 	"withdraw_listen":[["before_discard"],["limit"],[]],
 	"winning_draw":[["before_draw"],["draw"],[]],
+	"inspect":[["before_discard"],["name"],[]],
+	"reduce_wait":[["on_item"],["target","value"],[]],
 	"risk":[["before_discard"],["mode"],["count","limit"]],
 	"collect_lines":[["on_discard"],["lines","value","max"],["same_suit"]],
 	"clear_counter":[["on_round_end"],["name"],["if"]],
@@ -61,7 +63,7 @@ const ACTIONS := {
 # These capabilities each control a single shared area or phase for their owner.
 const UNIQUE := ["carry","reforge","exchange","bench","final_exchange","reorder","double_draw",
 	"guided_draw","majority_draw","self_draw_only","choose_wildcard","recommend","reveal","chow_from",
-	"choose_tail","withdraw_listen","winning_draw","risk"]
+	"choose_tail","withdraw_listen","winning_draw","risk","inspect","reduce_wait"]
 const PREDICATES := ["wall_lt","wall_gte","round_gte","draw_gte","dealer","listening",
 	"self_draw","supplement","tile_suit","tile_rank","is_wildcard","winner","draw_game",
 	"flower_gte","meld_kind","kong_draw","rob_kong","counter_gte","counter_lt","own_item",
@@ -201,6 +203,8 @@ static func _validate(e: Variant) -> String:
 						return "操作费用无效或与公共费用重复"
 			"repeat":
 				if not integer(e.repeat,1,4): return "连续调整次数须在 1～4 之间"
+			"target":
+				if e.target not in ["self","others"]: return "冷却目标须为 self 或 others"
 			"pattern":
 				if e.pattern not in ["natural","same_rank","consecutive"]: return "赠对形式无效"
 			"mode":
@@ -239,7 +243,7 @@ static func _validate(e: Variant) -> String:
 				if e.scope not in ["round","match"]: return "scope 应为 round 或 match"
 			"draw","draws","cooldown","every","limit","max":
 				if not integer(e[key],0 if key=="cooldown" else 1,1000 if key == "max" else 100): return key+" 超出范围"
-			"per_tile","lock","same_suit","drawn_only","unique_target","take_first":
+			"per_tile","lock","same_suit","drawn_only","unique_target","take_first","replay":
 				if not e[key] is bool: return key+" 需要布尔值"
 			"value":
 				if e.action=="add_counter" and e.value is String and e.value=="higher_scores": continue
@@ -261,9 +265,12 @@ static func _validate(e: Variant) -> String:
 	if e.action == "item":
 		if (e.kind=="choice") != e.has("modes") or (e.kind!="choice" and (e.has("drawn_only") or e.has("unique_target"))):
 			return "可选操作只用于 choice 道具且须指定 modes"
+		if e.has("replay") and (e.kind!="choice" or e.modes.size()!=1 or not e.has("limit") or e.has("mode_cost") or e.has("mode_if") or e.has("unique_target") or e.has("drawn_only")):
+			return "复用道具应限次并只提供一种不带独立费用或限制的基础操作"
 		if e.cooldown==0 and (not e.has("limit") or e.kind!="choice" or not e.modes.all(func(m): return m in ["added","concealed"])):
 			return "仅限次且只用于开杠的道具可免弃牌冷却"
 		for mode in e.get("modes",[]):
+			if mode=="roll_suit" and e.get("unique_target",false): return "随机换类不能按结果去重"
 			if (e.get("drawn_only",false) or e.get("unique_target",false)) and Item.MODES[mode][2]!=1:
 				return "限定新摸牌或目标去重只适用于单牌操作"
 	if e.action == "prepare":
@@ -301,8 +308,10 @@ static func compile_rules(effects: Variant) -> Dictionary:
 		if not hooks.has(effect.on):
 			hooks[effect.on] = []
 		hooks[effect.on].append(effect)
-		if traits.has(action) and action not in ["add_bonus","add_counter","add_fan","give_tiles","give_set","suit_fan","counter_fan","prepare","clear_counter"]:
+		if traits.has(action) and action not in ["add_bonus","add_counter","add_fan","give_tiles","give_set","suit_fan","counter_fan","prepare","clear_counter","reduce_wait"]:
 			return {"error":"重复能力 "+action}
+		if action=="reduce_wait" and hooks[effect.on].filter(func(h): return h.action=="reduce_wait" and h.target==effect.target).size()>1:
+			return {"error":"同一冷却目标只能设置一次"}
 		if action == "prepare" and hooks[effect.on].filter(func(h): return h.action=="prepare").size()>4:
 			return {"error":"起手调整最多四种选择"}
 		for condition in ["counter_gte","counter_lt"]:
@@ -314,7 +323,7 @@ static func compile_rules(effects: Variant) -> Dictionary:
 			for conditions in effect.get("mode_if",{}).values():
 				for predicate in ["counter_gte","counter_lt"]:
 					references.append_array(conditions.get(predicate,{}).keys())
-		elif action in ["counter_fan","clear_counter"]:
+		elif action in ["counter_fan","clear_counter","inspect"]:
 			references.append(effect.name)
 		elif action == "add_counter":
 			var scope: String = effect.get("scope","round")
@@ -372,6 +381,11 @@ static func compile_rules(effects: Variant) -> Dictionary:
 			return {"error":"判断已选花色须先提供选门能力"}
 		if condition.has("chosen_flower") and traits.get("pick",{}).get("mode")!="season":
 			return {"error":"判断已选花牌须先提供选季能力"}
+	var item: Dictionary = traits.get("item",{})
+	if "probed_resuit" in item.get("modes",[]) and not traits.has("inspect"):
+		return {"error":"查险换门需有付费查牌能力"}
+	if traits.has("reduce_wait") and (item.is_empty() or item.cooldown<=0):
+		return {"error":"减冷却需要本卡有冷却道具"}
 	if traits.has("preserve_suits") and traits.has("replace_suit"):
 		return {"error":"保留三门与置换花色冲突"}
 	if traits.has("pick") and traits.get("give_pairs",{}).get("pattern")=="consecutive":

@@ -94,10 +94,12 @@ func has_card(seat: int, card: int) -> bool:
 func actor() -> int:
 	return effect_seat if phase in [Phase.SUIT,Phase.PREPARE,Phase.EXCHANGE,Phase.REFORGE] else turn
 
-func item_wait(seat: int, card: int) -> int:
+func stored_wait(seat: int, card: int) -> int:
 	var p: Dictionary = powers[seat]
-	var wait: int = p.get("item_wait",0) if p.augment == card else p.get("item_waits",{}).get(card,0)
-	return Effects.item_status(self,seat,card,wait)
+	return p.get("item_wait",0) if p.augment==card else p.get("item_waits",{}).get(card,0)
+
+func item_wait(seat: int, card: int) -> int:
+	return Effects.item_status(self,seat,card,stored_wait(seat,card))
 
 func _set_item_wait(seat: int, card: int, wait: int) -> void:
 	if powers[seat].augment == card:

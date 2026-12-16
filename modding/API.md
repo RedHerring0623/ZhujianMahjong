@@ -295,3 +295,19 @@
 ```
 
 未定义的费用、引用不存在的模式、碰后设置 `repeat` 都会被拒绝。见 `res://tests/augment_edits_api_test.gd`。
+
+## 查险、冷却与复用
+
+- `before_discard` 上的 `inspect` 指定同卡计数 `name`。每查一种可打牌面扣 1 点，仅向本人展示已查牌是否可被点胡。弃牌清查验记录，未用的计数按原作用域保留。与免费 `risk` 分开。操作 `probed_resuit` 只允许将本次付费查出且当前仍危险的数牌换门。
+- `on_item` 上的 `reduce_wait` 指定正整数 `value`。使用其他道具时 `target: "self"` 减少本卡冷却，使用本卡时 `target: "others"` 减少其他道具冷却。不扣至负数，不重置次数，不再触发使用事件。须有带冷却的道具，每种目标限一条。
+- `choice` 道具可以设 `replay: true`，需要提供 `limit` 和一个基础模式，不能设置按模式条件、费用、新摸限定或目标去重。它可重用同局其他卡已使用过的改牌操作，遵守当前牌河、选门、来源、目标去重等限制，但不花原道具次数、费用和冷却。只计为本卡使用。不能重复造癞、开杠或复用类道具。旧式随机换类仍为随机，其对应模式 `roll_suit` 按选中的万、筒、条、字随机落牌。
+
+```json
+[
+  {"on":"on_other_listen","action":"add_counter","name":"签","value":1,"distinct":"source"},
+  {"on":"before_discard","action":"inspect","name":"签"},
+  {"on":"before_discard","action":"item","kind":"choice","name":"避险","modes":["probed_resuit"],"cooldown":1,"limit":1}
+]
+```
+
+没有查牌能力的 `probed_resuit`、不限制次数的复用、无道具的减冷却会被拒绝。见 `res://tests/augment_items_api_test.gd`。

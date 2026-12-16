@@ -27,6 +27,9 @@ static func risk_mark(risk: Dictionary, face: int) -> String:
 static func risk_hint(risk: Dictionary) -> String:
 	if risk.is_empty():
 		return ""
+	if not risk.get("card",0):
+		if not risk.danger.is_empty(): return "查到险牌 · 红标牌可被点胡"
+		return "已查牌面暂时安全" if not risk.checked.is_empty() else ("可查验 %d 种牌面"%risk.charges if risk.charges>0 else "等待对手报听")
 	if not risk.warning:
 		return "当前可打牌均无点胡风险"
 	if not risk.danger.is_empty():
@@ -78,6 +81,13 @@ static func actions(parent: Control, board: Dictionary, callback: Callable) -> A
 	var risk: Dictionary = board.get("risk",{})
 	if risk.get("remaining",0)>0:
 		entries.append(["查牌 · %d"%risk.remaining,open.bind(parent,"probe",board,callback)])
+	if risk.get("charges",0)>0:
+		var paid := board.duplicate()
+		paid.risk = risk.duplicate()
+		paid.risk.card = risk.inspect
+		paid.risk.remaining = risk.charges
+		paid.risk.checked = risk.inspected
+		entries.append(["查险 · %d"%risk.charges,open.bind(parent,"probe",paid,callback)])
 	if risk.get("guard",0)>0 and not risk.danger.is_empty():
 		entries.append(["横放",open.bind(parent,"guard",board,callback)])
 	for grid in board.get("collections",[]):
@@ -213,7 +223,10 @@ func _hand(hand: Array, enabled: Array, y: int, wild: int, risk := {}) -> void:
 
 func _pick(i: int) -> void:
 	if operation=="probe":
-		submit.call({"op":"probe","value":int(payload.hand[i])})
+		var cmd := {"op":"probe","value":int(payload.hand[i])}
+		if payload.risk.get("inspect",0) and payload.risk.card==payload.risk.inspect:
+			cmd.card = int(payload.risk.inspect)
+		submit.call(cmd)
 		return
 	var cap: int = (1 if payload.get("pair",[]).is_empty() else 2) if operation=="guard" else payload.modes[mode].max
 	if i in chosen:
@@ -307,13 +320,15 @@ func _edit() -> void:
 	elif action.kind=="sequence":
 		instruction += "，按点选顺序变为顺子"
 	_label(instruction,Rect2(100,195,1240,52),25,Art.IVORY)
-	var step := 274
+	var step := mini(274,1248/payload.modes.size())
 	for i in payload.modes.size():
 		var m: Dictionary = payload.modes[i]
 		var name_text: String = m.name
 		if opening and name_text!=Item.MODES[m.kind][0]:
 			name_text += " · "+Item.MODES[m.kind][0]
 		var tab := _button(name_text,Rect2(720+(i-payload.modes.size()*0.5)*step+5,253,step-10,60),_select_mode.bind(i),i==mode)
+		if step<210:
+			tab.add_theme_font_size_override("font_size",mini(22,(step-36)/maxi(name_text.length(),1)))
 		tab.disabled = selectable[i].is_empty()
 	var eligible: Array = selectable[mode]
 	_hand(payload.hand,eligible,342,payload.wildcard)
@@ -338,7 +353,10 @@ func _edit() -> void:
 		var names := PackedStringArray()
 		for face in options[target]:
 			names.append(Tiles.title(face))
-		_label("变为  "+"、".join(names),Rect2(443,712,632,72),26,Ink.GOLD)
+		var summary := "变为  "+"、".join(names)
+		if action.kind=="roll_suit":
+			summary = "随机换成一张"+["万","筒","条","字"][int(options[target][0])/9]+"牌"
+		_label(summary,Rect2(443,712,632,72),26,Ink.GOLD)
 
 func _target_buttons() -> void:
 	var cols: int = [0,10,7,5,5][chosen.size()]
@@ -354,7 +372,11 @@ func _target_buttons() -> void:
 		var b := _button("",rect,_target.bind(idx),idx==target)
 		b.accessibility_name = "、".join(faces.map(Tiles.title))
 		b.set_meta("option",idx)
-		b.draw.connect(_faces.bind(b,faces,mini(53,(pitch-28)/faces.size()),int(payload.wildcard)))
+		if payload.modes[mode].kind=="roll_suit":
+			b.text = ["万","筒","条","字"][int(faces[0])/9]
+			b.accessibility_name = "随机"+b.text+"牌"
+		else:
+			b.draw.connect(_faces.bind(b,faces,mini(53,(pitch-28)/faces.size()),int(payload.wildcard)))
 	if pages>1:
 		_button("上一页",Rect2(109,710,125,76),_page.bind(-1)).disabled = page==0
 		_label("%d / %d"%[page+1,pages],Rect2(235,710,73,76),22)

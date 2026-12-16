@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Cards = preload("res://game/augments.gd")
+const Scoring = preload("res://game/scoring.gd")
 const Item = preload("res://game/augments/item.gd")
 
 static func _fresh(amount := 0) -> Dictionary:
@@ -21,11 +22,11 @@ static func power(card: int, previous := {}) -> Dictionary:
 		total += amount
 	return {"augment":card,"active_draws":0,"dance_finished":false,"dance_can_self_draw":false,
 		"exchange_pool":[],"bench":[-1,-1],"locked_tiles":[],"converted_after_pung":false,
-		"bonus":total,"abilities":carried,"item_wait":0,"item_waits":{},"probes":[],"guarded":[],
+		"bonus":total,"abilities":carried,"item_wait":0,"item_waits":{},"probes":[],"inspected":[],"guarded":[],
 		"listen_draw":-1,"active_pickup":false,"picks":{}}
 
 static func restore(power_data: Dictionary, cards: Array) -> void:
-	power_data.merge({"probes":[],"guarded":[],"listen_draw":-1,"active_pickup":false,"picks":{}})
+	power_data.merge({"probes":[],"inspected":[],"guarded":[],"listen_draw":-1,"active_pickup":false,"picks":{}})
 	if not power_data.has("bonus"):
 		power_data.bonus = 0
 	if not power_data.has("abilities"):
@@ -374,8 +375,34 @@ static func _collect(p: Dictionary, card: int, e: Dictionary, tiles: Array) -> v
 	state.round_bonus += gained
 	p.bonus += gained
 
+static func dangerous(g, seat: int, face: int) -> bool:
+	for other in 4:
+		if seat!=other and not g.has_ability(other,"self_draw_only") and Scoring.completes(g.hands[other],g.melds[other],g.wildcard,face,false):
+			return true
+	return false
+
+static func item_used(g, seat: int, card: int, kind: String, face: int) -> void:
+	if kind not in ["added","concealed","wildcard"] and not Cards.trait_for(card,"item").get("replay",false):
+		var state := _state(g.powers[seat],card)
+		if not state.has("modes_used"): state.modes_used = []
+		if kind not in state.modes_used: state.modes_used.append(kind)
+	emit(g,seat,"on_item",{"tile":face,"item_card":card})
+
+# The item just used never refunds itself. This changes only the stored
+# cooldown, never availability conditions, resources or spent charges.
+static func _reduce_wait(g, seat: int, owner: int, used: int, e: Dictionary) -> void:
+	if (used==owner)!=(e.target=="others"): return
+	for id in g.cards_for(seat):
+		if id==used or (e.target=="self" and id!=owner) or not Cards.ITEMS.has(id): continue
+		var wait: int = g.stored_wait(seat,id)
+		if wait>0:
+			g._set_item_wait(seat,id,maxi(0,wait-e.value))
+
 static func _run(g, seat: int, card: int, event: String, info: Dictionary) -> void:
 	for e in Cards.hooks(card,event):
+		if e.action=="reduce_wait":
+			_reduce_wait(g,seat,card,info.item_card,e)
+			continue
 		if event=="on_pung" and e.action=="prepare":
 			# Count eligible melds even when the player skips this offer.
 			var state := _state(g.powers[seat],card)
@@ -455,6 +482,7 @@ static func _trigger(g, seat: int, card: int, e: Dictionary, info: Dictionary) -
 static func discard(g, tiles: Array, declared: bool) -> void:
 	var info := {"tiles":tiles,"tile":tiles[0],"manual":declared or not g.listening(g.turn)}
 	g.powers[g.turn].probes.clear()
+	g.powers[g.turn].inspected.clear()
 	g.powers[g.turn].active_pickup = false
 	if declared:
 		g.powers[g.turn].listen_draw = g.powers[g.turn].active_draws
@@ -463,7 +491,7 @@ static func discard(g, tiles: Array, declared: bool) -> void:
 	emit(g,g.turn,"on_discard",info)
 	others(g,g.turn,"on_other_discard",info)
 	for card in g.cards_for(g.turn):
-		var wait: int = g.item_wait(g.turn,card)
+		var wait: int = g.stored_wait(g.turn,card)
 		if wait > 0:
 			g._set_item_wait(g.turn,card,maxi(0,wait-tiles.size()))
 
