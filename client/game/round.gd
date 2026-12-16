@@ -707,8 +707,8 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 		phase = Phase.DISCARD
 		if best.kind == "kong":
 			_draw(turn, true)
-		elif best.kind == "pung" and has_ability(turn,"choose_wildcard") and not powers[turn].converted_after_pung:
-			phase = Phase.CONVERT
+		elif best.kind == "pung":
+			Actions.after_pung(self)
 
 func _on_meld(seat: int, meld: Dictionary) -> void:
 	meld_discard = true

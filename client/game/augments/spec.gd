@@ -40,8 +40,8 @@ const ACTIONS := {
 	"chow_from":[["on_claim"],["from"],["limit"]],
 	"choose_wildcard":[["on_pung"],[],[]],
 	"random_wildcard":[["on_discard_claimed","after_deal","after_draw","on_pung","on_chow"],[],["if","every","limit"]],
-	"item":[["before_discard"],["kind","name","cooldown"],["if","limit","cost","modes","drawn_only","unique_target"]],
-	"prepare":[["after_deal"],["kind","name"],["count","cost","if"]],
+	"item":[["before_discard"],["kind","name","cooldown"],["if","limit","cost","modes","mode_if","mode_cost","drawn_only","unique_target"]],
+	"prepare":[["after_deal","on_pung"],["kind","name"],["count","cost","if","every","limit","repeat"]],
 	"choose_tail":[["on_kong"],["count"],[]],
 	"withdraw_listen":[["before_discard"],["limit"],[]],
 	"winning_draw":[["before_draw"],["draw"],[]],
@@ -183,7 +183,7 @@ static func _validate(e: Variant) -> String:
 				if not integer(e.suit,0,2): return "suit 需为 0～2"
 			"kind":
 				if e.action == "prepare":
-					if e.kind not in ["choose","sequence","resuit","wildcard"]: return "起手调整类型无效"
+					if e.kind not in ["choose","sequence","resuit","wildcard","make_pair","make_pung","copy","shift","within"]: return "调整类型无效"
 				elif not e.kind is String or not Item.TARGETS.has(e.kind): return "道具种类无效"
 			"modes":
 				if not e.modes is Array or e.modes.is_empty() or e.modes.size()>4:
@@ -191,6 +191,16 @@ static func _validate(e: Variant) -> String:
 				for mode in e.modes:
 					if not mode is String or not Item.MODES.has(mode) or e.modes.count(mode)!=1:
 						return "未知或重复的手牌操作"
+			"mode_if","mode_cost":
+				if not e[key] is Dictionary or e[key].is_empty() or not e.get("modes") is Array:
+					return "按操作设置条件或费用需提供操作列表和非空映射"
+				for mode in e[key]:
+					if mode not in e.modes: return "条件或费用指向未提供的操作"
+					if key=="mode_if" and not _condition(e.on,e[key][mode]).is_empty(): return "操作条件不合法"
+					if key=="mode_cost" and (e.has("cost") or not _counter_values(e[key][mode])):
+						return "操作费用无效或与公共费用重复"
+			"repeat":
+				if not integer(e.repeat,1,4): return "连续调整次数须在 1～4 之间"
 			"pattern":
 				if e.pattern not in ["natural","same_rank","consecutive"]: return "赠对形式无效"
 			"mode":
@@ -256,8 +266,10 @@ static func _validate(e: Variant) -> String:
 		for mode in e.get("modes",[]):
 			if (e.get("drawn_only",false) or e.get("unique_target",false)) and Item.MODES[mode][2]!=1:
 				return "限定新摸牌或目标去重只适用于单牌操作"
-	if e.action == "prepare" and e.has("count") and e.kind!="resuit":
-		return "只有起手换门可以指定张数"
+	if e.action == "prepare":
+		if e.has("count") and e.kind!="resuit": return "只有换门可以指定张数"
+		if e.has("repeat") and (e.kind!="choose" or e.on!="after_deal"): return "仅起手指定普通牌支持连续调整"
+		if e.on!="on_pung" and (e.has("every") or e.has("limit")): return "仅碰牌后调整可设置间隔和次数"
 	if e.get("per_tile",false) and e.on not in ["on_discard","on_other_discard","after_draw"]:
 		return "per_tile 仅用于出牌或摸牌"
 	if e.on == "on_round_end" and e.action in ["add_bonus","add_counter"] and e.get("scope") != "match":
@@ -297,6 +309,11 @@ static func compile_rules(effects: Variant) -> Dictionary:
 			references.append_array(effect.get("if",{}).get(condition,{}).keys())
 		if action in ["item","prepare"]:
 			references.append_array(effect.get("cost",{}).keys())
+			for costs in effect.get("mode_cost",{}).values():
+				references.append_array(costs.keys())
+			for conditions in effect.get("mode_if",{}).values():
+				for predicate in ["counter_gte","counter_lt"]:
+					references.append_array(conditions.get(predicate,{}).keys())
 		elif action in ["counter_fan","clear_counter"]:
 			references.append(effect.name)
 		elif action == "add_counter":
@@ -351,7 +368,7 @@ static func compile_rules(effects: Variant) -> Dictionary:
 				conflicts.append("replace%d" % effect.suit)
 	for e in effects:
 		var condition: Dictionary = e.get("if",{})
-		if (condition.has("chosen_flush") or condition.has("chosen_suit")) and traits.get("pick",{}).get("mode")!="suit":
+		if (condition.has("chosen_flush") or condition.has("chosen_suit") or "to_suit" in e.get("modes",[])) and traits.get("pick",{}).get("mode")!="suit":
 			return {"error":"判断已选花色须先提供选门能力"}
 		if condition.has("chosen_flower") and traits.get("pick",{}).get("mode")!="season":
 			return {"error":"判断已选花牌须先提供选季能力"}

@@ -20,6 +20,12 @@ static func may_chow(g, seat: int) -> bool:
 		return distance==2 if seat==g.dealer else g.turn==g.dealer
 	return distance==2 or (distance==3 and effect.from=="any")
 
+static func after_pung(g) -> void:
+	for card in g.cards_for(g.turn):
+		if not Edits.preparations(g,g.turn,card).is_empty():
+			g.opening_queue.append([g.turn,card,"pung"])
+	next_opening(g)
+
 static func next_opening(g) -> void:
 	while not g.opening_queue.is_empty() and g.opening_queue[0].size()==3:
 		var entry: Array = g.opening_queue.pop_front()
@@ -27,7 +33,14 @@ static func next_opening(g) -> void:
 			g.effect_seat = entry[0]
 			g.effect_card = entry[1]
 			g.phase = g.Phase.PREPARE
+			if entry[2]=="pung":
+				var data := Edits.context(g,entry[0],entry[1],true)
+				if not range(data.modes.size()).any(func(i): return not Edits.eligible(data,i).is_empty()):
+					continue
 			return
+	if g.meld_discard:
+		g.phase = g.Phase.CONVERT if g.has_ability(g.turn,"choose_wildcard") and not g.powers[g.turn].converted_after_pung else g.Phase.DISCARD
+		return
 	if g.opening_queue.is_empty():
 		g._opening_pickup()
 		return

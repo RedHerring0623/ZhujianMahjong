@@ -9,8 +9,20 @@ const Tiles = preload("res://game/tiles.gd")
 
 static func preparations(g, seat: int, card: int) -> Array:
 	var options := []
-	for e in Cards.hooks(card,"after_deal"):
-		if e.action == "prepare" and Effects.affordable(g,seat,card,e):
+	var p: Dictionary = g.powers[seat]
+	var pending: Dictionary = p.get("followup",{})
+	if not pending.is_empty() and pending.card==card:
+		return [pending.effect]
+	var offered: Array = p.abilities.get(card,{}).get("pung_offers",[])
+	for effect in Cards.hooks(card,"on_pung" if g.meld_discard else "after_deal"):
+		if effect.action!="prepare": continue
+		var e: Dictionary = effect
+		if g.meld_discard:
+			if effect.index not in offered: continue
+			e = effect.duplicate()
+			e.erase("if") # Conditions and offer count were checked at the meld.
+			e.erase("limit")
+		if Effects.affordable(g,seat,card,e):
 			options.append(e)
 	return options
 
@@ -57,13 +69,24 @@ static func context(g, seat: int, card: int, opening := false) -> Dictionary:
 		only_new = item.get("drawn_only",false)
 		if item.get("unique_target",false):
 			used = Effects.used_targets(p,card,item)
-		for kind in item.modes:
-			modes.append(_mode(kind))
+		for kind in Effects.available_modes(g,seat,card,item):
+			var m := _mode(kind)
+			match kind:
+				"to_suit":
+					m.suit = p.picks.get(card,-1)
+					if m.suit>=0: m.name = "换成"+Tiles.SUITS[m.suit]
+				"river_next","river_across","river_prev":
+					var offset: int = {"river_next":1,"river_across":2,"river_prev":3}[kind]
+					m.faces = []
+					for face in g.rivers[(seat+offset)%4]:
+						if not m.faces.has(face): m.faces.append(face)
+			modes.append(m)
 	if modes.is_empty():
 		return {}
 	var fresh := draw_indices(hand,g.drawn,g.double_draws,g.supplement_for_pair) if not opening else []
 	var sources := []
 	var locks: Array = p.locked_tiles.duplicate()
+	locks.append_array(p.get("followup",{}).get("used",[]))
 	for i in hand.size():
 		if locks.has(hand[i]):
 			locks.erase(hand[i])
@@ -91,7 +114,7 @@ static func context(g, seat: int, card: int, opening := false) -> Dictionary:
 			if not river.has(face):
 				river.append(face)
 	river.sort()
-	return {"card":card,"opening":opening,"modes":modes,"hand":hand.duplicate(),"sources":sources,
+	return {"card":card,"opening":opening,"pung":g.meld_discard and opening,"remaining":p.get("followup",{}).get("left",0),"modes":modes,"hand":hand.duplicate(),"sources":sources,
 		"wildcard":g.wildcard,"counts":counts,"used":used,"added":added,"concealed":concealed,
 		"last":Item.last(g.rivers[seat]),"river_ends":ends,"river":river}
 
@@ -105,12 +128,20 @@ static func normalize(raw: Dictionary) -> Dictionary:
 	for m in data.modes:
 		m.min = int(m.min)
 		m.max = int(m.max)
+		if m.has("suit"): m.suit = int(m.suit)
+		if m.has("faces"): m.faces = Array(PackedInt32Array(m.faces))
 	return data
 
 static func valid_source(data: Dictionary, mode: int, i: int) -> bool:
 	if not data.sources.has(i):
 		return false
-	return data.hand[i]<27 or data.modes[mode].kind not in ["shift","swap","balance","resuit"]
+	var face: int = data.hand[i]
+	match data.modes[mode].kind:
+		"make_pair": return data.hand.count(face)==1
+		"orphan": return Effects._tile_kind(face,"orphan") and data.hand.count(face)>=2
+		"wind_dragon": return Effects._tile_kind(face,"wind")
+		"shift","swap","balance","resuit","to_suit": return face<27
+	return true
 
 # Single-tile choices can be checked in full before prompting the player.
 # A multi-tile result depends on the combination and order selected.
@@ -168,6 +199,23 @@ static func targets(data: Dictionary, mode: int, indices: Array) -> Array:
 				else:
 					for b in range(maxi(0,rest-8),mini(9,rest+1)):
 						candidates.append([first/9*9+a,before[1]/9*9+b,before[2]/9*9+rest-b])
+		"to_suit":
+			var changed := Item.transform("resuit",first,op.suit,data.wildcard)
+			if changed>=0: candidates.append([changed])
+		"river_next","river_across","river_prev":
+			for face in op.faces:
+				candidates.append([face])
+		"make_pair","make_pung","copy","orphan","wind","wind_dragon":
+			for face in 34:
+				var copies: int = data.hand.count(face)
+				match op.kind:
+					"make_pair": if copies!=1: continue
+					"make_pung": if copies!=2: continue
+					"copy": if copies==0: continue
+					"orphan": if copies>0 or not Effects._tile_kind(face,"orphan"): continue
+					"wind": if not Effects._tile_kind(face,"wind"): continue
+					"wind_dragon": if not Effects._tile_kind(face,"dragon"): continue
+				candidates.append([face])
 		"river","river_ends","added","concealed":
 			for face in data[op.kind]:
 				candidates.append([face])
@@ -207,6 +255,9 @@ static func apply(g, seat: int, card: int, opening: bool, mode: int, indices: Ar
 	var before := indices.map(func(i): return data.hand[i])
 	var p: Dictionary = g.powers[seat]
 	var e: Dictionary = preparations(g,seat,card)[mode] if opening else Cards.trait_for(card,"item")
+	if e.has("mode_cost"):
+		e = e.duplicate()
+		e.cost = e.mode_cost.get(kind,{})
 	Effects.consume(p,card,e)
 	if e.get("unique_target",false):
 		Effects.mark_target(p,card,e,after[0])
@@ -216,6 +267,16 @@ static func apply(g, seat: int, card: int, opening: bool, mode: int, indices: Ar
 		Effects.emit(g,seat,"on_item",{"tile":after[0],"item_card":card})
 	g.augment_triggered.emit(seat,card,Cards.CARDS[card].title+" · "+e.name,before,after)
 	if opening:
+		if e.get("repeat",1)>1:
+			var pending: Dictionary = p.get("followup",{"used":[]})
+			var next := e.duplicate()
+			next.erase("cost")
+			next.repeat -= 1
+			pending.used.append_array(after)
+			p.followup = {"used":pending.used,"effect":next,"left":next.repeat,"card":card}
+			if not eligible(context(g,seat,card,true),0).is_empty():
+				return true
+		p.erase("followup")
 		g._next_opening_effect()
 	elif kind in ["added","concealed"]:
 		return g.declare_kong({"kind":kind,"tile":after[0]})

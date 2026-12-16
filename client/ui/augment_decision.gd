@@ -291,12 +291,16 @@ func _edit() -> void:
 	var card: int = payload.card
 	_label(Cards.CARDS[card].title,Rect2(270,102,900,62),38,Ink.GOLD)
 	if opening:
-		_button("本局跳过",Rect2(1132,102,204,65),submit.bind({"op":"skip_prepare"}))
+		_button("此次跳过" if payload.get("pung",false) or payload.get("remaining",0)>0 else "本局跳过",Rect2(1132,102,204,65),submit.bind({"op":"skip_prepare"}))
 	else:
 		_button("取消",Rect2(1165,102,171,65),cancel)
 	var count := str(action.max) if action.min==action.max else "%d 至 %d"%[action.min,action.max]
 	var instruction := "选 %s 张手牌，再选目标牌面"%count
-	if action.kind=="balance":
+	if payload.get("pung",false):
+		instruction = "碰牌后调整  ·  "+instruction
+	elif opening and payload.get("remaining",0)>0:
+		instruction += "，还可调整 %d 张"%payload.remaining
+	elif action.kind=="balance":
 		instruction += "，花色与总点数不变"
 	elif action.kind in ["added","concealed"]:
 		instruction += "，确认后立即开杠"

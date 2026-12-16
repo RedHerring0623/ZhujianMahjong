@@ -266,3 +266,32 @@
 ```
 
 选季却填写点数、重复点数、未提供选门却用 `chosen_flush` 都会被拒绝。断线恢复、选择私密性、起手补花和庄家轮转见 `res://tests/augment_opening_api_test.gd`。
+
+## 按操作计费与连续改牌
+
+`choice` 的可用操作新增以下目标。沿用禁止未授权造癞、改锁定牌和凭空造出第五张同面牌的规则。对子和单张按当前手牌统计，副露只参与张数上限检查。
+
+| 操作 | 可选牌面 |
+| --- | --- |
+| `make_pair` / `make_pung` / `copy` | 一张单牌改成另一张单牌、改成某对的第三张、复制其他手牌的牌面 |
+| `orphan` | 重复的幺九字牌改为手中没有的幺九字牌 |
+| `wind_dragon` / `wind` | 风牌改成中发白之一、改成自选风牌 |
+| `to_suit` | 保持点数改到本卡所选花色，需有选门能力 |
+| `river_next` / `river_across` / `river_prev` | 下家、对家、上家牌河仍存在的牌面，不移走弃牌 |
+
+`mode_if` 的键为本卡 `modes` 中的操作，值为附加条件。`mode_cost` 使用同样的键，值为费用映射，不能与公共 `cost` 同时指定。确认时只支付选中的操作。以下例子在东家时开放复制，其他座位仍可花签换门。
+
+```json
+[
+  {"on":"on_round_start","action":"add_counter","name":"签","value":1},
+  {"on":"before_discard","action":"item","kind":"choice","name":"巧变","cooldown":2,"modes":["copy","resuit"],"mode_if":{"copy":{"dealer":true}},"mode_cost":{"resuit":{"签":1}}}
+]
+```
+
+`prepare` 也支持 `make_pair`、`make_pung`、`copy`、`shift`、`within`。起手 `choose` 可指定 `repeat`（1～4），首次确认时付一次费用，此后不能重复选刚改过的牌，跳过结束剩余操作。`on_pung` 上的 `prepare` 在声明改癞前结算，按符合条件的碰牌次数计算 `every` 和 `limit`，跳过也占一次机会。多个来源依次处理，最后回到出牌。
+
+```json
+[{"on":"on_pung","action":"prepare","kind":"make_pung","name":"成刻","every":2,"limit":1}]
+```
+
+未定义的费用、引用不存在的模式、碰后设置 `repeat` 都会被拒绝。见 `res://tests/augment_edits_api_test.gd`。

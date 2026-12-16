@@ -134,6 +134,7 @@ static func act(g, seat: int, op: String, value := -1, extra := -1, tiles := [],
 			return true
 		g.Phase.PREPARE:
 			if op=="skip_prepare":
+				g.powers[seat].erase("followup")
 				g._next_opening_effect()
 				return true
 			return op=="prepare" and Edits.apply(g,seat,g.effect_card,true,value,tiles,extra)

@@ -377,7 +377,7 @@ func hint() -> String:
 	if g.has("risk"): return Decision.risk_hint(g.risk)
 	match int(g.phase):
 		Round.Phase.SUIT: return "请选择季节" if not g.get("suits",[]).is_empty() and g.suits[0]>=34 else "请选择起手花色"
-		Round.Phase.PREPARE: return "请选择起手调整或跳过"
+		Round.Phase.PREPARE: return "请选择碰后调整或跳过" if g.get("meld_discard",false) else "请选择起手调整或跳过"
 		Round.Phase.SUPPLEMENT: return "请选择杠后补牌"
 		Round.Phase.REFORGE: return "点选最多 %d 张手牌，再确认变形"%g.get("reforge_limit",7)
 		Round.Phase.CONVERT: return "点击手牌或备战席的牌变为癞子" if Cards.find(_cards(g),"bench") != 0 else "选择一张手牌变为癞子"

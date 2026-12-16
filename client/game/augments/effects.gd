@@ -73,11 +73,21 @@ static func item_status(g, seat: int, card: int, wait: int) -> int:
 		return wait
 	if not affordable(g,seat,card,item):
 		return -2
+	if item.kind=="choice" and available_modes(g,seat,card,item).is_empty():
+		return -2
 	if item.kind == "echo" and Item.last(g.rivers[seat]) in [-1,g.wildcard]:
 		return -2
 	if item.get("drawn_only",false) and not p.active_pickup:
 		return -2
 	return wait
+
+static func available_modes(g, seat: int, card: int, item: Dictionary) -> Array:
+	var modes := []
+	for kind in item.modes:
+		var mode := {"if":item.get("mode_if",{}).get(kind,{}),"cost":item.get("mode_cost",{}).get(kind,{})}
+		if affordable(g,seat,card,mode):
+			modes.append(kind)
+	return modes
 
 static func affordable(g, seat: int, card: int, effect: Dictionary) -> bool:
 	if not matches(g,seat,effect.get("if",{}),{},card):
@@ -366,6 +376,17 @@ static func _collect(p: Dictionary, card: int, e: Dictionary, tiles: Array) -> v
 
 static func _run(g, seat: int, card: int, event: String, info: Dictionary) -> void:
 	for e in Cards.hooks(card,event):
+		if event=="on_pung" and e.action=="prepare":
+			# Count eligible melds even when the player skips this offer.
+			var state := _state(g.powers[seat],card)
+			if not state.has("pung_offers"): state.pung_offers = []
+			if matches(g,seat,e.get("if",{}),info,card):
+				var count := spent(g.powers[seat],card,e)+1
+				state.counts[e.index] = count
+				var every: int = e.get("every",1)
+				if count%every==0 and count/every<=e.get("limit",100):
+					state.pung_offers.append(e.index)
+			continue
 		if e.action == "collect_lines":
 			_collect(g.powers[seat],card,e,info.tiles)
 		elif e.action == "clear_counter" and matches(g,seat,e.get("if",{}),info,card):
@@ -452,6 +473,9 @@ static func meld(g, seat: int, data: Dictionary) -> void:
 	if data.kind == "chow" and posmod(seat-g.turn,4) != 1:
 		var card: int = g.ability(seat,"chow_from")
 		if card: consume(g.powers[seat],card,Cards.trait_for(card,"chow_from"))
+	if data.kind=="pung":
+		for state in g.powers[seat].abilities.values():
+			state.erase("pung_offers")
 	emit(g,seat,"on_meld",info)
 	emit(g,seat,"on_"+data.kind if data.kind in ["chow","pung"] else "on_kong",info)
 	others(g,seat,"on_other_meld",{"meld_kind":data.kind})
