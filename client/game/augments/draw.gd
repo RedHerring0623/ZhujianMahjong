@@ -29,17 +29,19 @@ static func before_draw(g, seat: int) -> bool:
 				g.exchange_pick(0)
 				g.finish_exchange()
 			return true
-	if not g.listening(seat) and g.has_ability(seat,"reorder") and g.wall.size() > 1:
+	var reorder: int = g.ability(seat,"reorder")
+	if reorder and not g.listening(seat) and g.wall.size()>1 and Effects.matches(g,seat,Cards.trait_for(reorder,"reorder").get("if",{}),{},reorder):
 		g.drawn = -1
 		g.phase = g.Phase.STARGAZE
 		return true
 	return false
 
 static func plan(g, seat: int, supplement: bool) -> Dictionary:
-	var growth: int = 0 if supplement else g.ability(seat,"majority_draw")
+	var fixed: bool = supplement or (g.phase==g.Phase.STARGAZE and Cards.trait_for(g.ability(seat,"reorder"),"reorder").get("take_first",false))
+	var growth: int = 0 if fixed else g.ability(seat,"majority_draw")
 	if growth and int(g.powers[seat].active_draws) > Cards.trait_for(growth,"majority_draw").draws:
 		growth = 0
-	return {"growth":growth,"guided":0 if supplement else g.ability(seat,"guided_draw"),
+	return {"growth":growth,"guided":0 if fixed else g.ability(seat,"guided_draw"),
 		"count":2 if not supplement and g.has_ability(seat,"double_draw") else 1}
 
 # Once per round. Consider physical copies, not just distinct winning faces.

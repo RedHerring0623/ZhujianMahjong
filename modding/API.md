@@ -248,3 +248,21 @@
 ```
 
 反例包括 `fan_any: ["平和","平和"]`、弃牌事件判断番型、胡牌事件判断副露类型，以及局末清空每局重置的计数。可运行 `res://tests/augment_conditions_test.gd` 验证玩家包与旧档。
+
+## 发牌前选择与座位规则
+
+- `on_opening` 的 `pick` 允许在发牌前选门（`mode: "suit"`）或选春夏秋冬（`mode: "season"`）。已置换的花色不可选。选择按座位、卡片、当局隔离，选门可附带 `ranks`，指定该门 1～9 中互不重复的起手点数并占用起手位。`give_tiles` 也接受 `"seat_wind"` 表示本人门风。
+- `chosen_suit` 按带牌面事件的本次牌面判断。胡牌专用的 `chosen_flush` 检查替代后的所有数牌和副露，至少有一张数牌且同为所选花色。收花事件的 `chosen_flower` 检查实际花牌。三者都接受布尔值，需要同卡对应的 `pick`。
+- `on_draft` 的 `preserve_suits` 与任意置换花色互斥。`reforge` 可带 `if` 和 `count`（重换上限 1～7，默认 7）。`chow_from` 的 `from: "dealer"` 允许闲家额外吃庄家、庄家额外吃对家，正常吃上家不消耗次数。
+- `reorder` 支持 `if`，可设 `take_first: true` 使排好后的取牌优先于引导和多数花色摸牌。遇花照常补，报听后跳过排序。
+
+例如下面的玩家卡起手选门后得到该门的二、五、八，吃到该门加番。
+
+```json
+[
+  {"on":"on_opening","action":"pick","mode":"suit","ranks":[2,5,8]},
+  {"on":"on_chow","action":"add_bonus","value":2,"if":{"chosen_suit":true}}
+]
+```
+
+选季却填写点数、重复点数、未提供选门却用 `chosen_flush` 都会被拒绝。断线恢复、选择私密性、起手补花和庄家轮转见 `res://tests/augment_opening_api_test.gd`。

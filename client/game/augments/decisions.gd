@@ -11,8 +11,11 @@ static func view(g, seat: int) -> Dictionary:
 	if g.actor()!=seat:
 		return {}
 	match g.phase:
+		g.Phase.REFORGE:
+			return {"reforge_limit":g.reforge_limit(),"effect_card":g.effect_card}
 		g.Phase.SUIT:
-			return {"suits":Effects.allowed_suits(g,seat),"effect_card":g.effect_card}
+			var pick := Cards.trait_for(g.effect_card,"pick")
+			return {"suits":range(34,38) if pick.get("mode")=="season" else Effects.allowed_suits(g,seat),"effect_card":g.effect_card}
 		g.Phase.PREPARE:
 			return {"prepare":Edits.context(g,seat,g.effect_card,true)}
 		g.Phase.SUPPLEMENT:
@@ -121,9 +124,12 @@ static func act(g, seat: int, op: String, value := -1, extra := -1, tiles := [],
 		return false
 	match g.phase:
 		g.Phase.SUIT:
-			if op!="choose_suit" or not Effects.allowed_suits(g,seat).has(value):
+			if op!="choose_suit" or not view(g,seat).suits.has(value):
 				return false
-			g.powers[seat].pair_suit = value
+			if Cards.has(g.effect_card,"pick"):
+				g.powers[seat].picks[g.effect_card] = value
+			else:
+				g.powers[seat].pair_suit = value
 			g._next_suit()
 			return true
 		g.Phase.PREPARE:

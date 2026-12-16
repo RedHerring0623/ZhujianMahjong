@@ -13,6 +13,8 @@ static func mandatory(g, seat: int) -> Dictionary:
 		return {}
 	var data := Decisions.view(g,seat)
 	if data.has("suits"):
+		if data.suits[0]>=34:
+			return {"op":"choose_suit","value":data.suits[posmod(g.number+seat,4)]}
 		var best: int = data.suits[0]
 		var best_score := -1
 		for suit in data.suits:

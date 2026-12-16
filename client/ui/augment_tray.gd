@@ -24,7 +24,7 @@ func selecting_tiles() -> bool:
 	return game.phase in [Round.Phase.REFORGE, Round.Phase.CARRY]
 
 func selection_limit() -> int:
-	return 5 if game.phase == Round.Phase.CARRY else 7
+	return 5 if game.phase == Round.Phase.CARRY else game.reforge_limit()
 
 func hand_pool() -> Array:
 	return game.carry_pool if game.phase == Round.Phase.CARRY else game.hands[0]

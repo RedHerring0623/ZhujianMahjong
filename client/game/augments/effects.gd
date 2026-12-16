@@ -22,10 +22,10 @@ static func power(card: int, previous := {}) -> Dictionary:
 	return {"augment":card,"active_draws":0,"dance_finished":false,"dance_can_self_draw":false,
 		"exchange_pool":[],"bench":[-1,-1],"locked_tiles":[],"converted_after_pung":false,
 		"bonus":total,"abilities":carried,"item_wait":0,"item_waits":{},"probes":[],"guarded":[],
-		"listen_draw":-1,"active_pickup":false}
+		"listen_draw":-1,"active_pickup":false,"picks":{}}
 
 static func restore(power_data: Dictionary, cards: Array) -> void:
-	power_data.merge({"probes":[],"guarded":[],"listen_draw":-1,"active_pickup":false})
+	power_data.merge({"probes":[],"guarded":[],"listen_draw":-1,"active_pickup":false,"picks":{}})
 	if not power_data.has("bonus"):
 		power_data.bonus = 0
 	if not power_data.has("abilities"):
@@ -114,6 +114,9 @@ static func progress_for(owned, p: Dictionary) -> Dictionary:
 		if not Cards.CARDS.has(id):
 			continue
 		var lines := PackedStringArray()
+		if p.get("picks",{}).has(id):
+			var selected: int = p.picks[id]
+			lines.append("已选"+(["万","筒","条"][selected] if selected<3 else ["春","夏","秋","冬"][selected-34]))
 		if Cards.has(id,"final_exchange"):
 			lines.append("已停摸" if p.get("dance_finished",false) else "%s %d / %d 摸" % [Cards.CARDS[id].title,p.get("active_draws",0),Cards.trait_for(id,"final_exchange").draw])
 		var collection := Cards.trait_for(id,"collect_lines")
@@ -194,9 +197,15 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 					continue
 				var group := []
 				match e.action:
+					"pick":
+						for rank in e.get("ranks",[]):
+							group.append(p.picks[card]*9+int(rank)-1)
 					"give_tiles":
 						for tile in e.tiles:
-							group.append(g.wildcard if tile is String else int(tile))
+							if tile is String:
+								group.append(g.wildcard if tile=="wildcard" else 27+posmod(seat-g.dealer,4))
+							else:
+								group.append(int(tile))
 					"give_set":
 						var face: int = g.rng.randi_range(0,33)
 						for i in e.count:
@@ -214,7 +223,7 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 			if not generated.is_empty():
 				events[seat].append([card,[],generated])
 			for e in Cards.hooks(card,"after_deal"):
-				if e.action in ["exchange","reforge"]:
+				if e.action in ["exchange","reforge"] and matches(g,seat,e.get("if",{}),{},card):
 					g.opening_queue.append([seat,card])
 	# All normal opening exchanges precede any paid opening edits.
 	for seat in 4:
@@ -245,6 +254,12 @@ static func matches(g, seat: int, conditions: Dictionary, info: Dictionary, card
 				for name in value:
 					if (counter(g.powers[seat],card,name) >= value[name]) != (key=="counter_gte"):
 						return false
+			"chosen_suit":
+				if (int(info.tile)/9==g.powers[seat].picks.get(card,-1))!=value: return false
+			"chosen_flush":
+				if (info.flush==g.powers[seat].picks.get(card,-2))!=value: return false
+			"chosen_flower":
+				if (info.flower==g.powers[seat].picks.get(card,-1))!=value: return false
 			"fan_any":
 				if not value.any(func(name): return info.fans.has(name)): return false
 			"fan_all":
@@ -479,6 +494,7 @@ static func score(g, seat: int, result: Dictionary, hand: Array, win: int, self_
 
 static func _score_one(g, seat: int, result: Dictionary, hand: Array, info: Dictionary) -> void:
 	info.fans = result.details.duplicate()
+	info.flush = _flush(g,seat,hand,result) if g.powers[seat].get("picks",{}).size()>0 else -1
 	var multipliers := []
 	for card in g.cards_for(seat):
 		var amount := bonus_for(g.powers[seat],card)
@@ -503,6 +519,21 @@ static func _score_one(g, seat: int, result: Dictionary, hand: Array, info: Dict
 			_apply(result,title,amount,1)
 	for multiplier in multipliers:
 		_apply(result,"%s ×%d" % multiplier,0,multiplier[1])
+
+# Replace only the concealed joker copies. Exposed melds use printed faces.
+static func _flush(g, seat: int, hand: Array, result: Dictionary) -> int:
+	var faces := hand.duplicate()
+	for substitute in result.get("substitutions",[]):
+		faces.erase(g.wildcard)
+	faces.append_array(Array(result.get("substitutions",[])))
+	for meld in g.melds[seat]:
+		faces.append_array(meld.tiles)
+	var suit := -1
+	for tile: int in faces:
+		if tile<27:
+			if suit!=-1 and tile/9!=suit: return -1
+			suit = tile/9
+	return suit
 
 static func _apply(result: Dictionary, source: String, bonus: int, factor: int) -> void:
 	var value: int = bonus+result.fan*(factor-1)

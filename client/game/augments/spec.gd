@@ -15,21 +15,23 @@ const SOURCE_EVENTS := ["on_other_discard","on_other_meld","on_other_flower","on
 	"on_chow","on_pung","on_discard_claimed","on_win"]
 const FLOWER_EVENTS := ["on_flower","on_other_flower","on_table_flower"]
 const MELDS := ["chow","pung","kong","added","concealed"]
-const DIVISION_KEYS := ["fan_any","fan_all"]
+const DIVISION_KEYS := ["fan_any","fan_all","chosen_flush"]
 const TRIGGERS := ["if","every","limit","per_tile","max","scope","distinct"]
 const TILE_EVENTS := ["after_draw","on_discard","on_other_discard","on_chow","on_pung","on_kong",
 	"on_discard_claimed","on_win","on_item","on_meld"]
 const ACTIONS := {
+	"preserve_suits":[["on_draft"],[],[]],
+	"pick":[["on_opening"],["mode"],["ranks"]],
 	"give_tiles":[["on_opening"],["tiles"],["animation","if"]],
 	"give_set":[["on_opening"],["count"],["if"]],
 	"give_pairs":[["on_opening"],["count"],["if","pattern"]],
 	"give_suit":[["on_opening"],["suit","count"],["lock","if"]],
 	"carry":[["on_round_end"],[],[]],
-	"reforge":[["after_deal"],[],[]],
+	"reforge":[["after_deal"],[],["count","if"]],
 	"exchange":[["after_deal"],["numbers","honors"],[]],
 	"bench":[["before_draw"],[],[]],
 	"final_exchange":[["before_draw"],["draw","count"],[]],
-	"reorder":[["before_draw"],["count"],[]],
+	"reorder":[["before_draw"],["count"],["if","take_first"]],
 	"double_draw":[["before_draw"],[],[]],
 	"guided_draw":[["before_draw"],[],[]],
 	"majority_draw":[["before_draw"],["draws"],[]],
@@ -65,7 +67,7 @@ const PREDICATES := ["wall_lt","wall_gte","round_gte","draw_gte","dealer","liste
 	"flower_gte","meld_kind","kong_draw","rob_kong","counter_gte","counter_lt","own_item",
 	"draw_lt","draw_in","closed","fan_any","fan_all","wildcards_gte","wildcards_lt","seat_wind",
 	"last_winner","higher_scores","tier_count","source_dealer","source_offset","flower_group",
-	"meld_in","tile_kind","manual","pair_count"]
+	"meld_in","tile_kind","manual","pair_count","chosen_flush","chosen_suit","chosen_flower"]
 
 static func integer(value: Variant, low: int, high: int) -> bool:
 	return (value is int or value is float) and value >= low and value <= high and int(value) == value
@@ -110,19 +112,21 @@ static func _condition(event: String, conditions: Variant) -> String:
 		var value = conditions[key]
 		if key not in PREDICATES:
 			return "不支持条件 " + str(key)
-		if key in ["self_draw","kong_draw","rob_kong","fan_any","fan_all","wildcards_gte","wildcards_lt"] and event != "on_win":
+		if key in ["self_draw","kong_draw","rob_kong","fan_any","fan_all","wildcards_gte","wildcards_lt","chosen_flush"] and event != "on_win":
 			return key+" 仅用于 on_win"
 		if key in ["source_dealer","source_offset"] and event not in SOURCE_EVENTS:
 			return key+" 需要带来源的事件"
 		if key=="manual" and event!="on_discard":
 			return "manual 仅用于 on_discard"
+		if key=="chosen_flower" and event not in FLOWER_EVENTS:
+			return "chosen_flower 仅用于收花事件"
 		if key == "supplement" and event != "after_draw":
 			return "supplement 仅用于 after_draw"
 		if key == "own_item" and event != "on_item":
 			return "own_item 仅用于 on_item"
 		if key in ["winner","draw_game"] and event != "on_round_end":
 			return "winner / draw_game 仅用于 on_round_end"
-		if key in ["tile_suit","tile_rank","is_wildcard","tile_kind"] and event not in TILE_EVENTS:
+		if key in ["tile_suit","tile_rank","is_wildcard","tile_kind","chosen_suit"] and event not in TILE_EVENTS:
 			return key+" 需要带牌面的事件"
 		if key in ["counter_gte","counter_lt"]:
 			if not _counter_values(value): return "计数条件需为名称到正整数的映射"
@@ -173,8 +177,8 @@ static func _validate(e: Variant) -> String:
 				if not e.tiles is Array or e.tiles.is_empty() or e.tiles.size() > 13:
 					return "起手需 1～13 张牌"
 				for tile in e.tiles:
-					if not (tile is String and tile == "wildcard") and not integer(tile,0,33):
-						return "牌面需为 0～33 或 wildcard"
+					if not (tile is String and tile in ["wildcard","seat_wind"]) and not integer(tile,0,33):
+						return "牌面需为 0～33、seat_wind 或 wildcard"
 			"suit":
 				if not integer(e.suit,0,2): return "suit 需为 0～2"
 			"kind":
@@ -190,11 +194,18 @@ static func _validate(e: Variant) -> String:
 			"pattern":
 				if e.pattern not in ["natural","same_rank","consecutive"]: return "赠对形式无效"
 			"mode":
-				if e.mode not in ["warn","probe","reveal"]: return "风险提示类型无效"
+				if e.action=="pick":
+					if e.mode not in ["suit","season"]: return "发牌前选择应为 suit 或 season"
+				elif e.mode not in ["warn","probe","reveal"]: return "风险提示类型无效"
+			"ranks":
+				if not e.ranks is Array or e.ranks.is_empty() or e.ranks.size()>9 or e.mode!="suit":
+					return "起手点数需配合选择花色"
+				for rank in e.ranks:
+					if not integer(rank,1,9) or e.ranks.count(rank)!=1: return "起手点数须为不重复的 1～9"
 			"lines":
 				if not _valid_lines(e.lines): return "连线需由不同的 1～9 点数组成，整条线不能重复"
 			"from":
-				if e.from not in ["across","any"]: return "吃牌方位需为 across 或 any"
+				if e.from not in ["across","any","dealer"]: return "吃牌方位需为 across、any 或 dealer"
 			"name":
 				if not Catalog.valid_text(e.name,6): return "道具或计数名称需为 1～6 个字符"
 			"cost":
@@ -207,7 +218,7 @@ static func _validate(e: Variant) -> String:
 				if e.distinct == "meld_kind" and e.on in ["on_meld","on_kong","on_other_meld"]: continue
 				return "去重字段与触发时机不匹配"
 			"count":
-				var maximum: int = {"reorder":5,"final_exchange":20,"give_pairs":6,"give_set":4,
+				var maximum: int = {"reforge":7,"reorder":5,"final_exchange":20,"give_pairs":6,"give_set":4,
 					"prepare":4,"choose_tail":5,"risk":14}.get(e.action,13)
 				if not integer(e.count,1,maximum): return "count 需为 1～%d" % maximum
 			"numbers","honors":
@@ -218,7 +229,7 @@ static func _validate(e: Variant) -> String:
 				if e.scope not in ["round","match"]: return "scope 应为 round 或 match"
 			"draw","draws","cooldown","every","limit","max":
 				if not integer(e[key],0 if key=="cooldown" else 1,1000 if key == "max" else 100): return key+" 超出范围"
-			"per_tile","lock","same_suit","drawn_only","unique_target":
+			"per_tile","lock","same_suit","drawn_only","unique_target","take_first":
 				if not e[key] is bool: return key+" 需要布尔值"
 			"value":
 				if e.action=="add_counter" and e.value is String and e.value=="higher_scores": continue
@@ -302,6 +313,12 @@ static func compile_rules(effects: Variant) -> Dictionary:
 		if effect.on in ["on_chow","on_pung"] or action == "chow_from":
 			tags.append("needs_claim")
 		match action:
+			"pick":
+				if effect.mode=="suit":
+					tags.append("pick_suit")
+					slots += effect.get("ranks",[]).size()
+			"preserve_suits":
+				conflicts.append_array(["replace0","replace1","replace2"])
 			"winning_draw":
 				conflicts.append("final_exchange")
 			"item":
@@ -332,6 +349,16 @@ static func compile_rules(effects: Variant) -> Dictionary:
 				conflicts.append("lock%d" % effect.suit)
 				tags.append("replace%d" % effect.suit)
 				conflicts.append("replace%d" % effect.suit)
+	for e in effects:
+		var condition: Dictionary = e.get("if",{})
+		if (condition.has("chosen_flush") or condition.has("chosen_suit")) and traits.get("pick",{}).get("mode")!="suit":
+			return {"error":"判断已选花色须先提供选门能力"}
+		if condition.has("chosen_flower") and traits.get("pick",{}).get("mode")!="season":
+			return {"error":"判断已选花牌须先提供选季能力"}
+	if traits.has("preserve_suits") and traits.has("replace_suit"):
+		return {"error":"保留三门与置换花色冲突"}
+	if traits.has("pick") and traits.get("give_pairs",{}).get("pattern")=="consecutive":
+		return {"error":"每张卡只可设置一种发牌前选择"}
 	for name in references:
 		if not counters.has(name):
 			return {"error":"缺少 add_counter 定义："+name}

@@ -186,7 +186,7 @@ func _deal_four(carried: Array) -> void:
 	pending_carry = carried.duplicate(true)
 	for seat in 4:
 		for card in cards_for(seat):
-			if Augments.trait_for(card,"give_pairs").get("pattern")=="consecutive":
+			if Augments.has(card,"pick") or Augments.trait_for(card,"give_pairs").get("pattern")=="consecutive":
 				opening_queue.append([seat,card])
 	_next_suit()
 
@@ -196,7 +196,7 @@ func _next_suit() -> void:
 		effect_seat = choice[0]
 		effect_card = choice[1]
 		phase = Phase.SUIT
-		last_play = seat_name(effect_seat)+"选择起手花色"
+		last_play = seat_name(effect_seat)+("选择花牌" if Augments.trait_for(effect_card,"pick").get("mode")=="season" else "选择起手花色")
 		return
 	var carried := pending_carry
 	pending_carry = []
@@ -762,6 +762,9 @@ func _contains_tiles(pool: Array, selected: Array) -> bool:
 			return false
 		remaining.erase(face)
 	return true
+
+func reforge_limit() -> int:
+	return Augments.trait_for(effect_card,"reforge").get("count",7)
 
 func reforge(selected: Array) -> bool:
 	return Actions.reforge(self,selected)

@@ -312,7 +312,7 @@ func bot_command(seat: int) -> Dictionary:
 		if game.effect_seat != seat:
 			return {}
 		if game.phase == Round.Phase.REFORGE:
-			return {"op":"reforge","tiles":game.hands[seat].slice(0,2)}
+			return {"op":"reforge","tiles":game.hands[seat].slice(0,mini(2,game.reforge_limit()))}
 		return {"op":"swap","value":0} if game.needs_exchange_draw() else {"op":"finish_exchange"}
 	if game.turn != seat:
 		return {}

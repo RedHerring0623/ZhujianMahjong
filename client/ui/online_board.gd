@@ -376,10 +376,10 @@ func hint() -> String:
 	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
 	if g.has("risk"): return Decision.risk_hint(g.risk)
 	match int(g.phase):
-		Round.Phase.SUIT: return "请选择起手花色"
+		Round.Phase.SUIT: return "请选择季节" if not g.get("suits",[]).is_empty() and g.suits[0]>=34 else "请选择起手花色"
 		Round.Phase.PREPARE: return "请选择起手调整或跳过"
 		Round.Phase.SUPPLEMENT: return "请选择杠后补牌"
-		Round.Phase.REFORGE: return "点选最多七张手牌，再确认变形"
+		Round.Phase.REFORGE: return "点选最多 %d 张手牌，再确认变形"%g.get("reforge_limit",7)
 		Round.Phase.CONVERT: return "点击手牌或备战席的牌变为癞子" if Cards.find(_cards(g),"bench") != 0 else "选择一张手牌变为癞子"
 		Round.Phase.EXCHANGE: return "选择一张摸牌" if g.needs_draw else ("点击要换出的手牌" if pool_slot>=0 else ("先选换牌区，再选手牌" if Phone.active else "拖动手牌与换牌区的牌交换，或点击选牌"))
 		Round.Phase.STARGAZE: return Cards.title_for(_cards(g),"reorder","观星")+" · 排列牌墙顶"
@@ -711,7 +711,7 @@ func hand_click(idx: int, locked: bool, tile: HandTile = null) -> void:
 		item_bar.select_tile(idx,face,g.wildcard,g.rivers[int(g.seat)])
 		return
 	if bench_slot>=0: send("bench",bench_slot,face)
-	elif g.phase==Round.Phase.REFORGE: toggle(idx,7)
+	elif g.phase==Round.Phase.REFORGE: toggle(idx,int(g.get("reforge_limit",7)))
 	elif g.phase == Round.Phase.EXCHANGE:
 		if pool_slot >= 0 and not g.needs_draw:
 			send("swap",pool_slot,idx)

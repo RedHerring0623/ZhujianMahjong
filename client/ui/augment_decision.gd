@@ -159,7 +159,8 @@ func _rebuild() -> void:
 
 func _selection() -> void:
 	var suit := operation=="suits"
-	var message := "选择起手花色" if suit else "选择杠后补牌"
+	var season: bool = suit and payload.suits[0]>=34
+	var message := ("选择季节" if season else "选择起手花色") if suit else "选择杠后补牌"
 	_label(Cards.CARDS[int(payload.effect_card)].title+"  ·  "+message,Rect2(452,259,652,70),32,Ink.GOLD)
 	var values: Array = payload.suits if suit else payload.tail
 	var step := 191 if suit else 119
@@ -167,11 +168,19 @@ func _selection() -> void:
 		var face := int(values[i])
 		var x := 720+(i-values.size()*0.5)*step
 		var cmd := {"op":"choose_suit" if suit else "supplement","value":face if suit else i}
-		var b := _button(Tiles.SUITS[face] if suit else "",Rect2(x+8,406,step-16,104),submit.bind(cmd))
-		b.accessibility_name = Tiles.SUITS[face] if suit else Tiles.title(face)
-		if not suit:
-			b.draw.connect(_faces.bind(b,[face],62,int(payload.wildcard)))
-	_label("选定后开始发牌，点数随机" if suit else "左起为牌尾，未选的牌保持原顺序",Rect2(334,525,772,51),25)
+		var b := _button(Tiles.SUITS[face] if suit and not season else "",Rect2(x+8,406,step-16,104),submit.bind(cmd))
+		b.accessibility_name = Tiles.SUITS[face] if suit and not season else Tiles.title(face)
+		if not suit or season:
+			b.draw.connect(_faces.bind(b,[face],62,int(payload.get("wildcard",-1))))
+	var hint := "左起为牌尾，未选的牌保持原顺序"
+	if suit:
+		var pick := Cards.trait_for(int(payload.effect_card),"pick")
+		hint = "已选花色用于本局改牌" if not pick.is_empty() else "选定后开始发牌，点数随机"
+		if season:
+			hint = "全桌收花均计入，含起手补花"
+		elif pick.has("ranks"):
+			hint = "起手获得所选花色的 "+"、".join(pick.ranks.map(func(n): return str(int(n))))+" 点"
+	_label(hint,Rect2(334,525,772,51),25)
 
 func _faces(b: Button, faces: Array, width: int, wild := -1) -> void:
 	var step := width+3

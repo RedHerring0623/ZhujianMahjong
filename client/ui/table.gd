@@ -920,7 +920,7 @@ func _draw() -> void:
 		var hint := "从摸牌区拖一张到手牌" if game.needs_exchange_draw() else "将一张牌拖到对区的目标牌上交换"
 		Art.label(self,font,Vector2(420,722),hint,18,Art.DIM)
 	elif game.phase == Round.Phase.REFORGE:
-		Art.label(self,font,Vector2(420,722),"拖入最多七张，拖回手牌可撤选",18,Art.DIM)
+		Art.label(self,font,Vector2(420,722),"拖入最多 %d 张，拖回手牌可撤选"%game.reforge_limit(),18,Art.DIM)
 	elif game.phase == Round.Phase.CARRY:
 		Art.label(self,font,Vector2(420,722),"从手牌和副露中拖入五张，带到下一盘",18,Art.DIM)
 	elif game.phase == Round.Phase.CONVERT:
@@ -938,7 +938,7 @@ func _phone_status(status: String, human_turn: bool) -> void:
 		elif game.phase == Round.Phase.EXCHANGE:
 			status = "点一张摸入手牌" if game.needs_exchange_draw() else ("点要换出的手牌" if tray.pool_slot>=0 else "先选换牌区，再选手牌")
 		elif game.phase == Round.Phase.REFORGE:
-			status = "点选最多七张，再确认变形"
+			status = "点选最多 %d 张，再确认变形"%game.reforge_limit()
 		elif game.phase == Round.Phase.CARRY:
 			status = "点选五张带入下一盘"
 		elif game.phase == Round.Phase.CONVERT:
