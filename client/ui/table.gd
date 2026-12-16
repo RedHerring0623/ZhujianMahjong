@@ -464,7 +464,7 @@ func _open_fans() -> void:
 	book = FanBook.new()
 	if not _unsaved():
 		book.track(store.scored_fans())
-	book.on_table = true
+	book.return_text = "返回选卡" if choosing_augment else "返回牌桌"
 	book.from_rules = rules_open
 	book.closed.connect(func():
 		if rules_open and not book.back_to_rules:
@@ -518,6 +518,7 @@ func _refresh() -> void:
 		var panel := AugmentPanel.new()
 		panel.font = font
 		panel.chosen.connect(_start_test)
+		panel.guide_requested.connect(_open_fans)
 		panel.closed.connect(func(): choosing_augment = false; _refresh())
 		controls.add_child(panel)
 		if normal_game != null:

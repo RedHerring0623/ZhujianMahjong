@@ -10,7 +10,7 @@ const BAND_NAMES := ["1 – 2 番","4 – 6 番","8 – 12 番","16 – 24 番",
 const TINTS := ["#adc6cd","#80cbb1","#89c9e8","#c2aef1","#edb985","#f0d48d"]
 
 var back_to_rules := false
-var on_table := false
+var return_text := "返回菜单"
 var from_rules := false
 var catalog := Examples.catalog()
 var matches := []
@@ -122,7 +122,7 @@ func _ready() -> void:
 	z_index = 20
 	mouse_filter = MOUSE_FILTER_STOP
 	mouse_force_pass_scroll_events = false
-	close_button = button(self,"返回牌桌" if on_table else "返回菜单",_close)
+	close_button = button(self,return_text,_close)
 	Ink.primary_button(close_button)
 	if from_rules:
 		rules_button = button(self,"返回说明",_close.bind(true))

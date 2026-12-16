@@ -110,7 +110,13 @@ func _open_fans() -> void:
 		return
 	book = FanBook.new()
 	book.track(local_fans,room.game.get("history",[]),int(room.game.seat),room.get("local",false))
-	book.on_table = true
+	book.return_text = "返回牌桌"
+	if g.stage=="draft":
+		book.return_text = "返回选卡"
+	elif g.has("trade") and not is_instance_valid(settlement):
+		book.return_text = "返回换卡"
+	elif g.stage!="play":
+		book.return_text = "返回结算"
 	book.closed.connect(func(): book = null)
 	# The leave / end-match controls are siblings of this board.
 	var host := get_parent() if get_parent() is Control else self
@@ -418,6 +424,7 @@ func draft_controls() -> void:
 		panel.owned_titles.append(Cards.CARDS[int(card)].title)
 	panel.font = font
 	panel.chosen.connect(func(id): send("pick",id))
+	panel.guide_requested.connect(_open_fans)
 	panel.reroll_requested.connect(func(slot): send("reroll",slot))
 	controls.add_child(panel)
 
@@ -495,12 +502,15 @@ func _make_items(can_use: bool) -> void:
 	if not Phone.active:
 		place(item_bar,265,854,955,42)
 
-func table_controls() -> void:
+func _guide_button() -> void:
 	var guide := button(controls,"番型表",_open_fans)
 	if Phone.active:
 		place(guide,1028+Phone.extra,9,125,72)
 	else:
 		place(guide,772,17,120,47)
+
+func table_controls() -> void:
+	_guide_button()
 	if Cards.find(_cards(g),"bench") != 0:
 		_make_bench()
 	if not motion.actions_ready():
@@ -858,6 +868,7 @@ func _trade_panel() -> void:
 		panel.trade_hint = prefix+"　·　先点选要换出的卡，查看三张候选后仍可保留原卡"
 	var op := "replace" if id else "redraft"
 	panel.chosen.connect(func(value): send(op,value))
+	panel.guide_requested.connect(_open_fans)
 	panel.closed.connect(func(): send(op,-1))
 	controls.add_child(panel)
 
@@ -884,6 +895,7 @@ func score_controls() -> void:
 	if g.has("trade") and not g.get("confirmed",false):
 		_trade_panel()
 		return
+	_guide_button()
 	var final_hand: bool = g.stage=="finished"
 	var title := "%d 局总决算" % g.get("total_hands",3) if final_hand else "第 %d 局结算" % g.number
 	var pool_titles := PackedStringArray()

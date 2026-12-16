@@ -466,6 +466,11 @@ func _table() -> void:
 	trial.search.text = "100"
 	trial.search.text_changed.emit(trial.search.text)
 	check(trial.faces.size()==1 and trial.page==0 and trial.faces[0].card_id==Cards.Id.STAR_SWAP and trial.search.has_focus(),"trial jumps from last page to #100")
+	_tap(_button(trial,"番型表"))
+	await _settle()
+	check(table.fans_open and not trial.search.has_focus(),"consult guide while picking a trial card")
+	_tap(_button(table,"返回选卡"))
+	check(not table.fans_open and trial.search.text=="100" and trial.faces[0].card_id==Cards.Id.STAR_SWAP,"keep trial search when closing guide")
 	_tap(trial.tiers[0])
 	check(trial.faces.is_empty() and trial.empty.visible and trial.previous.disabled and trial.next.disabled,"trial handles no results")
 	_tap(trial.tiers[0])

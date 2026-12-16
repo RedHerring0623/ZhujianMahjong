@@ -163,7 +163,15 @@ func _refresh_bonus() -> void:
 		if panel.flipping: await panel.faces[0].motion.finished
 		await process_frame
 		check(result.views[1].extra_slots.is_empty() and panel.faces[0].card_id!=before,"refresh visible to owner only")
-		if i==0: await _capture(prefix+"-extra")
+		if i==0:
+			await _capture(prefix+"-extra")
+			var offers := panel.offers.duplicate()
+			_click(_find_button(panel,"番型表"))
+			check(is_instance_valid(b.book) and b.book.return_text=="返回选卡","open table from draft")
+			await process_frame
+			b.update_room(_json(b.room))
+			_click(b.book.close_button)
+			check(b.book==null and actions.is_empty() and panel.offers==offers and panel.refresh_buttons[0].bonus,"book preserves offers and bonus refresh")
 	check(panel.refresh_buttons[0].disabled and not panel.refresh_buttons[1].disabled,"bonus spent once")
 	b.free()
 	await process_frame
@@ -194,10 +202,16 @@ func _trade() -> void:
 	await process_frame
 	await _capture(prefix+"-swap")
 	var incoming := int(panel.offers[1])
+	_click(_find_button(panel,"番型表"))
+	await process_frame
+	check(b.book.return_text=="返回换卡" and b.cancel_action() and actions.is_empty() and panel.offers[1]==incoming,"inspect before accepting replacement")
 	panel.faces[1].pressed.emit()
 	await panel.chosen
 	_submit(b,"replace")
 	check(b.g.cards[0]==incoming and not b.g.has("trade"),"new pool after one swap")
+	await process_frame
+	_click(_find_button(b.controls,"番型表"))
+	check(b.book.return_text=="返回结算" and b.cancel_action() and actions.is_empty(),"check scoring from between-hand summary")
 	_find_button(b.controls,"继续下一局").pressed.emit()
 	_submit(b,"next")
 	check(b.g.number==4 and b.g.cards[0]==incoming,"carry new card to hand four")

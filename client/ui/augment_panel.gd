@@ -2,6 +2,7 @@ extends Control
 
 signal chosen(id: int)
 signal reroll_requested(slot: int)
+signal guide_requested
 signal closed
 
 const Augments = preload("res://game/augments.gd")
@@ -95,6 +96,11 @@ func _build_choices() -> void:
 		update_ready(ready_count)
 	else:
 		_build_filters()
+	if guide_requested.has_connections():
+		var guide := Rect2(37-Phone.extra,21,160,75) if Phone.active else Rect2(70,48,122,44)
+		if not online:
+			guide.position.x += 175 if Phone.active else 115
+		_button("番型表",guide,guide_requested.emit,Art.IVORY)
 	_show_page(0)
 
 func _show_page(index: int) -> void:
