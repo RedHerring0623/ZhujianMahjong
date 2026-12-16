@@ -19,7 +19,7 @@ const WinPicker = preload("res://ui/win_picker.gd")
 const Stargaze = preload("res://ui/stargaze.gd")
 const Settlement = preload("res://ui/settlement.gd")
 const Layout = preload("res://ui/table_layout.gd")
-const Guide = preload("res://game/fan_guide.gd")
+const FanBook = preload("res://ui/fan_book.gd")
 const Augments = preload("res://game/augments.gd")
 const AugmentPanel = preload("res://ui/augment_panel.gd")
 const AugmentTray = preload("res://ui/augment_tray.gd")
@@ -37,7 +37,9 @@ var controls := Control.new()
 var motion := Motion.new()
 var felt := Felt.new()
 var rules_open := false
-var fans_open := false
+var book: FanBook
+var fans_open: bool:
+	get: return is_instance_valid(book) and book.is_inside_tree()
 var local_claims := []
 var win_options := []
 var win_claim := {"kind":"win"}
@@ -74,15 +76,18 @@ func _ready() -> void:
 		_show_tests()
 
 func _layout_phone() -> void:
+	if fans_open:
+		book.layout_phone()
 	if not motion.shown.is_empty():
 		_refresh()
 
 func _back() -> void:
+	if fans_open:
+		book._close(rules_open)
+		return
 	if controls.has_node("AugmentDecision") and controls.get_node("AugmentDecision").cancel():
 		return
-	if fans_open:
-		_toggle_fans()
-	elif rules_open:
+	if rules_open:
 		_toggle_rules()
 	elif choosing_augment:
 		choosing_augment = false
@@ -257,7 +262,7 @@ func _on_meld(seat: int, meld: Dictionary) -> void:
 	_capture_frame()
 
 func _process(delta: float) -> void:
-	if choosing_augment or bench_target >= 0 or get_viewport().gui_is_dragging() or rules_open or not win_options.is_empty() or has_node("PhoneDialog"):
+	if fans_open or choosing_augment or bench_target >= 0 or get_viewport().gui_is_dragging() or rules_open or not win_options.is_empty() or has_node("PhoneDialog"):
 		return
 	if settlement != null and settlement.visible:
 		var in_limit_opening := not settlement.opening_fans.is_empty() and settlement.intro.visible
@@ -451,12 +456,24 @@ func _kong(choice: Dictionary) -> void:
 
 func _toggle_rules() -> void:
 	rules_open = not rules_open
-	fans_open = false
 	_refresh()
 
-func _toggle_fans() -> void:
-	fans_open = not fans_open
-	_refresh()
+func _open_fans() -> void:
+	if fans_open:
+		return
+	book = FanBook.new()
+	book.on_table = true
+	book.from_rules = rules_open
+	book.closed.connect(func():
+		if rules_open and not book.back_to_rules:
+			_toggle_rules()
+		book = null)
+	add_child(book)
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.pressed and not event.echo and event.keycode==KEY_F1 and not has_node("PhoneDialog"):
+		get_viewport().set_input_as_handled()
+		_open_fans()
 
 func _button(caption: String, rect: Rect2, action: Callable, primary := false) -> Button:
 	var b := Button.new()
@@ -519,16 +536,10 @@ func _refresh() -> void:
 		return
 	if rules_open:
 		if Phone.active:
-			if fans_open:
-				_add_fan_guide()
-			_button("返回说明" if fans_open else "完整番表",Rect2(427,757,272,78),_toggle_fans)
+			_button("完整番表",Rect2(427,757,272,78),_open_fans)
 			_button("返回牌桌",Rect2(741,757,272,78),_toggle_rules,true)
-		elif fans_open:
-			_add_fan_guide()
-			_button("返回说明", Rect2(512, 732, 195, 45), _toggle_fans)
-			_button("返回牌桌", Rect2(734, 732, 195, 45), _toggle_rules, true)
 		else:
-			_button("完整番表", Rect2(515, 643, 190, 48), _toggle_fans)
+			_button("完整番表", Rect2(515, 643, 190, 48), _open_fans)
 			_button("返回牌桌", Rect2(735, 643, 190, 48), _toggle_rules, true)
 		return
 	if game.phase == Round.Phase.FINISHED and not busy and settlement == null:
@@ -548,12 +559,14 @@ func _refresh() -> void:
 		var edge := Phone.bounds().end.x-25
 		_button("主菜单",Rect2(edge-138,9,138,72),_leave_table)
 		_button("玩法说明",Rect2(edge-313,9,160,72),_toggle_rules)
-		_button(test_title,Rect2(edge-514,9,186,72),_show_tests).disabled = _unsaved()
+		_button("番型表",Rect2(edge-438,9,112,72),_open_fans)
+		_button(test_title,Rect2(edge-586,9,135,72),_show_tests).disabled = _unsaved()
 	else:
 		var home := Rect2(80,812,170,50) if settlement != null else Rect2(1268,861,120,35)
 		_button("主菜单",home,_leave_table)
+		_button("番型表",Rect2(1160,20,96,41),_open_fans)
 		_button("玩法说明",Rect2(1266,20,122,41),_toggle_rules)
-		_button(test_title,Rect2(754,20,145,41),_show_tests).disabled = _unsaved()
+		_button(test_title,Rect2(742,20,122,41),_show_tests).disabled = _unsaved()
 	if game.phase == Round.Phase.FINISHED and not busy:
 		if settlement.payment_visible:
 			if _unsaved():
@@ -853,7 +866,7 @@ func _draw() -> void:
 		if game.wildcard >= 0:
 			Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
 			Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)
-		Art.label(self, font, Vector2(920, 51), "%s风圈 · 第 %02d 局     /     %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 318, HORIZONTAL_ALIGNMENT_RIGHT)
+		Art.label(self, font, Vector2(874, 51), "%s风圈 · 第 %02d 局  /  %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 267, HORIZONTAL_ALIGNMENT_RIGHT)
 	if motion.actions_ready() and tray.inline_active():
 		felt.surface(self)
 	else:
@@ -951,17 +964,11 @@ func _draw_rules_overlay() -> void:
 	if Phone.active:
 		draw_rect(Phone.screen,Color("#031416dc"))
 		Ink.panel(self,Rect2(94,30,1252,840),Ink.INK,Ink.GOLD)
-		Art.label(self,heading,Vector2(168,114),"国标 81 番" if fans_open else "牌桌玩法",43,CREAM)
+		Art.label(self,heading,Vector2(168,114),"牌桌玩法",43,CREAM)
 		Ink.rule(self,Vector2(720,143),554,Ink.LINE)
-		if not fans_open:
-			_draw_rule_lines()
+		_draw_rule_lines()
 		return
-	if fans_open:
-		draw_rect(Rect2(0, 0, 1440, 900), Color(0.02,0.06,0.05,0.84))
-		Ink.panel(self,Rect2(286,91,868,713))
-		Art.label(self, heading, Vector2(345,166), "国标 81 番", 38, CREAM)
-	else:
-		_draw_rules()
+	_draw_rules()
 
 func _draw_opponent(seat: int, pos: Vector2) -> void:
 	var active: bool = seat == motion.active_seat() and game.phase != Round.Phase.FINISHED
@@ -999,36 +1006,3 @@ func _draw_rule_lines() -> void:
 		var y := 263 + i * 39
 		Art.label(self, font, Vector2(415,y), lines[i][0], 18, Art.GOLD)
 		Art.label(self, font, Vector2(486,y), lines[i][1], 17, CREAM)
-
-func _scroll_rows(rect: Rect2) -> VBoxContainer:
-	var scroll := ScrollContainer.new()
-	scroll.position = rect.position
-	scroll.size = rect.size
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	controls.add_child(scroll)
-	var rows := VBoxContainer.new()
-	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rows.add_theme_constant_override("separation", 8)
-	scroll.add_child(rows)
-	return rows
-
-func _add_line(rows: Container, text: String, font_size: int, ink: Color) -> void:
-	var line := Label.new()
-	line.text = text
-	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.add_theme_font_override("font", font)
-	line.add_theme_font_size_override("font_size", font_size)
-	line.add_theme_color_override("font_color", ink)
-	rows.add_child(line)
-
-func _add_fan_guide() -> void:
-	var rows := _scroll_rows(Rect2(165,166,1120,552) if Phone.active else Rect2(345,198,756,507))
-	if Phone.active:
-		rows.add_theme_constant_override("separation",17)
-	var last_value := -1
-	for item in McrCalculator.catalog():
-		if item.value != last_value:
-			_add_line(rows, "%d 番" % item.value, 33 if Phone.active else 25, Art.GOLD)
-			last_value = item.value
-		_add_line(rows, "%s　%s" % [item.name, Guide.NOTES[item.name]], 26 if Phone.active else 18, CREAM)

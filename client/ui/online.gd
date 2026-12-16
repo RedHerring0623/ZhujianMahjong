@@ -74,7 +74,7 @@ func _place_phone_notice(room) -> void:
 	if room != null and room.has("game") and room.game.stage != "draft":
 		notice.max_lines_visible = 2
 		notice.add_theme_font_size_override("font_size",24)
-		place(notice,866,7,292+Phone.extra,76)
+		place(notice,854,7,165+Phone.extra,76)
 	else:
 		var safe := Phone.bounds().grow(-40)
 		notice.max_lines_visible = 1

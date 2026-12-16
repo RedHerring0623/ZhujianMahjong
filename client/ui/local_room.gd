@@ -217,6 +217,8 @@ func _back() -> void:
 		return
 	if not is_instance_valid(board):
 		_menu()
+	elif is_instance_valid(board.book):
+		board.cancel_action()
 	elif session.room.status == "finished":
 		_reload()
 	elif not board.cancel_action():

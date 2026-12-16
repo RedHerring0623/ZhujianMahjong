@@ -36,7 +36,7 @@ func _hover(point: Vector2) -> void:
 	root.push_input(event, true)
 
 func _button(caption: String) -> Button:
-	for node in table.controls.get_children():
+	for node in (table.book if table.fans_open else table.controls).get_children():
 		if node is Button and node.text == caption:
 			return node
 	return null
@@ -77,7 +77,7 @@ func _run() -> void:
 	table._process(1)
 	_check(table.motion.elapsed == paused_at and not table.motion.visible, "rules pause current flight")
 	_click(_button("完整番表"))
-	_check(table.fans_open and table.controls.find_children("*","Label",true,false).size() == 93, "81 entries plus 12 value headings")
+	_check(table.fans_open and table.book.matches.size()==81, "full illustrated list")
 	_click(_button("返回牌桌"))
 	_check(not table.rules_open, "rules close")
 	table._process(2)

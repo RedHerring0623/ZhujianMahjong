@@ -2,6 +2,8 @@ extends "res://ui/menu_style.gd"
 
 signal play(action: Dictionary)
 signal leave
+const FanBook = preload("res://ui/fan_book.gd")
+var book: FanBook
 const ListenPicker = preload("res://ui/listen_picker.gd")
 var pointer_on_table := Vector2(-1,-1)
 const ItemBar = preload("res://ui/item_bar.gd")
@@ -97,7 +99,25 @@ func _reset_controls() -> void:
 	picking_win = false
 	refresh()
 
+func _open_fans() -> void:
+	if is_instance_valid(book):
+		return
+	book = FanBook.new()
+	book.on_table = true
+	book.closed.connect(func(): book = null)
+	# The leave / end-match controls are siblings of this board.
+	var host := get_parent() if get_parent() is Control else self
+	host.add_child(book)
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.pressed and not event.echo and event.keycode==KEY_F1 and not has_node("PhoneDialog"):
+		get_viewport().set_input_as_handled()
+		_open_fans()
+
 func cancel_action() -> bool:
+	if is_instance_valid(book):
+		book._close()
+		return true
 	if Phone.close_dialog(self):
 		return true
 	if controls.has_node("AugmentDecision"):
@@ -219,6 +239,8 @@ func send(op: String, value := -1, extra := -1, tiles := []) -> void:
 	play.emit({"op":op,"value":value,"extra":extra,"tiles":tiles})
 
 func refresh() -> void:
+	if is_instance_valid(book):
+		book.layout_phone()
 	Phone.close_dialog(self)
 	item_bar = null
 	for n in controls.get_children():
@@ -464,6 +486,11 @@ func _make_items(can_use: bool) -> void:
 		place(item_bar,265,854,955,42)
 
 func table_controls() -> void:
+	var guide := button(controls,"番型表",_open_fans)
+	if Phone.active:
+		place(guide,1028+Phone.extra,9,125,72)
+	else:
+		place(guide,772,17,120,47)
 	if Cards.find(_cards(g),"bench") != 0:
 		_make_bench()
 	if not motion.actions_ready():
