@@ -71,4 +71,36 @@ func _initialize() -> void:
 	var old: Array = Marshalls.base64_to_variant(state.save())
 	old[0].erase("previous_winner")
 	check(copy.restore(Marshalls.variant_to_base64(old)) and copy.game.previous_winner==-1,"unknown winner in older save")
+	_same_breakdown(mul)
 	finish("Shared scoring and trigger predicates")
+
+# Joker eyes in each suit have identical base scores, but only one of
+# those suits is selected. Each option must keep its own winning face.
+func _same_breakdown(multiplier: int) -> void:
+	var suit := add_pack_card("flush",[
+		{"on":"on_opening","action":"pick","mode":"suit"},
+		{"on":"on_win","action":"add_fan","value":20,"if":{"chosen_flush":true}}])
+	var g := with_cards([suit,multiplier])
+	g.hands[0] = [27,27,27,28,28,28,29,29,29,31,31,31,33,33]
+	g.wildcard = 33
+	g.wall = [10]
+	g.drawn = 33
+	g.powers[0].picks[suit] = 1
+	var score := g._score(0,-1,Round.ScoreMode.OPTIONS)
+	var name: String = Cards.CARDS[suit].title
+	var matches_by_face := {}
+	for option in score.options:
+		var face: int = option.win_as
+		if face in [0,8,9,18] and Array(option.substitutions)==[face,face]:
+			matches_by_face[face] = option
+	check(matches_by_face.size()==4,"different substitutions of the same joker pair")
+	if matches_by_face.size()!=4: return
+	for face in matches_by_face:
+		var option: Dictionary = matches_by_face[face]
+		check(option.details.has(name)==(face==9),"chosen suit is part of the cache key")
+		check(option.fan==matches_by_face[0].fan+(40 if face==9 else 0),"multiplier uses correct base")
+	matches_by_face[0].details.clear()
+	check(not matches_by_face[8].details.is_empty(),"option breakdowns do not alias")
+	g.powers[0].picks[suit] = 2
+	score = g._score(0,-1,Round.ScoreMode.OPTIONS)
+	check(score.options.any(func(o): return o.win_as==18 and o.details.has(name)) and not score.options.any(func(o): return o.win_as==9 and o.details.has(name)),"no stale scores across choices")

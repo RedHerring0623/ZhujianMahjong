@@ -563,15 +563,32 @@ static func needs_divisions(g, seat: int) -> bool:
 	return false
 
 static func score(g, seat: int, result: Dictionary, hand: Array, win: int, self_draw: bool, wall: int) -> void:
+	if g.cards_for(seat).is_empty(): return
 	var jokers := hand.count(g.wildcard)
 	for group in g.melds[seat]:
 		jokers += group.tiles.count(g.wildcard)
 	var info := {"wall":wall,"self_draw":self_draw,"tile":win,"kong_draw":self_draw and g.kong_draw,
 		"rob_kong":not self_draw and g.rob_kong,"source":-1 if self_draw else g.turn,"wildcards":jokers}
+	var has_picks: bool = not g.powers[seat].get("picks",{}).is_empty()
+	info.flush = _flush(g,seat,hand,result) if has_picks else -1
 	_score_one(g,seat,result,hand,info)
 	var options: Array = result.get("options",[])
+	# For these same physical tiles all predicates are constant except the
+	# scored MCR breakdown and the suit after substitutions. Cache just the
+	# scoring fields within this win. Groups, win_as and included stay distinct.
+	var cache := {}
 	for option in options:
-		_score_one(g,seat,option,hand,info)
+		info.flush = _flush(g,seat,hand,option) if has_picks else -1
+		var key := [option.details,info.flush]
+		if cache.has(key):
+			var previous: Dictionary = cache[key]
+			option.fan = previous.fan
+			option.details = previous.details.duplicate()
+			option.patterns = previous.patterns.duplicate()
+		else:
+			_score_one(g,seat,option,hand,info)
+			# info.fans is the untouched, pre-bonus dictionary.
+			cache[[info.fans,info.flush]] = option
 	if options.size()>0 and needs_divisions(g,seat):
 		# Preserve the native order within each tied group.
 		var buckets := {}
@@ -588,7 +605,6 @@ static func score(g, seat: int, result: Dictionary, hand: Array, win: int, self_
 
 static func _score_one(g, seat: int, result: Dictionary, hand: Array, info: Dictionary) -> void:
 	info.fans = result.details.duplicate()
-	info.flush = _flush(g,seat,hand,result) if g.powers[seat].get("picks",{}).size()>0 else -1
 	var multipliers := []
 	for card in g.cards_for(seat):
 		var amount := bonus_for(g.powers[seat],card)
