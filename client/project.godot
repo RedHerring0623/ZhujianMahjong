@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="竹间 · 四人麻将"
-config/version="V1.0.0"
+config/version="V1.0.1"
 config/icon="res://assets/ink/mahjong.svg"
 config/quit_on_go_back.android=false
 run/main_scene="res://menu.tscn"
