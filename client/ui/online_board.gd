@@ -454,7 +454,13 @@ func toggle(index: int, limit: int) -> void:
 	refresh()
 
 func _claim_button(actions: Control, caption: String, choice: Dictionary, callback: Callable) -> void:
-	var b := button(actions,caption,callback)
+	# On a double discard the preview already shows the whole chow. Keep
+	# the claimed tile in the text so even two equal runs are distinct.
+	var text := caption
+	if Phone.active and choice.has("tile") and choice.kind in ["win","chow","pung","kong"]:
+		text = ACTIONS[choice.kind]+Tiles.title(int(choice.tile))
+	var b := button(actions,text,callback)
+	b.accessibility_name = caption
 	if choice.kind == "win":
 		Ink.primary_button(b)
 	var faces := Art.claim_tiles(choice,g.offered)
@@ -528,6 +534,8 @@ func table_controls() -> void:
 		Decision.pending(controls,g,play.emit)
 		return
 	var actions := Art.phone_actions(controls) if Phone.active else HFlowContainer.new()
+	if Phone.active and g.claims.size()>=5:
+		actions.add_theme_constant_override("h_separation",10)
 	if not Phone.active:
 		actions.alignment = FlowContainer.ALIGNMENT_END
 		controls.add_child(actions)

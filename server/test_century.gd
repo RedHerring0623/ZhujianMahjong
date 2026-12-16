@@ -336,6 +336,10 @@ func _lock_choice() -> void:
 	var b := _board(s)
 	await process_frame
 	check(b.g.claims.filter(func(c): return c.kind=="win").size()==2 and b.g.claims.filter(func(c): return c.kind=="pass_lock").size()==1,"one lock decision for two offered wins")
+	if Phone.active:
+		var row := b.controls.get_node("Actions")
+		check(row.position.y>610 and row.get_child_count()==6,"six replies fit below the turn prompt")
+		check(_find_button(row,"吃一万").accessibility_name.contains("一万起") and _find_button(row,"吃四万").accessibility_name.contains("二万起"),"full chow names remain accessible")
 	await _capture(prefix+"-lock")
 	_click(_find_button(b.controls,"过胡锁手"))
 	var result := _submit(b,"claim")
