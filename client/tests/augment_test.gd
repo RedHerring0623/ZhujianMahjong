@@ -64,6 +64,20 @@ func _artwork() -> void:
 			break
 		panel._change_page(1)
 	check(seen == Augments.CARDS.keys(),"test gallery covers all cards in display order")
+	panel.search.text = "18番"
+	panel.search.text_changed.emit(panel.search.text)
+	check(panel.page==0 and panel.search.results().has(Augments.Id.SOARING_DRAGON),"search rules without spaces")
+	panel.search.text = "#59"
+	panel.search.text_changed.emit(panel.search.text)
+	check(panel.faces.size()==1 and panel.faces[0].card_id==Augments.Id.LIGHT_BRIDGE,"exact ID search")
+	panel.free()
+	panel = PanelScript.new()
+	panel.online = true
+	panel.local_draft = true
+	panel.font = SystemFont.new()
+	panel.offers = [1,5,8]
+	root.add_child(panel)
+	check(panel.search==null and panel.tiers.is_empty() and panel.faces.map(func(c): return c.card_id)==panel.offers,"no trial filters or extra offers during a draft")
 	panel.free()
 	var motion := Motion.new()
 	for name in ["备战席","潘朵拉的备战席"]:
@@ -713,6 +727,9 @@ func _hand_point(index: int) -> Vector2:
 
 func _pick_test_card(id: int) -> void:
 	var panel = _panel()
+	if id>=59:
+		panel.search.text = "#%d" % id
+		panel.search.text_changed.emit(panel.search.text)
 	var card: Button = _button(panel, Augments.CARDS[id].title)
 	while card == null and not _button(panel, "下一页").disabled:
 		_click(_button(panel, "下一页"))

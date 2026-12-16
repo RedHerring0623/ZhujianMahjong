@@ -41,6 +41,7 @@ class Thumbnail extends Button:
 		Art.centered(self,brush,title,data.title,pt,Ink.PAPER)
 
 var overview := Control.new()
+var search := preload("res://ui/augment_search.gd").new()
 var filters: Array[Button] = []
 var entries := Control.new()
 var previous: Button
@@ -72,6 +73,9 @@ func _ready() -> void:
 	next = button(overview,"下一页",_turn.bind(1))
 	place(previous,413,783,180,76)
 	place(next,847,783,180,76)
+	search.setup(font,Rect2(80,783,300,76))
+	search.text_changed.connect(func(_value): _filter(category))
+	overview.add_child(search)
 	overview.add_child(entries)
 	_filter(0)
 	_setup_detail()
@@ -102,11 +106,7 @@ func layout_phone() -> void:
 
 func _filter(value: int) -> void:
 	category = value
-	ids.clear()
-	for id in Cards.CARDS:
-		var data: Dictionary = Cards.CARDS[id]
-		if category == 0 or data.tier == category-1 or (category == 4 and not data.key.begins_with("official:")):
-			ids.append(id)
+	ids = search.results(category-1 if category in [1,2,3] else -1,category==4)
 	for i in filters.size():
 		filters[i].disabled = category == i
 	_show_page(0)
@@ -156,7 +156,9 @@ func _view(index: int) -> void:
 	previous_card.disabled = index == 0
 	next_card.disabled = index == ids.size()-1
 	caption.text = "%d   /   %d" % [index+1,ids.size()]
-	if not data.key.begins_with("official:"):
+	if id in Cards.official_ids:
+		caption.text += "     #%d" % id
+	else:
 		var pack: Dictionary = Cards.packs[data.key.get_slice(":",0)]
 		caption.text += "     %s  ·  %s" % [pack.name,pack.version]
 	var pt := 25
@@ -188,18 +190,22 @@ func _draw() -> void:
 	Art.centered(self,heading,Rect2(50,20,280,82),"海克斯图鉴",45,Ink.PAPER)
 	Ink.rule(self,Vector2(720,115),642,Ink.LINE)
 	if ids.is_empty():
-		Art.centered(self,font,Rect2(170,380,1100,90),"尚未加载扩展卡",32,Ink.PAPER)
+		var message := "尚未加载扩展卡" if category==4 and search.text.is_empty() else "没有匹配的海克斯"
+		Art.centered(self,font,Rect2(170,380,1100,90),message,32,Ink.PAPER)
 	if category == 4 and not Cards.errors.is_empty():
 		var issue := "跳过 %d 个扩展  ·  %s" % [Cards.errors.size(),Cards.errors[0]]
 		Art.centered(self,font,Rect2(110,862,1220,36),issue.left(64),18,Ink.GOLD)
 	var pages := maxi(1,ceili(float(ids.size())/PER_PAGE))
 	Art.centered(self,font,Rect2(593,783,254,76),"%d   /   %d" % [page+1,pages],29,Ink.PAPER)
-	Art.label(self,font,Vector2(80,830),"共 %d 张" % ids.size(),24,Ink.JADE)
-	if not ids.is_empty():
-		Art.label(self,font,Vector2(1120,830),"点击卡片放大",24,Ink.PAPER,242,HORIZONTAL_ALIGNMENT_RIGHT)
+	Art.centered(self,font,Rect2(1050,783,325,76),"共 %d 张" % ids.size(),25,Ink.JADE)
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if search.has_focus():
+		if event.keycode == KEY_ESCAPE:
+			search.release_focus()
+			get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
 		KEY_ESCAPE: _close()

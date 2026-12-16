@@ -15,6 +15,7 @@ static func paint_scene(canvas: CanvasItem, id: int, area: Rect2, margin := 0.0)
 	Illustrations.paint(canvas,Illustrations.icon(id),area,margin)
 
 var card_id: int
+var numbered := false
 var tier: int
 var font: Font
 var brush := SystemFont.new()
@@ -83,6 +84,8 @@ func _draw() -> void:
 	draw_multiline_string(font,baseline,rule_text,HORIZONTAL_ALIGNMENT_LEFT,RULE_BOUNDS.size.x,rule_size,-1,Art.IVORY,Art.WRAP)
 	Ink.rule(self,Vector2(center,470),77,Color(tint,0.73),34)
 	Art.centered(self,brush,Rect2(0,451,size.x,38),RANK[tier],22,tint)
+	if numbered and card_id in Cards.official_ids:
+		Art.centered(self,font,Rect2(20,451,72,38),"#%d"%card_id,18,tint)
 	if highlight > 0.0:
 		for i in range(12):
 			var u := fposmod(i*0.75488+highlight*0.26,1.0)
