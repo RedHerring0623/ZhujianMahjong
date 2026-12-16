@@ -6,6 +6,7 @@ const Tiles = preload("res://game/tiles.gd")
 
 var tiles: Array
 var caption := "观星"
+var choose_one := false
 var wildcard := -1
 var order: Array
 var slots: Array[HandTile] = []
@@ -19,9 +20,13 @@ func _ready() -> void:
 		pivot_offset = size/2
 		scale = Vector2.ONE*1.38
 	order = range(tiles.size())
+	choose_one = choose_one and tiles.size()==2
+	if choose_one: selected = 0
 	var width := size.x-200 if tiles.size()>1 else size.x-55
 	place(label(self,caption,mini(30,int(width)/maxi(1,caption.length())),Ink.PAPER),28,14,width,37)
-	if tiles.size()>1:
+	if choose_one:
+		place(label(self,"点选要摸的牌",19 if Phone.active else 17,Art.DIM),size.x-145,14,132,39)
+	elif tiles.size()>1:
 		if Phone.active:
 			place(label(self,"点两张交换顺序",19,Art.DIM),size.x-158,14,146,39)
 		else:
@@ -32,17 +37,25 @@ func _ready() -> void:
 		slots.append(slot)
 		add_child(slot)
 		place(slot,start+72*i,60,64,103)
-		slot.mouse_default_cursor_shape = Control.CURSOR_DRAG
-		slot.set_drag_forwarding(_drag.bind(i), _can_drop.bind(i), _drop.bind(i))
-		if Phone.active and tiles.size()>1:
-			slot.pressed.connect(_pick.bind(i))
+		if choose_one:
+			slot.pressed.connect(_choose.bind(i))
+		else:
+			slot.mouse_default_cursor_shape = Control.CURSOR_DRAG
+			slot.set_drag_forwarding(_drag.bind(i), _can_drop.bind(i), _drop.bind(i))
+			if Phone.active and tiles.size()>1:
+				slot.pressed.connect(_pick.bind(i))
 		_show_tile(i)
-	var confirm := button(self, "确认顺序并摸牌", func(): confirmed.emit(order.duplicate()))
+	var confirm := button(self, "确认摸入" if choose_one else "确认顺序并摸牌", func(): confirmed.emit(order.duplicate()))
 	Ink.primary_button(confirm)
 	if Phone.active:
 		confirm.add_theme_font_size_override("font_size",21)
 		confirm.custom_minimum_size.y = 54
 	place(confirm,(size.x-202)/2,182,202,45)
+
+func _choose(index: int) -> void:
+	selected = index
+	order = [index,1-index]
+	queue_redraw()
 
 func _pick(index: int) -> void:
 	if selected < 0:
@@ -105,6 +118,9 @@ func _draw() -> void:
 	Ink.rule(self,Vector2(size.x/2,54),size.x/2-28,Ink.LINE)
 	for i in range(slots.size()):
 		var p := Vector2(slots[i].position.x+32,167)
-		Ink.diamond(self,p,4.5 if i==0 else 2.6,Ink.GOLD if i==0 else Ink.LINE)
+		if choose_one and i==selected:
+			draw_rect(Rect2(slots[i].position+Vector2(-1,1),slots[i].size-Vector2(-2,2)),Ink.GOLD,false,3.0,true)
+		var chosen := (i==selected if choose_one else i==0)
+		Ink.diamond(self,p,4.5 if chosen else 2.6,Ink.GOLD if chosen else Ink.LINE)
 		if i>0:
 			draw_line(p-Vector2(64,0),p-Vector2(8,0),Ink.LINE,1,true)

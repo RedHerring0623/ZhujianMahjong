@@ -525,6 +525,7 @@ func table_controls() -> void:
 	if own and not g.get("preview", []).is_empty():
 		var stars := Stargaze.new()
 		stars.caption = Cards.title_for(_cards(g),"reorder","观星")
+		stars.choose_one = Cards.trait_for(Cards.find(_cards(g),"reorder"),"reorder").get("take_first",false)
 		stars.tiles = g.preview
 		stars.wildcard = g.wildcard
 		stars.confirmed.connect(func(indices): send("stargaze",-1,-1,indices))

@@ -607,6 +607,7 @@ func _refresh() -> void:
 	if game.phase == Round.Phase.STARGAZE and game.turn == 0:
 		var order := Stargaze.new()
 		order.caption = Augments.title_for(game.cards_for(0),"reorder","观星")
+		order.choose_one = Augments.trait_for(game.ability(0,"reorder"),"reorder").get("take_first",false)
 		order.tiles = game.wall_preview()
 		order.wildcard = game.wildcard
 		order.confirmed.connect(func(indices): game.confirm_stargaze(indices); _refresh())

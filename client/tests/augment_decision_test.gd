@@ -9,6 +9,7 @@ const Fx = Round.Effects
 const Edits = Round.Edits
 const Decision = preload("res://ui/augment_decision.gd")
 const Phone = preload("res://ui/phone.gd")
+const Stargaze = preload("res://ui/stargaze.gd")
 const ROOT := "user://decision-fixtures"
 const WAIT := [0,1,2,3,4,5,9,10,11,18,19,20,27]
 var failures := 0
@@ -76,6 +77,19 @@ func _ui() -> void:
 	root.add_child(controls)
 	for mobile in [false,true]:
 		Phone.active = mobile
+		var stars := Stargaze.new()
+		stars.choose_one = true
+		stars.tiles = [8,34]
+		stars.caption = "指定摸牌"
+		var orders := []
+		stars.confirmed.connect(func(v): orders.append(v))
+		controls.add_child(stars)
+		stars.slots[1].pressed.emit()
+		check(stars.selected==1 and stars.slots[1].tile==34 and stars.order==[1,0],"select without moving physical tiles")
+		for child in stars.get_children():
+			if child is Button and child.text=="确认摸入": child.pressed.emit()
+		check(orders==[[1,0]],"confirm chosen tile")
+		stars.free()
 		var s := _state([ids.scale,ids.cover,ids.lines])
 		s.game.hands[1] = WAIT.duplicate()
 		var view: Dictionary = _json(s.view(0))
