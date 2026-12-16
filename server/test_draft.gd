@@ -110,7 +110,28 @@ func _all_sequences() -> void:
 					check(state.view(seat).rerolls==[false,false,false],"all slots spent")
 					state.game.augment_pools[seat].append(state.offers[seat][seat%3])
 				check(state.game.rng.state==wall_seed,"reroll order cannot change the wall")
-	check(repeats>0,"three full prismatic rerolls exhaust the original catalog")
+	# The full deck now has more than 18 prismatic cards. Exercise the
+	# fallback independently using the original, smaller official catalog.
+	var small := Cards.official_ids.filter(func(id): return id<=Cards.Id.WINTER_FRIENDS)
+	var g := MatchState.new().game
+	g.rng.seed = 911
+	var schedule := Draft.initial(g)
+	schedule.plan = [2,2,2]
+	var past := []
+	for hand in 3:
+		g.number = hand
+		var choices: Array = Draft.deal(g,small,false,schedule)[0]
+		var visible := choices.duplicate()
+		for slot in 3:
+			check(Draft.reroll(g,small,false,schedule,0,choices,slot),"small deck refresh")
+			visible.append(choices[slot])
+		for id in visible:
+			if id in past:
+				check(past.size()==17,"legacy prismatic deck fully exhausted before reuse")
+				repeats += 1
+			else:
+				past.append(id)
+	check(past.size()==17 and repeats>0,"three full prismatic rerolls exhaust the original catalog")
 
 func _json(value):
 	return JSON.parse_string(JSON.stringify(value))
