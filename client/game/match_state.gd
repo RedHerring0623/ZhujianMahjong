@@ -5,7 +5,7 @@ const Cards = preload("res://game/augments.gd")
 const Item = preload("res://game/augments/item.gd")
 const DecisionBot = preload("res://game/augments/decision_bot.gd")
 const Draft = preload("res://game/augments/draft.gd")
-const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_scores","dealer","number",
+const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_scores","previous_winner","dealer","number",
 	"turn","phase","drawn","offered","rob_kong","kong_draw","opening_draw","winner","winning_tile","winning_river_index",
 	"wildcard","winning_score","result","payment","last_play","last_river_seat","powers","opening_queue",
 	"effect_seat","effect_card","augment_pools","meld_discard","multiplayer_names","double_draws","offered_pair","supplement_for_pair","pending_carry"]
@@ -119,6 +119,7 @@ func restore(data: String) -> bool:
 		return false
 	ruleset = required
 	game.pending_carry = []
+	game.previous_winner = -1
 	for key in FIELDS:
 		if saved[0].has(key):
 			game.set(key, saved[0][key])

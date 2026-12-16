@@ -222,6 +222,21 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 			if Cards.has(card,"prepare"):
 				g.opening_queue.append([seat,card,"prepare"])
 
+static func _higher_scores(g, seat: int) -> int:
+	return g.opening_scores.filter(func(n): return n>g.opening_scores[seat]).size()
+
+static func _tile_kind(tile: int, kind: String) -> bool:
+	match kind:
+		"number": return tile>=0 and tile<27
+		"wind": return tile>=27 and tile<31
+		"dragon": return tile>=31 and tile<34
+		"honor": return tile>=27 and tile<34
+		"orphan": return tile>=0 and tile<34 and (tile>=27 or tile%9 in [0,8])
+	return false
+
+static func closed(g, seat: int) -> bool:
+	return g.melds[seat].all(func(group): return group.kind=="concealed")
+
 static func matches(g, seat: int, conditions: Dictionary, info: Dictionary, card: int) -> bool:
 	for key in conditions:
 		var value = conditions[key]
@@ -230,6 +245,44 @@ static func matches(g, seat: int, conditions: Dictionary, info: Dictionary, card
 				for name in value:
 					if (counter(g.powers[seat],card,name) >= value[name]) != (key=="counter_gte"):
 						return false
+			"fan_any":
+				if not value.any(func(name): return info.fans.has(name)): return false
+			"fan_all":
+				if not value.all(func(name): return info.fans.has(name)): return false
+			"wildcards_gte":
+				if info.wildcards < value: return false
+			"wildcards_lt":
+				if info.wildcards >= value: return false
+			"closed":
+				if closed(g,seat) != value: return false
+			"higher_scores":
+				if _higher_scores(g,seat)!=value: return false
+			"tier_count":
+				var tiers := {}
+				for owned in g.cards_for(seat):
+					tiers[Cards.CARDS[owned].tier] = true
+				if tiers.size()!=value: return false
+			"pair_count":
+				var pairs := 0
+				for face in 34:
+					if g.hands[seat].count(face)==2: pairs += 1
+				if pairs!=value: return false
+			"seat_wind":
+				if posmod(seat-g.dealer,4)!=value: return false
+			"last_winner":
+				if (g.previous_winner==seat)!=value: return false
+			"source_dealer":
+				if info.source<0 or (info.source==g.dealer)!=value: return false
+			"source_offset":
+				if info.source<0 or posmod(info.source-seat,4)!=value: return false
+			"tile_kind":
+				if not _tile_kind(info.tile,value): return false
+			"meld_in":
+				if info.meld_kind not in value: return false
+			"draw_in":
+				if not value.any(func(n): return n==g.powers[seat].active_draws): return false
+			"draw_lt":
+				if g.powers[seat].active_draws>=value: return false
 			"own_item":
 				if (info.item_card == card) != value: return false
 			"wall_lt":
@@ -273,10 +326,12 @@ static func others(g, seat: int, event: String, info := {}) -> void:
 			emit(g,other,event,info)
 
 static func flower(g, seat: int) -> void:
-	emit(g,seat,"on_flower")
-	others(g,seat,"on_other_flower")
+	var face: int = g.flowers[seat].back() if not g.flowers[seat].is_empty() else -1
+	var info := {"source":seat,"flower":face,"flower_group":"seasons" if face<38 else "plants"}
+	emit(g,seat,"on_flower",info)
+	others(g,seat,"on_other_flower",info)
 	for owner in 4:
-		emit(g,owner,"on_table_flower",{"source":seat})
+		emit(g,owner,"on_table_flower",info)
 
 static func _collect(p: Dictionary, card: int, e: Dictionary, tiles: Array) -> void:
 	var total := 0
@@ -298,6 +353,8 @@ static func _run(g, seat: int, card: int, event: String, info: Dictionary) -> vo
 	for e in Cards.hooks(card,event):
 		if e.action == "collect_lines":
 			_collect(g.powers[seat],card,e,info.tiles)
+		elif e.action == "clear_counter" and matches(g,seat,e.get("if",{}),info,card):
+			_state(g.powers[seat],card).counters[e.name] = 0
 		elif e.action == "clear_bonus" and matches(g,seat,e.get("if",{}),info,card):
 			var state := _state(g.powers[seat],card)
 			g.powers[seat].bonus -= state.match_bonus
@@ -340,7 +397,7 @@ static func _trigger(g, seat: int, card: int, e: Dictionary, info: Dictionary) -
 	if count % every == 0 and count/every <= e.get("limit",1000000):
 		match e.action:
 			"add_counter":
-				var value: int = int(info.tile)%9+1 if e.value is String else e.value
+				var value: int = _higher_scores(g,seat) if e.value is String and e.value=="higher_scores" else (int(info.tile)%9+1 if e.value is String else e.value)
 				var old := counter(p,card,e.name)
 				state.counters[e.name] = old+clampi(value,0,maxi(0,e.get("max",1000)-old))
 			"add_bonus":
@@ -360,7 +417,7 @@ static func _trigger(g, seat: int, card: int, e: Dictionary, info: Dictionary) -
 				g.augment_triggered.emit(seat,card,Cards.CARDS[card].title+" · 化为癞子",[before],[g.wildcard])
 
 static func discard(g, tiles: Array, declared: bool) -> void:
-	var info := {"tiles":tiles,"tile":tiles[0]}
+	var info := {"tiles":tiles,"tile":tiles[0],"manual":declared or not g.listening(g.turn)}
 	g.powers[g.turn].probes.clear()
 	g.powers[g.turn].active_pickup = false
 	if declared:
@@ -389,11 +446,39 @@ static func finish(g) -> void:
 		emit(g,seat,"on_round_end")
 	g.hand_finished.emit()
 
-# First account for every additive effect, then apply multipliers to every
-# division independently. Probing a win never changes player state.
+# A bonus may change which valid division is best. Use the original fan
+# breakdown for all predicates, including when a pack title matches a fan.
+static func needs_divisions(g, seat: int) -> bool:
+	for id in g.cards_for(seat):
+		if "score_divisions" in Cards.CARDS[id].tags: return true
+	return false
+
 static func score(g, seat: int, result: Dictionary, hand: Array, win: int, self_draw: bool, wall: int) -> void:
+	var jokers := hand.count(g.wildcard)
+	for group in g.melds[seat]:
+		jokers += group.tiles.count(g.wildcard)
 	var info := {"wall":wall,"self_draw":self_draw,"tile":win,"kong_draw":self_draw and g.kong_draw,
-		"rob_kong":not self_draw and g.rob_kong}
+		"rob_kong":not self_draw and g.rob_kong,"source":-1 if self_draw else g.turn,"wildcards":jokers}
+	_score_one(g,seat,result,hand,info)
+	var options: Array = result.get("options",[])
+	for option in options:
+		_score_one(g,seat,option,hand,info)
+	if options.size()>0 and needs_divisions(g,seat):
+		# Preserve the native order within each tied group.
+		var buckets := {}
+		for option in options:
+			if not buckets.has(option.fan): buckets[option.fan] = []
+			buckets[option.fan].append(option)
+		var values := buckets.keys()
+		values.sort()
+		options.clear()
+		for i in range(values.size()-1,-1,-1):
+			options.append_array(buckets[values[i]])
+		if options[0].fan>result.fan:
+			result.merge(options[0].duplicate(true),true)
+
+static func _score_one(g, seat: int, result: Dictionary, hand: Array, info: Dictionary) -> void:
+	info.fans = result.details.duplicate()
 	var multipliers := []
 	for card in g.cards_for(seat):
 		var amount := bonus_for(g.powers[seat],card)
@@ -420,8 +505,7 @@ static func score(g, seat: int, result: Dictionary, hand: Array, win: int, self_
 		_apply(result,"%s ×%d" % multiplier,0,multiplier[1])
 
 static func _apply(result: Dictionary, source: String, bonus: int, factor: int) -> void:
-	for option in [result]+result.get("options",[]):
-		var value: int = bonus+option.fan*(factor-1)
-		option.fan += value
-		option.details[source] = option.details.get(source,0)+value
-		option.patterns.append("%s +%d" % [source,value])
+	var value: int = bonus+result.fan*(factor-1)
+	result.fan += value
+	result.details[source] = result.details.get(source,0)+value
+	result.patterns.append("%s +%d" % [source,value])

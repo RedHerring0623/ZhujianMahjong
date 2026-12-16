@@ -3,6 +3,7 @@ extends RefCounted
 # API v1. Shared by the built-in catalog and data-only player packs.
 # Each schema declares the hook and accepted arguments. Unknown fields fail closed.
 const Catalog = preload("res://game/augments/catalog.gd")
+const Guide = preload("res://game/fan_guide.gd")
 const Item = preload("res://game/augments/item.gd")
 # Each extra guaranteed wildcard multiplies the native division search space.
 # Keep the same maximum as the official dragon + trick bag combination.
@@ -11,7 +12,10 @@ const EARN := ["on_acquire","on_round_start","after_deal","before_draw","after_d
 	"on_listen","on_chow","on_pung","on_kong","on_meld","on_discard_claimed","on_round_end",
 	"on_flower","on_other_discard","on_item","on_other_listen","on_other_meld","on_other_flower","on_table_flower"]
 const SOURCE_EVENTS := ["on_other_discard","on_other_meld","on_other_flower","on_table_flower","on_other_listen",
-	"on_chow","on_pung","on_discard_claimed"]
+	"on_chow","on_pung","on_discard_claimed","on_win"]
+const FLOWER_EVENTS := ["on_flower","on_other_flower","on_table_flower"]
+const MELDS := ["chow","pung","kong","added","concealed"]
+const DIVISION_KEYS := ["fan_any","fan_all"]
 const TRIGGERS := ["if","every","limit","per_tile","max","scope","distinct"]
 const TILE_EVENTS := ["after_draw","on_discard","on_other_discard","on_chow","on_pung","on_kong",
 	"on_discard_claimed","on_win","on_item","on_meld"]
@@ -41,6 +45,7 @@ const ACTIONS := {
 	"winning_draw":[["before_draw"],["draw"],[]],
 	"risk":[["before_discard"],["mode"],["count","limit"]],
 	"collect_lines":[["on_discard"],["lines","value","max"],["same_suit"]],
+	"clear_counter":[["on_round_end"],["name"],["if"]],
 	"clear_bonus":[["on_round_end"],[],["if"]],
 	"recommend":[["before_discard"],[],[]],
 	"reveal":[["on_view"],[],[]],
@@ -57,7 +62,10 @@ const UNIQUE := ["carry","reforge","exchange","bench","final_exchange","reorder"
 	"choose_tail","withdraw_listen","winning_draw","risk"]
 const PREDICATES := ["wall_lt","wall_gte","round_gte","draw_gte","dealer","listening",
 	"self_draw","supplement","tile_suit","tile_rank","is_wildcard","winner","draw_game",
-	"flower_gte","meld_kind","kong_draw","rob_kong","counter_gte","counter_lt","own_item"]
+	"flower_gte","meld_kind","kong_draw","rob_kong","counter_gte","counter_lt","own_item",
+	"draw_lt","draw_in","closed","fan_any","fan_all","wildcards_gte","wildcards_lt","seat_wind",
+	"last_winner","higher_scores","tier_count","source_dealer","source_offset","flower_group",
+	"meld_in","tile_kind","manual","pair_count"]
 
 static func integer(value: Variant, low: int, high: int) -> bool:
 	return (value is int or value is float) and value >= low and value <= high and int(value) == value
@@ -87,6 +95,14 @@ static func _valid_lines(lines: Variant) -> bool:
 		masks[mask] = true
 	return true
 
+static func _valid_subset(array: Variant, allowed: Variant) -> bool:
+	if not array is Array or array.is_empty() or array.size()>allowed.size():
+		return false
+	for entry in array:
+		if not entry is String or entry not in allowed or array.count(entry)!=1:
+			return false
+	return true
+
 static func _condition(event: String, conditions: Variant) -> String:
 	if not conditions is Dictionary:
 		return "if 必须是对象"
@@ -94,26 +110,46 @@ static func _condition(event: String, conditions: Variant) -> String:
 		var value = conditions[key]
 		if key not in PREDICATES:
 			return "不支持条件 " + str(key)
-		if key in ["self_draw","kong_draw","rob_kong"] and event != "on_win":
+		if key in ["self_draw","kong_draw","rob_kong","fan_any","fan_all","wildcards_gte","wildcards_lt"] and event != "on_win":
 			return key+" 仅用于 on_win"
+		if key in ["source_dealer","source_offset"] and event not in SOURCE_EVENTS:
+			return key+" 需要带来源的事件"
+		if key=="manual" and event!="on_discard":
+			return "manual 仅用于 on_discard"
 		if key == "supplement" and event != "after_draw":
 			return "supplement 仅用于 after_draw"
 		if key == "own_item" and event != "on_item":
 			return "own_item 仅用于 on_item"
 		if key in ["winner","draw_game"] and event != "on_round_end":
 			return "winner / draw_game 仅用于 on_round_end"
-		if key in ["tile_suit","tile_rank","is_wildcard"] and event not in TILE_EVENTS:
+		if key in ["tile_suit","tile_rank","is_wildcard","tile_kind"] and event not in TILE_EVENTS:
 			return key+" 需要带牌面的事件"
 		if key in ["counter_gte","counter_lt"]:
 			if not _counter_values(value): return "计数条件需为名称到正整数的映射"
+		elif key in ["fan_any","fan_all"]:
+			if not _valid_subset(value,Guide.NOTES): return "番型列表须为本桌番型名且不重复"
+		elif key in ["seat_wind","higher_scores","source_offset","tier_count"]:
+			if not integer(value,1 if key=="tier_count" else 0,3): return key+" 数值超出范围"
+		elif key=="pair_count":
+			if not integer(value,0,7): return "pair_count 应为 0～7"
+		elif key=="flower_group":
+			if event not in FLOWER_EVENTS or value not in ["seasons","plants"]: return "花牌分组需配合收花事件"
+		elif key=="tile_kind":
+			if value not in ["number","wind","dragon","honor","orphan"]: return "牌面分类无效"
+		elif key=="meld_in":
+			if event not in ["on_meld","on_kong","on_other_meld"] or not _valid_subset(value,MELDS):
+				return "meld_in 需提供副露类型列表"
+		elif key=="draw_in":
+			if not value is Array or value.is_empty() or value.size()>12 or not value.all(func(n): return integer(n,1,144)):
+				return "draw_in 需提供摸牌序号列表"
 		elif key == "tile_suit":
 			if not integer(value,0,3): return "tile_suit 需为 0～3"
 		elif key == "tile_rank":
 			if not integer(value,1,9): return "tile_rank 需为 1～9"
 		elif key == "meld_kind":
-			if event not in ["on_meld","on_kong","on_other_meld"] or value not in ["chow","pung","kong","added","concealed"]:
+			if event not in ["on_meld","on_kong","on_other_meld"] or value not in MELDS:
 				return "meld_kind 需配合副露事件"
-		elif key in ["wall_lt","wall_gte","round_gte","draw_gte","flower_gte"]:
+		elif key in ["wall_lt","wall_gte","round_gte","draw_gte","draw_lt","flower_gte","wildcards_gte","wildcards_lt"]:
 			if not integer(value,0,144):
 				return key+" 必须为 0～144 的整数"
 		elif not value is bool:
@@ -165,6 +201,7 @@ static func _validate(e: Variant) -> String:
 				if not _counter_values(e.cost): return "消耗需为名称到正整数的映射"
 			"distinct":
 				if not e.distinct is String: return "去重字段需为字符串"
+				if e.distinct == "item_card" and e.on == "on_item": continue
 				if e.distinct == "source" and e.on in SOURCE_EVENTS: continue
 				if e.distinct in ["tile","rank","suit"] and e.on in TILE_EVENTS: continue
 				if e.distinct == "meld_kind" and e.on in ["on_meld","on_kong","on_other_meld"]: continue
@@ -184,6 +221,7 @@ static func _validate(e: Variant) -> String:
 			"per_tile","lock","same_suit","drawn_only","unique_target":
 				if not e[key] is bool: return key+" 需要布尔值"
 			"value":
+				if e.action=="add_counter" and e.value is String and e.value=="higher_scores": continue
 				if e.value is String and e.value == "rank" and e.on == "on_chow":
 					continue
 				if e.action == "multiply_fan":
@@ -240,7 +278,7 @@ static func compile_rules(effects: Variant) -> Dictionary:
 		if not hooks.has(effect.on):
 			hooks[effect.on] = []
 		hooks[effect.on].append(effect)
-		if traits.has(action) and action not in ["add_bonus","add_counter","add_fan","give_tiles","give_set","suit_fan","counter_fan","prepare"]:
+		if traits.has(action) and action not in ["add_bonus","add_counter","add_fan","give_tiles","give_set","suit_fan","counter_fan","prepare","clear_counter"]:
 			return {"error":"重复能力 "+action}
 		if action == "prepare" and hooks[effect.on].filter(func(h): return h.action=="prepare").size()>4:
 			return {"error":"起手调整最多四种选择"}
@@ -248,13 +286,15 @@ static func compile_rules(effects: Variant) -> Dictionary:
 			references.append_array(effect.get("if",{}).get(condition,{}).keys())
 		if action in ["item","prepare"]:
 			references.append_array(effect.get("cost",{}).keys())
-		elif action == "counter_fan":
+		elif action in ["counter_fan","clear_counter"]:
 			references.append(effect.name)
 		elif action == "add_counter":
 			var scope: String = effect.get("scope","round")
 			if counters.get(effect.name,scope) != scope:
 				return {"error":"同名计数需使用相同的 scope"}
 			counters[effect.name] = scope
+		if effect.on == "on_win" and DIVISION_KEYS.any(func(k): return effect.get("if",{}).has(k)):
+			tags.append("score_divisions")
 		traits[action] = effect
 		if action in UNIQUE:
 			tags.append(action)
@@ -295,6 +335,9 @@ static func compile_rules(effects: Variant) -> Dictionary:
 	for name in references:
 		if not counters.has(name):
 			return {"error":"缺少 add_counter 定义："+name}
+	for e in hooks.get("on_round_end",[]):
+		if e.action == "clear_counter" and counters[e.name] != "match":
+			return {"error":"局末清空需使用整场计数"}
 	if counters.size() > 3:
 		return {"error":"每张卡最多使用三个计数"}
 	if slots > 13 or locks > 10 or (traits.has("self_draw_only") and tags.has("needs_claim")):

@@ -48,6 +48,7 @@ var double_draws: Array = []
 var supplement_for_pair := false
 var offered_pair: Array = []
 var rob_kong := false
+var previous_winner := -1
 var winner := -1
 var winning_river_index := -1
 var winning_tile := -1
@@ -153,6 +154,7 @@ func _deal_four(carried: Array) -> void:
 	kong_draw = false
 	opening_draw = false
 	dealer = number % 4
+	previous_winner = winner if number>0 else -1
 	number += 1
 	winner = -1
 	winning_river_index = -1
@@ -385,9 +387,11 @@ func _score_hand(seat: int, hand: Array, win: int, extra: int, list_options: boo
 			visible -= 1 # The offered discard is already in its river.
 		if visible == 3:
 			flags |= Scoring.LAST_COPY
-	var score := Scoring.evaluate(hand, melds[seat], wildcard, win, flags, posmod(seat-dealer,4), round_wind(), flowers[seat].size(), list_options)
+	var score := Scoring.evaluate(hand, melds[seat], wildcard, win, flags, posmod(seat-dealer,4), round_wind(), flowers[seat].size(), list_options or Effects.needs_divisions(self,seat))
 	if not score.is_empty():
 		Effects.score(self,seat,score,hand,win,extra<0,wall.size() if wall_after<0 else wall_after)
+		if not list_options:
+			score.erase("options")
 	return score
 
 func wildcard_win_options(seat: int, claim_face := -1) -> Array:

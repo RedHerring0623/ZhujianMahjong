@@ -221,3 +221,30 @@
 - 每个座位只能有一个同类交互。`carry`、`reforge`、`exchange`、`bench`、`final_exchange`、`reorder`、`double_draw`、`guided_draw`、`majority_draw`、`self_draw_only`、`choose_wildcard`、`recommend`、`reveal`、`chow_from`、`risk`、`withdraw_listen`、`choose_tail` 和 `winning_draw` 各自不能重复。
 - 同一张卡可重复声明 `add_bonus`、`add_counter`、`add_fan`、`counter_fan`、`suit_fan`、`give_tiles`、`give_set`，`prepare` 最多四个。其他动作在一张卡里只能出现一次。一张卡的 `exchange` 不能与 `reforge` 或 `final_exchange` 同时使用。
 - 跨卡冲突由候选池筛掉，卡内冲突在加载时报告。包作者仍需检查是否有永远达不到的条件，并实测平衡、耗时和说明是否准确。
+
+## 扩展条件与按拆法结算
+
+| 条件 | 用法 |
+| --- | --- |
+| `fan_any` / `fan_all` | 仅 `on_win`。本桌番名组成的非空、不重复列表。检查当前拆法实际计入的任一项或全部，已被高番包含的项目不计。 |
+| `wildcards_lt` / `wildcards_gte` | 仅 `on_win`。比较最终手牌、胡牌张和所有副露中实际印着本局癞子牌面的张数，双摸排除多余牌。 |
+| `closed` / `pair_count` | 是否门清（仅暗杠仍门清）。对子种数按手牌恰好出现两次的牌面计算，整数 0～7。 |
+| `seat_wind` / `last_winner` | 东南西北为 0～3。上局是否自己胡，首局、上局流局或旧档无记录时均为否。 |
+| `higher_scores` / `tier_count` | 开局净分严格高于自己的对手数 0～3。已持有的品质数 1～3，计入本卡。 |
+| `draw_lt` / `draw_in` | 主动摸牌次数小于指定数，或当前次数属于序号列表（1～144，最多 12 项）。杠补、补花不递增。 |
+| `source_dealer` / `source_offset` | 有来源的事件可判断来源是否为庄家，或相对位置（自己、下家、对家、上家为 0～3）。胡牌来源为放铳或被抢杠者，自摸两条件均不成立。 |
+| `tile_kind` / `manual` | 牌面类别 `number`、`wind`、`dragon`、`honor`、`orphan`（幺九及字）。`manual` 仅用于自己的弃牌事件，报听当次为真，锁定后摸切为假。 |
+| `meld_in` / `flower_group` | 副露类型列表，成员同 `meld_kind`。收花事件分 `seasons`（春夏秋冬）和 `plants`（梅兰竹菊）。 |
+
+`on_item` 可用 `distinct: "item_card"` 按提供道具的卡去重。`add_counter` 的 `value` 还可以是 `"higher_scores"`。局末用 `clear_counter` 指定同卡的整场计数 `name`，按 `if` 归零。
+
+举例，计入平和与断幺中的一项加 3 番，两项都计入时共加 5 番。先按拆法分别计算加番，再翻倍，自动胡牌取总番最高的一种。
+
+```json
+[
+  {"on":"on_win","action":"add_fan","value":3,"if":{"fan_any":["平和","断幺"]}},
+  {"on":"on_win","action":"add_fan","value":2,"if":{"fan_all":["平和","断幺"]}}
+]
+```
+
+反例包括 `fan_any: ["平和","平和"]`、弃牌事件判断番型、胡牌事件判断副露类型，以及局末清空每局重置的计数。可运行 `res://tests/augment_conditions_test.gd` 验证玩家包与旧档。
