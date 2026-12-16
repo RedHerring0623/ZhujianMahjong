@@ -425,8 +425,18 @@ static func _reduce_wait(g, seat: int, owner: int, used: int, e: Dictionary) -> 
 	for id in g.cards_for(seat):
 		if id==used or (e.target=="self" and id!=owner) or not Cards.ITEMS.has(id): continue
 		var wait: int = g.stored_wait(seat,id)
-		if wait>0:
-			g._set_item_wait(seat,id,maxi(0,wait-e.value))
+		if wait<=0: continue
+		var remaining := maxi(0,wait-e.value)
+		# Two unlimited, short-cooldown items in a player pack could otherwise
+		# recharge one another forever without the player or bot discarding.
+		var item := Cards.trait_for(id,"item")
+		if remaining==0 and not item.has("limit") and not item.get("unique_target",false):
+			var state := _state(g.powers[seat],id)
+			if state.get("refilled",false):
+				remaining = 1
+			else:
+				state.refilled = true
+		g._set_item_wait(seat,id,remaining)
 
 static func _run(g, seat: int, card: int, event: String, info: Dictionary) -> void:
 	for e in Cards.hooks(card,event):
@@ -522,6 +532,7 @@ static func discard(g, tiles: Array, declared: bool) -> void:
 	emit(g,g.turn,"on_discard",info)
 	others(g,g.turn,"on_other_discard",info)
 	for card in g.cards_for(g.turn):
+		g.powers[g.turn].abilities.get(card,{}).erase("refilled")
 		var wait: int = g.stored_wait(g.turn,card)
 		if wait > 0:
 			g._set_item_wait(g.turn,card,maxi(0,wait-tiles.size()))

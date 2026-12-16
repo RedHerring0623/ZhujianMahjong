@@ -7,6 +7,7 @@ func _initialize() -> void:
 	reject([{"on":"before_discard","action":"item","kind":"choice","name":"缺","cooldown":1,"modes":["probed_resuit"]}])
 	_probe()
 	_cooldowns()
+	_cooldown_cycle()
 	_repeat()
 	finish("Charged inspection, cooldown and replay isolation")
 
@@ -52,6 +53,44 @@ func _cooldowns() -> void:
 	check(Edits.apply(g,0,id,false,0,[2],0) and g.item_wait(0,id)==6 and g.item_wait(0,Cards.Id.COPY)==5,"other waits only")
 	check(Edits.apply(g,0,Cards.Id.ONE_STEP,false,0,[2],0) and g.item_wait(0,id)==4 and g.item_wait(0,Cards.Id.COPY)==5,"no chained discount")
 	check(g.discard(g.hands[0][0]) and g.item_wait(0,id)==3 and g.item_wait(0,Cards.Id.ONE_STEP)==-1,"spent item stays spent")
+
+func _cooldown_cycle() -> void:
+	var left := add_pack_card("left",[
+		{"on":"before_discard","action":"item","kind":"choice","name":"左","modes":["shift"],"cooldown":1},
+		{"on":"on_item","action":"reduce_wait","target":"self","value":1},
+		{"on":"on_item","action":"reduce_wait","target":"others","value":1}])
+	var shift := {"on":"before_discard","action":"item","kind":"choice","name":"右","modes":["shift"],"cooldown":1}
+	var right := add_pack_card("right",[shift])
+	var g := with_cards([left,right])
+	g.start_hand()
+	g.hands[0] = [0,2,3,4,5,6,9,10,11,13,15,16,17,21]
+	g.drawn = 21
+	g.wildcard = 33
+	check(Cards.can_add([right],left),"partial cooldown synergy is legal")
+	for card in [left,right,left]:
+		check(Edits.apply(g,0,card,false,0,[0],0),"allow a recharge per item")
+	var state := MatchState.new()
+	state.game = g
+	var restored := MatchState.new()
+	check(restored.restore(state.save()),"save between recharges")
+	g = restored.game
+	check(Edits.apply(g,0,right,false,0,[0],0) and g.hands[0][0]==0,"second shift restores the same hand")
+	check(g.item_wait(0,left)==1 and g.item_wait(0,right)==1 and not Edits.apply(g,0,left,false,0,[0],0),"no circular recharges across reconnect")
+	check(g.discard(21) and g.item_wait(0,left)==0 and g.item_wait(0,right)==0,"discard restores normal cooldown")
+	g.turn = 0
+	g.hands[0].append(21)
+	g.drawn = 21
+	g.phase = Round.Phase.DISCARD
+	check(Edits.apply(g,0,left,false,0,[0],0) and Edits.apply(g,0,right,false,0,[0],0) and g.item_wait(0,left)==0,"new turn permits another full recharge")
+	shift.limit = 3
+	var limited := add_pack_card("finite",[shift])
+	g = with_cards([left,limited])
+	g.start_hand()
+	g.hands[0] = [0,2,3,4,5,6,9,10,11,13,15,16,17,21]
+	g.wildcard = 33
+	for card in [limited,left,limited,left,limited]:
+		check(Edits.apply(g,0,card,false,0,[0],0),"finite charges can be refilled more than once")
+	check(g.item_wait(0,limited)==-1,"a reduction never restores spent charges")
 
 func _repeat() -> void:
 	var id := add_pack_card("replay",[
