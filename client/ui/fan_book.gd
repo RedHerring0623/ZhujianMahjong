@@ -24,6 +24,24 @@ var modes := []
 var panel := Rect2()
 var close_button: Button
 var rules_button: Button
+var missing_button: Button
+var discovered := {}
+var scope := ""
+var only_missing := false
+
+# Local games merge settled results and this room's already completed hands.
+# Online games use only the current seat's visible history for this match.
+func track(names: Array, history := [], seat := 0, local := true) -> void:
+	scope = "本地" if local else "本场"
+	discovered.clear()
+	if local:
+		for title in names:
+			if Guide.NOTES.has(title): discovered[title] = true
+	for hand in history:
+		if int(hand.get("winner",-1))!=seat: continue
+		var details: Dictionary = hand.get("details",{})
+		for title in details:
+			if Guide.NOTES.has(title) and details[title]>0: discovered[title] = true
 
 class Entry extends Control:
 	var data: Dictionary
@@ -31,6 +49,7 @@ class Entry extends Control:
 	var brush: Font
 	var tint: Color
 	var note: String
+	var earned := false
 
 	func _ready() -> void:
 		mouse_filter = MOUSE_FILTER_IGNORE
@@ -50,6 +69,10 @@ class Entry extends Control:
 		Art.label(self,brush,Vector2(left,baseline),data.name,pt,Ink.PAPER)
 		var after := left+brush.get_string_size(data.name,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x+20
 		Art.label(self,face_font,Vector2(after,baseline-2),data.category,22 if Phone.active else 17,Art.DIM)
+		if earned:
+			var badge := Rect2(after+face_font.get_string_size(data.category,HORIZONTAL_ALIGNMENT_LEFT,-1,22 if Phone.active else 17).x+23,baseline-26,96,32)
+			Art.box(self,badge,Color("#134a3f"),6)
+			Art.centered(self,face_font,badge,"已胡过",20 if Phone.active else 17,Ink.JADE)
 		Art.label(self,brush,Vector2(w-215,baseline),"%d 番" % data.value,pt+3,tint,190,HORIZONTAL_ALIGNMENT_RIGHT)
 		var label_pt := 25 if Phone.active else 20
 		draw_multiline_string(face_font,Vector2(left,baseline+label_pt+10),note,HORIZONTAL_ALIGNMENT_LEFT,w-2*left,label_pt,2,Color("#e2e9db"),Art.WRAP)
@@ -103,6 +126,9 @@ func _ready() -> void:
 	Ink.primary_button(close_button)
 	if from_rules:
 		rules_button = button(self,"返回说明",_close.bind(true))
+	elif not scope.is_empty():
+		missing_button = button(self,"只看未胡",_toggle_missing)
+		missing_button.add_theme_font_size_override("font_size",25 if Phone.active else 21)
 	for i in 2:
 		var tab := button(self,["按番数","按类型"][i],_mode.bind(i==1))
 		tab.add_theme_stylebox_override("disabled",Ink.skin("normal",true))
@@ -137,6 +163,8 @@ func layout_phone() -> void:
 	place(close_button,edge-204,top,172,height)
 	if from_rules:
 		place(rules_button,edge-384,top,166,height)
+	elif missing_button:
+		place(missing_button,edge-384,top,166,height)
 	for i in 2:
 		place(modes[i],start+156*i,top,145,height)
 	var input_width := minf(365,edge-424-start-330)
@@ -154,10 +182,17 @@ func _mode(value: bool) -> void:
 		old.queue_free()
 	var labels := Examples.GROUPS.keys() if value else BAND_NAMES
 	for i in range(-1,labels.size()):
-		var count := catalog.filter(func(it): return _in_section(it,i)).size()
+		var items := catalog.filter(func(it): return _in_section(it,i))
+		var done := items.filter(func(it): return discovered.has(it.name)).size()
+		var count := items.size()
 		var title := "全部番型" if i==-1 else str(labels[i])
-		var tab := button(rail,"%s（%d）" % [title,count],_select.bind(i))
-		tab.add_theme_font_size_override("font_size",23 if Phone.active else 21)
+		var text := "%s（%d）" % [title,count] if scope.is_empty() else "%s　%d/%d"%[title,done,count]
+		var tab := button(rail,text,_select.bind(i))
+		var pt := 23 if Phone.active else 21
+		while pt>17 and font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x>209:
+			pt -= 1
+		tab.add_theme_font_size_override("font_size",pt)
+		tab.accessibility_name = text if scope.is_empty() else "%s，%s已胡过 %d 种，共 %d 种"%[title,scope,done,count]
 		var color := Ink.JADE if i<0 else Color(TINTS[i])
 		tab.add_theme_color_override("font_color",color)
 		var active := Ink.skin("normal")
@@ -183,13 +218,19 @@ static func _band(value: int) -> int:
 	return 0
 
 func _select(i: int) -> void:
+	# LineEdit.clear() emits text_changed and would return to all sections.
+	search.text = ""
 	section = i
-	search.clear()
 	_filter("")
 
 func _search(query: String) -> void:
 	section = -1
 	_filter(query.strip_edges())
+
+func _toggle_missing() -> void:
+	only_missing = not only_missing
+	missing_button.text = "显示全部" if only_missing else "只看未胡"
+	_filter(search.text.strip_edges())
 
 func _filter(query: String) -> void:
 	for tab in rail.get_children():
@@ -198,20 +239,26 @@ func _filter(query: String) -> void:
 		rows.remove_child(old)
 		old.queue_free()
 	matches.clear()
+	var number := query.trim_suffix("番").strip_edges()
 	for item in catalog:
 		if not _in_section(item,section):
 			continue
-		if not query.is_empty() and not (query in item.name or query in Guide.NOTES[item.name] or query in item.category or query==str(item.value)):
+		if number.is_valid_int():
+			if item.value!=int(number): continue
+		elif not query.is_empty() and not (query in item.name or query in Guide.NOTES[item.name] or query in item.category):
 			continue
+		var earned := discovered.has(item.name)
+		if earned and only_missing: continue
 		matches.append(item)
 		var row := Entry.new()
 		row.data = item
+		row.earned = earned
 		row.brush = heading
 		row.face_font = font
 		row.tint = Color(TINTS[_band(item.value)])
 		rows.add_child(row)
 	if matches.is_empty():
-		label(rows,"未找到番型，试试其他关键词。",25,Art.DIM)
+		label(rows,"目前筛选下没有未胡的番型。" if only_missing else "未找到番型，试试其他关键词。",25,Art.DIM)
 	scroll.scroll_vertical = 0
 	queue_redraw()
 
@@ -225,8 +272,13 @@ func _draw() -> void:
 	Ink.rule(self,Vector2(panel.get_center().x,origin.y+108),panel.size.x/2-36,Ink.LINE)
 	var line := panel.end.y-48
 	draw_line(Vector2(origin.x+276,origin.y+128),Vector2(origin.x+276,line-30),Art.LINE)
-	Art.centered(self,font,Rect2(origin.x+24,line-24,240,48),"共 %d 项" % matches.size(),24,Ink.GOLD)
+	var amount := "共 %d 项" % matches.size()
+	if not scope.is_empty():
+		amount = "%s已胡 %d/%d"%[scope,discovered.size(),catalog.size()]
+	Art.centered(self,font,Rect2(origin.x+24,line-24,240,48),amount,24,Ink.GOLD)
 	Art.label(self,font,Vector2(origin.x+299,line+8),"金框为胡牌张　　青线为副露或暗杠　　示例按东圈东家展示",23 if Phone.active else 19,Art.DIM)
+	if not scope.is_empty():
+		Art.label(self,font,Vector2(panel.end.x-216,line+8),"共 %d 项" % matches.size(),22 if Phone.active else 19,Art.DIM,178,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ESCAPE,KEY_F1]:

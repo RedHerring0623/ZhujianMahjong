@@ -462,6 +462,8 @@ func _open_fans() -> void:
 	if fans_open:
 		return
 	book = FanBook.new()
+	if not _unsaved():
+		book.track(store.scored_fans())
 	book.on_table = true
 	book.from_rules = rules_open
 	book.closed.connect(func():

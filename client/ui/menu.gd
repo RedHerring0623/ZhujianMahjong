@@ -31,7 +31,7 @@ func _ready() -> void:
 	history_button = button(self,"本地战绩",_history)
 	place(history_button,410,38,135,54)
 	catalog_button = button(self,"海克斯图鉴",func(): _open(preload("res://ui/augment_gallery.gd").new()))
-	fans_button = button(self,"番型表",func(): _open(preload("res://ui/fan_book.gd").new()))
+	fans_button = button(self,"番型表",_fans)
 	place(fans_button,1063,38,138,54)
 	place(catalog_button,1215,38,165,54)
 	version_label = label(self,ProjectSettings.get_setting("application/config/version"),26 if Phone.active else 21,Ink.PAPER)
@@ -106,6 +106,11 @@ func _profile() -> void:
 	while pt > 18 and font.get_string_size(balance.text,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x > balance.size.x:
 		pt -= 1
 	balance.add_theme_font_size_override("font_size",pt)
+
+func _fans() -> void:
+	var book := preload("res://ui/fan_book.gd").new()
+	book.track(store.scored_fans())
+	_open(book)
 
 func _history() -> void:
 	var history := preload("res://ui/local_history.gd").new()

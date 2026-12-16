@@ -4,6 +4,7 @@ signal play(action: Dictionary)
 signal leave
 const FanBook = preload("res://ui/fan_book.gd")
 var book: FanBook
+var local_fans := []
 const ListenPicker = preload("res://ui/listen_picker.gd")
 var pointer_on_table := Vector2(-1,-1)
 const ItemBar = preload("res://ui/item_bar.gd")
@@ -108,6 +109,7 @@ func _open_fans() -> void:
 	if is_instance_valid(book):
 		return
 	book = FanBook.new()
+	book.track(local_fans,room.game.get("history",[]),int(room.game.seat),room.get("local",false))
 	book.on_table = true
 	book.closed.connect(func(): book = null)
 	# The leave / end-match controls are siblings of this board.

@@ -108,6 +108,18 @@ func records(limit: int, offset := 0) -> Array:
 		row.history = JSON.parse_string(row.history)
 	return rows
 
+# Read only names from completed receipts. A player's open hex room
+# contributes its own history separately until it is settled.
+func scored_fans() -> Array:
+	if not _open():
+		return []
+	var rows := _query("""SELECT DISTINCT fan.key AS title
+		FROM settlements, json_each(settlements.history) AS hand,
+			json_each(hand.value, '$.details') AS fan
+		WHERE settlements.player_id=? AND json_extract(hand.value, '$.winner')=0
+			AND fan.type IN ('integer','real') AND fan.value>0""",[PLAYER])
+	return rows.map(func(row): return row.title)
+
 func progress() -> Dictionary:
 	if not _open():
 		return {}
