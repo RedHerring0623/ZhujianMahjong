@@ -20,6 +20,7 @@ func _run() -> void:
 		await _trade()
 		await _post_pung()
 		await _scout()
+		await _lock_choice()
 	print("Century JSON, reconnect and controls: %d checks, %d failures."%[checks,failures])
 	quit(int(failures>0))
 
@@ -310,5 +311,47 @@ func _scout() -> void:
 	result = _submit(b,"discard")
 	check(b.g.actor==0 and b.g.hand.size()==14 and b.g.risk.inspected.is_empty() and b.g.risk.charges==2,"next turn clears inspected faces but preserves unspent charges")
 	check(result.views[0].events.filter(func(e): return e.kind=="draw").size()==4,"three bots and next human draw")
+	b.free()
+	await process_frame
+
+func _lock_choice() -> void:
+	var s := _start([Id.SNOWBOUND,Id.CLEAR_SPRING,Id.FIRST_STRIKE],3)
+	var g := s.game
+	# The same discard pair allows two different wins and two chows.
+	g.wildcard = 33
+	g.hands[0] = [1,2,9,10,11,18,19,20,27,27,31,31,31]
+	g.hands[1] = [3,4,5,12,13,14,21,22,23,29,30,30,30]
+	g.hands[2] = [6,7,8,15,16,17,24,25,26,28,32,32,32]
+	g.hands[3] = [9,10,11,12,13,14,18,19,20,26,28,28,28]
+	g.augment_pools[3] = [Id.HEROIC]
+	g.powers[3].augment = Id.HEROIC
+	for seat in BOTS: g.powers[seat].listening = true
+	g.phase = Round.Phase.CLAIM
+	g.turn = 3
+	g.offered = 0
+	g.offered_pair = [0,3]
+	g.rivers[3] = [0,3]
+	g.wall = [30,29,0,3,22,21,17,16,15,14]
+	s.events = [[],[],[],[]]
+	var b := _board(s)
+	await process_frame
+	check(b.g.claims.filter(func(c): return c.kind=="win").size()==2 and b.g.claims.filter(func(c): return c.kind=="pass_lock").size()==1,"one lock decision for two offered wins")
+	await _capture(prefix+"-lock")
+	_click(_find_button(b.controls,"过胡锁手"))
+	var result := _submit(b,"claim")
+	var discarded: Array = result.views[0].events.filter(func(e): return e.kind=="discard" and e.owner==0)
+	check(discarded.size()==1 and PackedInt32Array(discarded[0].tiles)==PackedInt32Array([14,15]),"first pair auto-discarded in the same request")
+	check(b.g.pass_locked and b.g.win and b.g.progress[str(Id.SNOWBOUND)].contains("还剩 1 次"),"second pair stops for a win")
+	check(_find_button(b.controls,"打出两张")==null and _find_button(b.controls,"跳过自摸")!=null,"only win or skip after locking")
+	var index := int(b.g.options.find_custom(func(o): return o.winning_face==0))
+	check(index>=0 and b.g.options.any(func(o): return o.winning_face==3),"both new tiles can win")
+	await process_frame
+	_click(_find_button(b.controls,"自摸胡牌"))
+	check(b.picking_win and actions.is_empty(),"inspect the two available divisions before submitting")
+	b.confirm_win(index)
+	result = _submit(b,"win")
+	var hand: Dictionary = result.views[0].history.back()
+	check(hand.winner==0 and hand.tile==0 and hand.hand.size()==14 and 3 not in PackedInt32Array(hand.hand),"settle chosen tile and remove spare")
+	check(hand.details.get("清泉见底")==6 and hand.details.get("先声夺人")==8,"both card bonuses retained")
 	b.free()
 	await process_frame
