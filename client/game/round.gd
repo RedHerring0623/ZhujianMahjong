@@ -305,6 +305,7 @@ func _perform_draw(seat: int, supplement: bool) -> void:
 		if original != drawn:
 			replacements.append([Draw.replacement_card(self,seat,original),original,drawn])
 	if pickup.is_empty():
+		if supplement: _end_pair_after_kong(seat)
 		drawn = -1
 		phase = Phase.FINISHED
 		result = "牌墙摸尽 · 流局"
@@ -431,7 +432,7 @@ func self_win(option := -1) -> bool:
 	if score.is_empty():
 		return false
 	if score.has("spare"):
-		hands[turn].erase(score.spare)
+		_set_aside(turn,score.spare)
 		drawn = score.winning_face
 	_finish_win(turn, -1, score)
 	return true
@@ -708,6 +709,7 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 	if best.kind == "win":
 		if rob_kong:
 			_remove_tile(turn, offered)
+			_end_pair_after_kong(turn)
 		else:
 			winning_river_index = rivers[turn].rfind(offered)
 			rivers[turn].remove_at(winning_river_index)
@@ -764,6 +766,29 @@ func begin_carry() -> bool:
 
 func confirm_carry(selected: Array) -> bool:
 	return Actions.confirm_carry(self,selected)
+
+# A robbed added kong or an exhausted supplement ends the hand without
+# the normal paired discard. Keep the extra pickup out of next hand's carry.
+func _end_pair_after_kong(seat: int) -> void:
+	if double_draws.is_empty(): return
+	var hand: Array = hands[seat]
+	if hand.size()+3*melds[seat].size()==14:
+		for i in range(double_draws.size()-1,-1,-1):
+			var face: int = double_draws[i]
+			if hand.count(face)>powers[seat].locked_tiles.count(face):
+				_set_aside(seat,face)
+				return
+		# Both incoming copies might already have gone into kongs.
+		var playable := Decisions.playable(self,seat)
+		_set_aside(seat,playable.back() if not playable.is_empty() else hand.back())
+	else:
+		double_draws.clear()
+		supplement_for_pair = false
+
+func _set_aside(seat: int, face: int) -> void:
+	_remove_tile(seat,face,hands[seat].count(face)==powers[seat].locked_tiles.count(face))
+	double_draws.clear()
+	supplement_for_pair = false
 
 func _finish_win(seat: int, payer: int, score: Dictionary) -> void:
 	winner = seat
