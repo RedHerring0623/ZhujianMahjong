@@ -28,6 +28,9 @@ static func view(g, seat: int) -> Dictionary:
 				return {"withdraw":true} if can_withdraw(g,seat) else {}
 			var result := {}
 			for card in g.cards_for(seat):
+				var notice := Effects.claim_notice(g,seat,card)
+				if not notice.is_empty() and (not result.has("claim_notice") or Cards.has(card,"self_draw_only")):
+					result.claim_notice = notice
 				if Cards.has(card,"collect_lines"):
 					var e := Cards.trait_for(card,"collect_lines")
 					if not result.has("collections"):

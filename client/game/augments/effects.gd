@@ -115,7 +115,14 @@ static func consume(p: Dictionary, card: int, effect: Dictionary) -> void:
 		state.counters[name] -= int(effect.cost[name])
 
 static func progress(g, seat: int) -> Dictionary:
-	return progress_for(g.cards_for(seat),g.powers[seat])
+	var owned: Array = g.cards_for(seat)
+	var result := progress_for(owned,g.powers[seat])
+	for id in owned:
+		var notice := claim_notice(g,seat,id)
+		if not notice.is_empty():
+			var key := str(id)
+			result[key] = result[key]+" · "+notice if result.has(key) else notice
+	return result
 
 # Older official servers sent bonus and active_draws on the private board.
 # Reuse the same presentation for those snapshots without exposing other seats.
@@ -133,6 +140,19 @@ static func progress_for(owned, p: Dictionary) -> Dictionary:
 				lines.append("已过锁手机会")
 		if ability.has("accepted"):
 			lines.append("已"+Cards.trait_for(id,"pledge").name if ability.accepted else "已放弃")
+		var draws: int = p.get("active_draws",0)
+		if Cards.trait_for(id,"reorder").get("if",{}).has("draw_in"):
+			lines.append("已主动摸牌 %d 次"%draws)
+		for rule in Cards.hooks(id,"on_win"):
+			var condition: Dictionary = rule.get("if",{})
+			if condition.has("accepted") and ability.get("accepted")!=condition.accepted: continue
+			if condition.has("draw_lt"):
+				var limit := int(condition.draw_lt)-1
+				lines.append("主动摸牌 %d / %d"%[draws,limit] if draws<=limit else "已过第 %d 摸"%limit)
+				break
+			if condition.has("passed_draw_lt") and p.get("last_discard_draw",0)<condition.passed_draw_lt:
+				lines.append("主动摸牌 %d / %d"%[draws,condition.passed_draw_lt])
+				break
 		if p.get("picks",{}).has(id):
 			var selected: int = p.picks[id]
 			lines.append("已选"+(["万","筒","条"][selected] if selected<3 else ["春","夏","秋","冬"][selected-34]))
@@ -282,9 +302,9 @@ static func matches(g, seat: int, conditions: Dictionary, info: Dictionary, card
 			"accepted":
 				if g.powers[seat].abilities.get(card,{}).get("accepted")!=value: return false
 			"passed_draw_gte":
-				if g.powers[seat].get("last_discard_draw",0)<value: return false
+				if info.get("passed_draw",g.powers[seat].get("last_discard_draw",0))<value: return false
 			"passed_draw_lt":
-				if g.powers[seat].get("last_discard_draw",0)>=value: return false
+				if info.get("passed_draw",g.powers[seat].get("last_discard_draw",0))>=value: return false
 			"chosen_suit":
 				if (int(info.tile)/9==g.powers[seat].picks.get(card,-1))!=value: return false
 			"chosen_flush":
@@ -404,6 +424,25 @@ static func active(g, seat: int, action: String) -> bool:
 		if not e.is_empty() and matches(g,seat,e.get("if",{}),{},id):
 			return true
 	return false
+
+# Only for the owner's view. Test the upcoming discard threshold without
+# applying an event, spending a charge or changing the current win rights.
+static func claim_notice(g, seat: int, card: int) -> String:
+	var block := Cards.trait_for(card,"self_draw_only")
+	if block.has("if") and matches(g,seat,block["if"],{},card):
+		var power: Dictionary = g.powers[seat]
+		if power.dance_finished and not power.dance_can_self_draw:
+			return "已停摸 · 不能应牌"
+		return "仅可自摸 · 不能应牌"
+	var deny := Cards.trait_for(card,"deny_win")
+	if deny.is_empty(): return ""
+	var condition: Dictionary = deny.get("if",{})
+	if matches(g,seat,condition,{},card):
+		return "不能点胡或抢杠胡"
+	if condition.has("passed_draw_gte") and g.turn==seat and g.phase==g.Phase.DISCARD:
+		if matches(g,seat,condition,{"passed_draw":g.powers[seat].active_draws},card):
+			return "本次出牌后不能点胡或抢杠胡"
+	return ""
 
 static func dangerous(g, seat: int, face: int) -> bool:
 	for other in 4:

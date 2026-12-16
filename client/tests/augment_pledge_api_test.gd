@@ -73,10 +73,13 @@ func _deadline() -> void:
 	g._draw(0)
 	var title: String = Cards.CARDS[id].title
 	check(g._score(0).details.get(title)==22 and g.active_draws==8,"eighth pickup valid")
+	check(Decisions.view(g,0).claim_notice.contains("本次出牌后") and not Decisions.view(g,1).has("claim_notice"),"owner-only advance warning")
+	check(Effects.progress(g,0)[str(id)].contains("8 / 8") and g.may_claim_win(0),"forecast does not consume the window")
 	g.discard(27)
 	g.turn = 1
 	g.offered = 27
 	check(g._score(0,27).is_empty() and not g.may_claim_win(0),"deadline follows discard")
+	check(Effects.progress(g,0)[str(id)].ends_with("不能点胡或抢杠胡"),"deadline progress after discard")
 	g.offered = 31
 	check(g.claims(0).has({"kind":"pung"}),"other claims still allowed")
 	g._draw(0,true)
@@ -96,6 +99,7 @@ func _dynamic() -> void:
 	check(not g.claims_blocked(0) and not Edits.apply(g,0,id,false,0,[2],0),"wall boundary")
 	g.wall.resize(24)
 	check(Edits.apply(g,0,id,false,0,[2],0) and g.claims_blocked(0),"restriction only after use")
+	check(Decisions.view(g,0).claim_notice.contains("仅可自摸"),"dynamic claim restriction shown after use")
 	g.hands[0] = WAIT.duplicate()
 	g.turn = 1
 	g.offered = 31

@@ -24,6 +24,12 @@ static func risk_mark(risk: Dictionary, face: int) -> String:
 		return "险"
 	return "安" if PackedInt32Array(risk.get("checked",[])).has(face) else ""
 
+static func discard_hint(board: Dictionary) -> String:
+	var risk: Dictionary = board.get("risk",{})
+	if board.has("claim_notice"):
+		return ("有险 · " if risk.get("warning",false) else "")+board.claim_notice
+	return risk_hint(risk)
+
 static func risk_hint(risk: Dictionary) -> String:
 	if risk.is_empty():
 		return ""

@@ -202,8 +202,9 @@ func _timing_and_seats() -> void:
 	check(Decisions.act(g,0,"pledge",1),"deadline opt-in")
 	g.active_draws = 5
 	check(_amount(g,Id.FIRST_STRIKE)==8 and _amount(g,Id.ALL_IN)==24,"fifth active draw")
+	check(Effects.progress(g,0)[str(Id.FIRST_STRIKE)].contains("5 / 5") and not Decisions.view(g,0).has("claim_notice"),"last eligible early draw")
 	g.active_draws = 6
-	check(_amount(g,Id.FIRST_STRIKE)==0,"sixth active draw")
+	check(_amount(g,Id.FIRST_STRIKE)==0 and Effects.progress(g,0)[str(Id.FIRST_STRIKE)].contains("已过第 5 摸"),"sixth active draw")
 	g.active_draws = 8
 	check(_amount(g,Id.ALL_IN)==24 and g.discard(g.drawn) and _amount(g,Id.ALL_IN)==8 and not g.may_claim_win(0) and not g.claims_blocked(0),"eighth discard")
 	g.phase = Round.Phase.DISCARD
@@ -211,6 +212,7 @@ func _timing_and_seats() -> void:
 	g.hands[0] = range(14)
 	g.wall.resize(24)
 	check(_edit(g,Id.LAST_STAND,"choose",[0],[26]) and g.claims_blocked(0),"late switch")
+	check(Decisions.view(g,0).claim_notice.contains("仅可自摸"),"stronger restriction takes priority")
 	g = _game([Id.HOST,Id.WELCOME_GUEST,Id.TURNING_SEASONS])
 	for wind in [0,3,2,1]:
 		g.start_hand()

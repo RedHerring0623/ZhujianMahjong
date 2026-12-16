@@ -382,7 +382,7 @@ func hint() -> String:
 	if g.get("listening",false): return "已听牌 · 可自摸或跳过" if g.get("win",false) else "已听牌 · 等待胡牌"
 	if g.phase == Round.Phase.CLAIM: return "等待其他玩家应牌"
 	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
-	if g.has("risk"): return Decision.risk_hint(g.risk)
+	if g.has("claim_notice") or g.has("risk"): return Decision.discard_hint(g)
 	match int(g.phase):
 		Round.Phase.SUIT: return "请选择季节" if not g.get("suits",[]).is_empty() and g.suits[0]>=34 else "请选择起手花色"
 		Round.Phase.PLEDGE: return "请决定本局是否立约"

@@ -15,6 +15,7 @@ func _run() -> void:
 		prefix = "phone" if mobile else "desktop"
 		await _opening()
 		await _double()
+		await _deadline()
 		await _refresh_bonus()
 		await _trade()
 		await _post_pung()
@@ -55,7 +56,7 @@ func _submit(b: Board, op: String) -> Dictionary:
 	var copy := MatchState.new()
 	check(copy.restore(checkpoint),"reconnect "+op)
 	var restored: Dictionary = _json(copy.view(0))
-	for key in ["hand","cards","progress","trade","suits","pledge","prepare","pair","rerolls","extra_slots","scoring_joker"]:
+	for key in ["hand","cards","progress","trade","suits","pledge","prepare","pair","rerolls","extra_slots","scoring_joker","claim_notice"]:
 		check(restored.get(key)==b.g.get(key),op+" same "+key+" on reconnect")
 	return result
 
@@ -89,6 +90,34 @@ func _opening() -> void:
 	await process_frame
 	await _capture(prefix+"-fans")
 	check(b.cancel_action() and b.g.hand.size()==14 and actions.is_empty(),"book closes without action")
+	b.free()
+	await process_frame
+
+func _deadline() -> void:
+	var state := _start([Id.FIRST_STRIKE,Id.LAST_STAND,Id.ALL_IN])
+	var g := state.game
+	check(state.move(0,{"op":"pledge","value":1,"card":Id.ALL_IN}),"opt in before draw")
+	g.powers[0].active_draws = 8
+	g.powers[0].last_discard_draw = 7
+	g.hands[0] = range(14)
+	g.drawn = 13
+	g.wildcard = 33
+	g.wall = range(23)
+	state.events = [[],[],[],[]]
+	var b := _board(state)
+	await process_frame
+	check(b.hint().contains("本次出牌后") and b.g.progress[str(Id.ALL_IN)].contains("8 / 8"),"eighth draw shown privately")
+	check(b.g.progress[str(Id.FIRST_STRIKE)].contains("已过第 5 摸"),"expired speed bonus")
+	var other: Dictionary = _json(state.view(1))
+	check(not other.has("claim_notice") and other.progress.is_empty(),"opponent has no information on the pledge")
+	b.g.risk = {"warning":true}
+	check(b.hint().begins_with("有险") and b.hint().contains("出牌后"),"danger and deadline shown together")
+	b.g.erase("risk")
+	await _capture(prefix+"-deadline")
+	actions.append({"op":"item","card":Id.LAST_STAND,"value":0,"tiles":[0],"extra":1})
+	_submit(b,"item")
+	check(b.hint().contains("仅可自摸") and b.g.kongs.is_empty(),"item immediately changes the restriction")
+	await _capture(prefix+"-self-only")
 	b.free()
 	await process_frame
 

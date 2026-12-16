@@ -900,7 +900,7 @@ func _draw() -> void:
 	elif game.listening(0):
 		status = "已听牌 · 可撤听或继续" if decisions.get("withdraw",false) else "已听牌 · 等待胡牌"
 	elif human_turn:
-		status = Decision.risk_hint(decisions.risk) if decisions.has("risk") else "请出牌"
+		status = Decision.discard_hint(decisions) if decisions.has("claim_notice") or decisions.has("risk") else "请出牌"
 	elif game.phase == Round.Phase.CLAIM:
 		status = "等待应牌"
 	if Phone.active:
@@ -948,7 +948,7 @@ func _phone_status(status: String, human_turn: bool) -> void:
 			status = "点选五张带入下一盘"
 		elif game.phase == Round.Phase.CONVERT:
 			status = "点选一张牌变为癞子"
-		elif human_turn and not game.listening(0) and not decisions.has("risk"):
+		elif human_turn and not game.listening(0) and not decisions.has("risk") and not decisions.has("claim_notice"):
 			status = "点选手牌，再点同一张打出" if game.double_draws.is_empty() else "选两张手牌，一起打出"
 	Felt.prompts(self,font,motion.shown.last,status,human_turn or not local_claims.is_empty())
 	var info := "%s · %d 花 · %d 分" % [game.seat_name(0).left(2),game.flowers[0].size(),game.scores[0]]
@@ -963,6 +963,8 @@ func _phone_status(status: String, human_turn: bool) -> void:
 			title += " · 已停摸" if game.dance_finished else " · %d / %d" % [game.active_draws,Augments.trait_for(game.augment,"final_exchange").draw]
 		elif game.has_ability(0,"add_bonus"):
 			title += " · +%d 番" % game.powers[0].bonus
+		else:
+			title = Round.Effects.progress(game,0).get(str(game.augment),title)
 		Art.label(self,font,Vector2(x,705),title,23,Art.DIM,312)
 
 func _draw_rules_overlay() -> void:
