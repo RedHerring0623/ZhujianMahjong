@@ -19,6 +19,7 @@ func _run() -> void:
 		await _refresh_bonus()
 		await _trade()
 		await _post_pung()
+		await _scout()
 	print("Century JSON, reconnect and controls: %d checks, %d failures."%[checks,failures])
 	quit(int(failures>0))
 
@@ -56,7 +57,7 @@ func _submit(b: Board, op: String) -> Dictionary:
 	var copy := MatchState.new()
 	check(copy.restore(checkpoint),"reconnect "+op)
 	var restored: Dictionary = _json(copy.view(0))
-	for key in ["hand","cards","progress","trade","suits","pledge","prepare","pair","rerolls","extra_slots","scoring_joker","claim_notice"]:
+	for key in ["hand","cards","progress","trade","suits","pledge","prepare","pair","rerolls","extra_slots","scoring_joker","claim_notice","risk","edits","item_waits"]:
 		check(restored.get(key)==b.g.get(key),op+" same "+key+" on reconnect")
 	return result
 
@@ -226,5 +227,74 @@ func _post_pung() -> void:
 	result = _submit(b,"prepare")
 	check(b.g.phase==Round.Phase.CONVERT and b.g.bonus==3 and b.g.hand.size()==11,"convert follows pair-making")
 	check(result.views[1].events.back().before.is_empty() and result.views[1].events.back().after.is_empty(),"hidden pair conversion")
+	b.free()
+	await process_frame
+
+func _next_item(b: Board, index: int) -> void:
+	if Phone.active:
+		_find_button(b.item_bar,"切换道具").pressed.emit()
+	else:
+		var select: OptionButton = b.item_bar.get_child(1)
+		select.item_selected.emit(index)
+	check(b.selected_item==b.g.cards[index] and not b.item_bar.toggle.disabled,"switch to available item "+str(index))
+	b.item_bar.toggle.pressed.emit()
+
+func _use(b: Board, source: int, target: int) -> void:
+	var picker := b.controls.get_node("AugmentDecision")
+	var i := int(picker.payload.hand.find(source))
+	check(i in picker.selectable[picker.mode],"allowed source "+str(source))
+	picker._pick(i)
+	var option := int(picker.options.find([target]))
+	check(option>=0,"allowed target "+str(target))
+	picker._target(option)
+	_find_button(picker,"确认使用").pressed.emit()
+	var result := _submit(b,"item")
+	for seat in BOTS:
+		var view: Dictionary = result.views[seat]
+		check(not view.has("edits") and not view.has("risk") and view.events.back().before.is_empty() and view.events.back().after.is_empty(),"private item choice and animation")
+
+func _scout() -> void:
+	var s := _start([Id.WIND_SCOUT,Id.COURTESY,Id.TREASURE_ORB])
+	var g := s.game
+	g.wildcard = 33
+	g.hands[0] = range(14)
+	g.drawn = 13
+	g.hands[1] = [0,1,2,7,9,10,11,18,19,20,31,31,31]
+	g.hands[2] = [3,4,5,12,13,14,21,22,23,27,27,27,29]
+	g.hands[3] = [6,7,8,15,16,17,24,25,26,30,32,32,32]
+	g.wall = [17,27,28,19,21,23,25,26]
+	g.rivers[1] = [18,28]
+	Round.Effects.emit(g,0,"on_discard_claimed",{"tile":5,"source":1})
+	for seat in BOTS:
+		g.powers[seat].listening = true
+		Round.Effects.others(g,seat,"on_other_listen")
+	s.events = [[],[],[],[]]
+	var b := _board(s)
+	await process_frame
+	check(b.item_bar.toggle.disabled and b.g.risk.charges==3 and not b.g.risk.warning,"no free risk information")
+	_find_button(b.controls,"查险").pressed.emit()
+	b.controls.get_node("AugmentDecision")._pick(7)
+	var result := _submit(b,"probe")
+	check(b.g.risk.charges==2 and PackedInt32Array(b.g.risk.danger)==PackedInt32Array([7]),"inspect one dangerous face")
+	check(_step(checkpoint,{"op":"probe","value":7,"card":Id.WIND_SCOUT}).has("error"),"cannot charge for a repeat inspection")
+	for seat in BOTS:
+		check(not result.views[seat].has("risk") and result.views[seat].events.is_empty(),"invisible inspection")
+	await _capture(prefix+"-scout")
+	b.item_bar.toggle.pressed.emit()
+	_use(b,7,16)
+	check(b.g.risk.danger.is_empty() and b.item_bar.toggle.disabled,"spent escape and removed danger")
+	_next_item(b,1)
+	_use(b,0,28)
+	_next_item(b,2)
+	var panel := b.controls.get_node("AugmentDecision")
+	check(_find_button(panel,"复·险牌").disabled,"replay also needs a dangerous source")
+	_find_button(panel,"复·下家").pressed.emit()
+	await _capture(prefix+"-replay")
+	_use(b,1,18)
+	check(PackedInt32Array(b.g.rivers[1])==PackedInt32Array([18,28]) and b.item_bar.toggle.disabled,"both borrowed faces remain and orb is spent")
+	b.hand_click(PackedInt32Array(b.g.hand).find(13),false)
+	result = _submit(b,"discard")
+	check(b.g.actor==0 and b.g.hand.size()==14 and b.g.risk.inspected.is_empty() and b.g.risk.charges==2,"next turn clears inspected faces but preserves unspent charges")
+	check(result.views[0].events.filter(func(e): return e.kind=="draw").size()==4,"three bots and next human draw")
 	b.free()
 	await process_frame
