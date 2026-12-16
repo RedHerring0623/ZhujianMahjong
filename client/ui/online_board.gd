@@ -342,7 +342,7 @@ func _draw() -> void:
 		room_name = "扩展房 %s" % room.code
 	var title_text := "%s  ·  第 %d / %d 局" % [room_name,g.number,g.get("total_hands",3)]
 	if Phone.active:
-		Felt.phone_header(self,font,title_text,g.wildcard if g.stage=="play" else -1)
+		Felt.phone_header(self,font,title_text,g.wildcard if g.stage=="play" else -1,g.get("scoring_joker",0)<0)
 	else:
 		Art.label(self,font,Vector2(288,51),title_text,20,Art.DIM)
 	if g.stage != "play": return
@@ -389,7 +389,7 @@ func hint() -> String:
 		Round.Phase.REFORGE: return "点选最多 %d 张手牌，再确认变形"%g.get("reforge_limit",7)
 		Round.Phase.CONVERT: return "点击手牌或备战席的牌变为癞子" if Cards.find(_cards(g),"bench") != 0 else "选择一张手牌变为癞子"
 		Round.Phase.EXCHANGE: return "选择一张摸牌" if g.needs_draw else ("点击要换出的手牌" if pool_slot>=0 else ("先选换牌区，再选手牌" if Phone.active else "拖动手牌与换牌区的牌交换，或点击选牌"))
-		Round.Phase.STARGAZE: return Cards.title_for(_cards(g),"reorder","观星")+" · 排列牌墙顶"
+		Round.Phase.STARGAZE: return Stargaze.hint(Cards.find(_cards(g),"reorder"))
 	if not g.get("pair", []).is_empty():
 		return "点选两张手牌，一起打出" if g.get("supplement_for_pair", false) else "摸入%s、%s · 选两张打出" % [Tiles.title(g.pair[0]), Tiles.title(g.pair[1])]
 	return "点选手牌，再点同一张打出" if Phone.active else "轮到你出牌"
@@ -844,6 +844,7 @@ func _trade_panel() -> void:
 	var trade: Dictionary = g.trade
 	var id := int(trade.target)
 	var panel := CardPanel.new()
+	draft_panel = panel
 	panel.font = font
 	panel.online = true
 	panel.offers = trade.choices.duplicate()

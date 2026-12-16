@@ -1,0 +1,201 @@
+extends "test_draft.gd"
+
+# Drive real JSON through the referee and the same controls used by both
+# local rooms and online play. Only seat 0 is human.
+const Id = Cards.Id
+const Round = preload("res://game/round.gd")
+var actions := []
+var revision := 1
+var prefix := ""
+var checkpoint := ""
+
+func _run() -> void:
+	for mobile in [false,true]:
+		Phone.active = mobile
+		prefix = "phone" if mobile else "desktop"
+		await _opening()
+		await _double()
+		await _refresh_bonus()
+		await _trade()
+		await _post_pung()
+	print("Century JSON, reconnect and controls: %d checks, %d failures."%[checks,failures])
+	quit(int(failures>0))
+
+func _start(pool: Array, hand := 5) -> MatchState:
+	var state := MatchState.new()
+	state.game.augment_pools[0] = pool
+	state.game.powers[0].augment = pool[0]
+	state.game.number = hand-1
+	state.game.rng.seed = 152
+	state._start_hand()
+	return state
+
+func _board(state: MatchState) -> Board:
+	var b := Board.new()
+	revision = 1
+	actions.clear()
+	checkpoint = state.save()
+	b.size = Phone.BASE
+	b.settled_round = state.game.number
+	b.room = _json({"code":"TEST","rev":revision,"game":state.view(0),"members":MEMBERS})
+	b.play.connect(func(cmd): actions.append(cmd))
+	root.add_child(b)
+	b.set_process(false)
+	return b
+
+func _submit(b: Board, op: String) -> Dictionary:
+	check(actions.size()==1 and actions.front().op==op,"single "+op+" submitted")
+	if actions.is_empty(): return {}
+	var result := _step(checkpoint,actions.pop_front())
+	check(not result.has("error"),"referee accepts "+op+": "+str(result.get("error","")))
+	if result.has("error"): return {}
+	checkpoint = result.state
+	revision += 1
+	_present_move(b,result,revision)
+	var copy := MatchState.new()
+	check(copy.restore(checkpoint),"reconnect "+op)
+	var restored: Dictionary = _json(copy.view(0))
+	for key in ["hand","cards","progress","trade","suits","pledge","prepare","pair","rerolls","extra_slots","scoring_joker"]:
+		check(restored.get(key)==b.g.get(key),op+" same "+key+" on reconnect")
+	return result
+
+func _opening() -> void:
+	var state := _start([Id.DEEP_INK,Id.SEASON_POUCH,Id.FLAWLESS_JADE])
+	var b := _board(state)
+	await process_frame
+	_find_button(b.controls,"筒").pressed.emit()
+	var result := _submit(b,"choose_suit")
+	var panel := b.controls.get_node("AugmentDecision")
+	var seasons := panel.get_children().filter(func(n): return n is Button)
+	check(seasons.size()==4 and not result.views[1].has("suits"),"private season choice")
+	await _capture(prefix+"-seasons")
+	seasons[2].pressed.emit()
+	result = _submit(b,"choose_suit")
+	check(b.g.hand.size()==13 and b.g.pledge and not result.views[1].has("pledge"),"deal before private pledge")
+	await process_frame
+	var choice := b.controls.get_node("AugmentDecision")
+	for l in choice.get_children():
+		if l is Label: check(choice.panel.encloses(l.get_rect()),"entire pledge text fits "+str(l.get_rect()))
+	await _capture(prefix+"-pledge")
+	var original := int(b.g.wildcard)
+	_find_button(b.controls,"封印").pressed.emit()
+	result = _submit(b,"pledge")
+	check(b.g.scoring_joker==-1 and b.g.hand.size()==14 and b.g.actor==0,"natural tile scoring after pledge")
+	for seat in BOTS:
+		check(result.views[seat].scoring_joker==original and result.views[seat].revealed[0].is_empty(),"separate scoring and hidden hand")
+	await _capture(prefix+"-century")
+	_find_button(b.controls,"番型表").pressed.emit()
+	b.book._select(3)
+	await process_frame
+	await _capture(prefix+"-fans")
+	check(b.cancel_action() and b.g.hand.size()==14 and actions.is_empty(),"book closes without action")
+	b.free()
+	await process_frame
+
+func _double() -> void:
+	var state := _start([Id.HEROIC,Id.MOON_CUP,Id.CLEAR_SPRING])
+	var g := state.game
+	g.hands[0] = [0,1,2,3,4,5,6,7,8,15,16,29,32]
+	g.active_draws = 3
+	g.wall = [2,3,5,6,8]
+	g._draw(0)
+	var b := _board(state)
+	await process_frame
+	var stars: Board.Stargaze = b.controls.get_children().filter(func(n): return n is Board.Stargaze)[0]
+	check(stars.choose_one and stars.slots.size()==2,"two-card choice")
+	stars.slots[1].pressed.emit()
+	b.update_room(_json(b.room))
+	check(stars.selected==1,"wall choice survives same revision")
+	await _capture(prefix+"-moon")
+	_find_button(b.controls,"确认摸入").pressed.emit()
+	var result := _submit(b,"stargaze")
+	check(PackedInt32Array(b.g.pair)==PackedInt32Array([6,5]),"correct double draw after reorder")
+	for seat in BOTS:
+		var event: Dictionary = result.views[seat].events.back()
+		check(not event.has("tiles") and event.count==2 and result.views[seat].preview.is_empty(),"no leak of wall choice")
+	b.free()
+	await process_frame
+
+func _refresh_bonus() -> void:
+	var s := _start([Id.KEEN_EYE],1)
+	s.draft_data.plan = [0,2,1]
+	s.draft()
+	s.run_bots(BOTS)
+	var b := _board(s)
+	await process_frame
+	var panel := b.draft_panel
+	for i in 2:
+		var btn := panel.refresh_buttons[0]
+		check(btn.bonus==bool(i) and not btn.disabled,"extra refresh available only after first")
+		var before := panel.faces[0].card_id
+		btn.pressed.emit()
+		var result := _submit(b,"reroll")
+		if panel.flipping: await panel.faces[0].motion.finished
+		await process_frame
+		check(result.views[1].extra_slots.is_empty() and panel.faces[0].card_id!=before,"refresh visible to owner only")
+		if i==0: await _capture(prefix+"-extra")
+	check(panel.refresh_buttons[0].disabled and not panel.refresh_buttons[1].disabled,"bonus spent once")
+	b.free()
+	await process_frame
+
+func _trade() -> void:
+	var s := _start([Id.MONEY_TREE,Id.FLAWLESS_JADE,Id.STAR_SWAP],3)
+	s.game.phase = Round.Phase.FINISHED
+	s.game.result = "流局"
+	Round.Effects.finish(s.game)
+	s.run_bots(BOTS)
+	var b := _board(s)
+	await process_frame
+	var panel: Board.CardPanel = b.controls.get_child(0)
+	check(panel.faces.size()==2 and not panel.offers.has(Id.STAR_SWAP),"can only choose another owned card")
+	panel.faces[0].pressed.emit()
+	await panel.chosen
+	# A request that did not reach the server must not lock the draft.
+	b.retry_unconfirmed_pick()
+	check(b.controls.get_child(0)!=panel and not b.controls.get_child(0).selecting,"retry after lost redraft")
+	actions.clear()
+	panel = b.controls.get_child(0)
+	panel.faces[0].pressed.emit()
+	await panel.chosen
+	var result := _submit(b,"redraft")
+	panel = b.controls.get_child(0)
+	check(panel.faces.size()==3 and panel.offers.all(func(n):return Cards.CARDS[int(n)].tier==Cards.Tier.PRISMATIC),"three prismatic alternatives")
+	for seat in BOTS: check(not result.views[seat].has("trade"),"private trade")
+	await process_frame
+	await _capture(prefix+"-swap")
+	var incoming := int(panel.offers[1])
+	panel.faces[1].pressed.emit()
+	await panel.chosen
+	_submit(b,"replace")
+	check(b.g.cards[0]==incoming and not b.g.has("trade"),"new pool after one swap")
+	_find_button(b.controls,"继续下一局").pressed.emit()
+	_submit(b,"next")
+	check(b.g.number==4 and b.g.cards[0]==incoming,"carry new card to hand four")
+	b.free()
+	await process_frame
+
+func _post_pung() -> void:
+	var s := _start([Id.JADE_BAIT,Id.WORTH_WAITING,Id.QUICK_PUNG])
+	var g := s.game
+	g.wildcard = 33
+	g.hands[0] = [0,0,2,3,4,5,6,7,8,9,11,13,16]
+	g.turn = 3
+	g.offered = 0
+	g.rivers[3] = [0]
+	g.phase = Round.Phase.CLAIM
+	for seat in [1,2]: g.hands[seat] = [1,2,4,6,9,11,13,15,17,20,24,26,30]
+	var b := _board(s)
+	await process_frame
+	_find_button(b.controls,"碰").pressed.emit()
+	var result := _submit(b,"claim")
+	check(b.g.prepare.pung and not result.views[2].has("prepare"),"private post-pung action")
+	var panel := b.controls.get_node("AugmentDecision")
+	panel._pick(0)
+	panel._target(0)
+	await _capture(prefix+"-pung")
+	_find_button(panel,"确认使用").pressed.emit()
+	result = _submit(b,"prepare")
+	check(b.g.phase==Round.Phase.CONVERT and b.g.bonus==3 and b.g.hand.size()==11,"convert follows pair-making")
+	check(result.views[1].events.back().before.is_empty() and result.views[1].events.back().after.is_empty(),"hidden pair conversion")
+	b.free()
+	await process_frame

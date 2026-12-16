@@ -2,6 +2,7 @@ extends "res://ui/menu_style.gd"
 
 signal confirmed(order: Array)
 const HandTile = preload("res://ui/hand_tile.gd")
+const Cards = preload("res://game/augments.gd")
 const Tiles = preload("res://game/tiles.gd")
 
 var tiles: Array
@@ -11,6 +12,11 @@ var wildcard := -1
 var order: Array
 var slots: Array[HandTile] = []
 var selected := -1
+
+static func hint(id: int) -> String:
+	var name_text: String = Cards.CARDS.get(id,{}).get("title","观星")
+	var effect := Cards.trait_for(id,"reorder")
+	return name_text+(" · 选一张摸入" if effect.get("take_first",false) and effect.count==2 else " · 排列牌墙顶")
 
 func _ready() -> void:
 	super()

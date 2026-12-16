@@ -861,7 +861,7 @@ func _draw() -> void:
 	Felt.surround(self)
 	Felt.masthead(self,heading)
 	if Phone.active:
-		Felt.phone_header(self,font,"%s风圈 · 第 %d 局 · %s坐庄" % [Tiles.WINDS[game.round_wind()],game.number,SEATS[game.dealer]],game.wildcard)
+		Felt.phone_header(self,font,"%s风圈 · 第 %d 局 · %s坐庄" % [Tiles.WINDS[game.round_wind()],game.number,SEATS[game.dealer]],game.wildcard,game.scoring_wildcard(0)<0)
 	else:
 		Art.label(self, font, Vector2(294, 51), "标准场 · 每局结算" if normal_game == null else Augments.CARDS[game.augment].title, 18, Art.DIM)
 		if game.wildcard >= 0:
@@ -884,7 +884,7 @@ func _draw() -> void:
 	elif game.phase == Round.Phase.EXCHANGE:
 		status = Augments.CARDS[game.augment].title + " · 换牌中"
 	elif game.phase == Round.Phase.STARGAZE:
-		status = Augments.CARDS[game.augment].title+" · 排列牌墙顶"
+		status = Stargaze.hint(game.ability(0,"reorder"))
 	elif game.phase == Round.Phase.CARRY:
 		status = Augments.CARDS[game.augment].title+" · 留牌"
 	elif game.phase == Round.Phase.CONVERT:

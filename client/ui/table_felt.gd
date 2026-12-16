@@ -75,12 +75,12 @@ static func opponent(canvas: CanvasItem, font: Font, at: Vector2, title: String,
 		Ink.diamond(canvas,at+Vector2(0,17),3,Ink.GOLD)
 	Art.centered(canvas,font,area,title,pt,Ink.GOLD if active else Ink.PAPER)
 
-static func phone_header(canvas: CanvasItem, font: Font, title: String, wildcard: int) -> void:
+static func phone_header(canvas: CanvasItem, font: Font, title: String, wildcard: int, sealed := false) -> void:
 	var x := 280-Phone.extra
 	Art.label(canvas,font,Vector2(x,54),title,25,Ink.PAPER,347+Phone.extra)
 	if wildcard >= 0:
 		Art.face(canvas,Rect2(644,14,45,61),wildcard)
-		Art.label(canvas,font,Vector2(706,54),"癞子 · " + Tiles.title(wildcard),26,Ink.GOLD)
+		Art.label(canvas,font,Vector2(699,54),("封印 · " if sealed else "癞子 · ") + Tiles.title(wildcard),24,Ink.GOLD)
 
 static func prompts(canvas: CanvasItem, font: Font, last: String, hint: String, active: bool) -> void:
 	if Phone.active:

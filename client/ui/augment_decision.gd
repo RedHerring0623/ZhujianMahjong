@@ -123,11 +123,13 @@ func _button(caption: String, box: Rect2, action: Callable, primary := false) ->
 	return b
 
 func _label(caption: String, rect: Rect2, pt := 23, ink := Art.DIM) -> Label:
-	var l := label(self,caption,pt,ink)
+	var l := label(self,"",pt,ink)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.position = rect.position
 	l.size = rect.size
+	l.text = caption
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
@@ -166,16 +168,14 @@ func _rebuild() -> void:
 			var card := int(payload.card)
 			_label(Cards.CARDS[card].title+"  ·  已得 %d 番"%payload.bonus,Rect2(395,165,650,65),36,Ink.GOLD)
 			_button("返回",Rect2(1065,166,138,64),cancel)
-			var rule := _label(Art.keep_units(Cards.rule(card)),Rect2(245,258,950,86),23 if Phone.active else 21,Art.IVORY)
-			rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_label(Art.keep_units(Cards.rule(card)),Rect2(245,258,950,92),23 if Phone.active else 21,Art.IVORY)
 	queue_redraw()
 
 func _pledge() -> void:
 	var id := int(payload.effect_card)
 	var title: String = Cards.CARDS[id].title
 	_label(title+"  ·  本局选择",Rect2(258,146,924,70),36,Ink.GOLD)
-	var rule := _label(Art.keep_units(Cards.rule(id)),Rect2(150,253,1140,120),26,Art.IVORY)
-	rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(Art.keep_units(Cards.rule(id)),Rect2(150,253,1140,120),26,Art.IVORY)
 	_hand(Array(PackedInt32Array(payload.hand)),[],404,int(payload.wildcard))
 	for btn in get_children():
 		if btn is HandTile: btn.modulate = Color.WHITE
@@ -211,6 +211,9 @@ func _selection() -> void:
 func _faces(b: Button, faces: Array, width: int, wild := -1) -> void:
 	var step := width+3
 	var center := b.size/2-Vector2(0,2)
+	if operation=="suits" and faces.size()==1 and faces[0]>=34:
+		center.x -= 27
+		Art.centered(b,heading,Rect2(b.size.x-77,0,60,b.size.y),Tiles.title(faces[0]),35,Ink.GOLD)
 	var extent := Vector2(width,width*1.35)
 	for i in faces.size():
 		var area := Rect2(center+Vector2((i-(faces.size()-1)*0.5)*step,0)-extent/2,extent)
