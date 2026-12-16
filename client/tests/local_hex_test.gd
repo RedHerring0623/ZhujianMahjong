@@ -60,13 +60,15 @@ static func action_for(g: Dictionary) -> Dictionary:
 		Round.Phase.STARGAZE:
 			return {"op":"stargaze","tiles":range(g.preview.size())}
 		Round.Phase.REFORGE:
-			return {"op":"reforge","tiles":g.hand.slice(0,2)}
+			return {"op":"reforge","tiles":g.hand.slice(0,mini(2,g.get("reforge_limit",7)))}
 		Round.Phase.EXCHANGE:
 			return {"op":"swap","value":0} if g.needs_draw else {"op":"finish_exchange"}
 		Round.Phase.CONVERT:
 			return {"op":"convert","value":g.hand[0]}
 		Round.Phase.SUIT:
 			return {"op":"choose_suit","value":g.suits[0]}
+		Round.Phase.PLEDGE:
+			return {"op":"pledge","value":1,"card":g.effect_card}
 		Round.Phase.PREPARE:
 			return {"op":"skip_prepare"}
 		Round.Phase.SUPPLEMENT:
