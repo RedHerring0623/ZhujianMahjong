@@ -244,3 +244,88 @@ Use case: stylized-concept. Wide 2:1 cinematic painted backdrop of the inside of
 ```text
 Use case: stylized-concept. Make a beautiful wide 2:1 panoramic landscape background for an original 3D cinematic. A remote jade-green bamboo grove above a tranquil pool, in classical Chinese ink and watercolor with mineral pigments. Layer on layer of thin towering bamboo stalks receding into luminous emerald mist, distant bamboo and a few calligraphic branches and leaves at the edges, intense yellow-green sunlight filtering from the top right through the canopy. There is a small traditional Chinese pavilion with green-gray tiled roof and curved eaves far in the background on the left bank of the pool. Fine brushwork in black green, intricate bamboo leaves, glowing green mist. On the bottom edge a horizontal far bank of mossy rocks in deep shadow, and a few centimeters of still green water at their foot. Very low horizon. Mystical and calming. All color stays within a beautiful monochrome range of greens, from deep black-green to luminous pale yellow-green celadon light. It is only the distant background, leave the center open. No foreground objects, no human beings, no animals, no red, no orange, no typography or lettering, no borders, no UI, no game pieces. Wide 2:1 landscape.
 ```
+
+## 第 59 至 100 张海克斯的选卡插画
+
+用内置 imagegen 生成七张方形图集，按 WebP 质量 93 编码。每张按两列三行、从上到下逐行排列。每组使用下列提示词，再按顺序附上六个画面要求。
+
+```text
+Use case: stylized-concept. One SQUARE 1:1 texture atlas for an original Chinese fantasy mahjong game, exactly SIX independent full-bleed paintings arranged perfectly as TWO columns by THREE rows. Six equal horizontal landscape 3:2 panels meet precisely at 50 percent of width and 33.33 and 66.67 percent of height. NO grid lines, margins, gaps, borders, lettering, seals, characters, numerals, text, logos, watermarks or UI. Each painting has its own background to all edges, no crossing from panel to panel. Luxurious Chinese xianxia ink wash and fine gongbi on silk, dramatic flowing brush strokes, mineral colors, gold leaf and glowing gold motes, curling clouds, midnight petrol and deep jade at edges, soft ivory mist, dramatic backlight, jewel tone accents. One bold well defined central subject framed by airy expressive brushwork in each scene. Keep focal points inside central 70% of each cell, legible at small scale. Rich painterly texture, no photography or 3D. The six separate scenes in exact reading order:
+```
+
+### [cards16.webp](../client/assets/ink/cards16.webp)　59～64
+
+```text
+Top left: Small vermilion sailboat passing under one arch of a jade stone bridge, sunlit river.
+Top right: Two magpies and pink flowering plum forming a brilliant arch over a starry stream.
+Middle left: A warmly glowing mountain tavern under a dome of stars surrounded by a circle of glowing ancient standing stones under an eclipse.
+Middle right: Bustling festival of brilliant lanterns of five colors centered over a night market.
+Bottom left: Black stone ink well and single large calligraphy brush conjuring a blue ink mountain in mid air.
+Bottom right: Enormous luminous jade eastern dragon surges up through swirling gold and turquoise clouds.
+```
+
+### [cards17.webp](../client/assets/ink/cards17.webp)　65～70
+
+```text
+Top left: Hanging bronze wind chime with long vermilion ribbons stirred by green bamboo breeze.
+Top right: Three gleaming polished spheres, ruby emerald and pearl, orbiting a golden lotus.
+Middle left: Four white celestial tigers of wind racing together within a blue sky vortex.
+Middle right: Closed red wooden double doors on a quiet courtyard in jade rain.
+Bottom left: A white porcelain wine cup on a rocky ledge beneath enormous amber full moon.
+Bottom right: A lone cloaked traveler carrying a warm lantern up a snowy mountain path through pines.
+```
+
+### [cards18.webp](../client/assets/ink/cards18.webp)　71～76
+
+```text
+Top left: Crystal clear spring pouring from mossy stones into a transparent turquoise pool.
+Top right: Rough dark geode cracks open to reveal a heart of flawless glowing green jade.
+Middle left: Regal shimmering white circular jade disc with pure white center repelling black ink waves.
+Middle right: A large wooden mallet strikes a bronze bell with golden sound waves.
+Bottom left: A red clay brick transforming in midair into a delicate pale jade pendant.
+Bottom right: Towering red and gold lion dance head leaping between clouds and fireworks.
+```
+
+### [cards19.webp](../client/assets/ink/cards19.webp)　77～82
+
+```text
+Top left: Bright kingfisher bursting through golden dawn above reeds.
+Top right: A lone black-sailed junk boat racing over an enormous blue wave at dusk.
+Middle left: One crimson die with gold pips tumbling above a narrow high rope over a deep canyon.
+Middle right: Grand welcoming red mansion doors open on a warm banquet, two glowing lanterns.
+Bottom left: A young guest in dark blue robes crossing a moon gate into a jade courtyard.
+Bottom right: A magnificent glowing golden sun wheel above a Chinese imperial palace roof with richly textured tiles.
+```
+
+### [cards20.webp](../client/assets/ink/cards20.webp)　83～88
+
+```text
+Top left: White long-necked egret catching a fish in a turquoise stream.
+Top right: A luminous feather carried on a sweeping gust of wind through bamboo.
+Middle left: Two hands exchanging a lacquered red gift box tied with a gold bow.
+Middle right: A pair of craft tools and a carved jade seal on a carpenters bench, blank surfaces.
+Bottom left: Two gleaming interlocking golden rings among swirling red silk.
+Bottom right: An intricate mechanical globe of jade and gold with rainbow light spilling out.
+```
+
+### [cards21.webp](../client/assets/ink/cards21.webp)　89～94
+
+```text
+Top left: Ascending staircase of pale stone climbing between clouds towards morning light.
+Top right: Ancient ceramic wine jar with red cloth cap under flowering yellow osmanthus.
+Middle left: Mythical money tree loaded with gold coins, roots on a floating island.
+Middle right: Bright orange embers leaping off a glowing forge with anvil.
+Bottom left: A single red koi jumping up a high thundering waterfall.
+Bottom right: Glorious scarlet phoenix rising from glowing ashes with outstretched wings.
+```
+
+### [cards22.webp](../client/assets/ink/cards22.webp)　95～100
+
+```text
+Top left: A pair of blooming pink lotuses side by side over still water.
+Top right: A richly embroidered turquoise silk pouch overflowing with multicolored flower petals.
+Middle left: Fantastical giant bouquet of many glowing peonies in an ornate golden vase, royal purple mist.
+Middle right: A single golden eye with a pearl iris in a brilliant peacock feather floating on ripples.
+Bottom left: Three luminous ribbons of silver gold and violet becoming a single braided knot at night.
+Bottom right: A blue robed immortal on a high peak reaching to pluck a blazing golden star from a whirlpool galaxy.
+```

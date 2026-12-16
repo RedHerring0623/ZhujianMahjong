@@ -5,7 +5,11 @@ const CUSTOM := "res://assets/augments/custom/"
 const TIERS := ["silver","gold","prismatic"]
 const MAX_TITLE := 10
 const MAX_RULE := 88
-const INK_COUNT := 58
+const INK_COUNT := 100
+
+# Original 14 four-panel sheets, a final half-sheet, then six images per sheet.
+static func ink_sheet(number: int) -> int:
+	return 1+(number-1)/4 if number<=58 else 16+(number-59)/6
 
 static func valid_text(value: Variant, limit: int) -> bool:
 	if not value is String or value.strip_edges().is_empty() or value.length() > limit:

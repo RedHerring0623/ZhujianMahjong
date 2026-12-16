@@ -435,8 +435,8 @@ func _markdown() -> String:
 		counts[rank] += 1
 		var path: String = "augments/custom/"+row.icon
 		if Catalog.valid_ink(row.icon):
-			var slot := int(row.icon.trim_prefix("ink:"))-1
-			path = "ink/cards%d.webp" % (1+slot/4)
+			var number := int(row.icon.trim_prefix("ink:"))
+			path = "ink/cards%d.webp" % Catalog.ink_sheet(number)
 		table.append("| %02d | `%s` | %s | %s | [`%s`](../client/assets/%s) | `%s` | %s |" % [
 			row.id,row.key,_cell(row.title),Choice.RANK[rank],row.icon,path,row.color,_cell(row.rule)])
 	var header := "# 官方海克斯清单\n\n"
