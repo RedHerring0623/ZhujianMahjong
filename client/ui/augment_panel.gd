@@ -20,6 +20,9 @@ var online := false
 var local_draft := false
 var offers := []
 var rerolls := []
+var extra_slots := []
+var trade_title := ""
+var trade_hint := ""
 var faces: Array[Choice] = []
 var refresh_buttons: Array[Reroll] = []
 var waiting_slot := -1
@@ -75,11 +78,12 @@ func _button(caption: String, rect: Rect2, action: Callable, ink := Art.GOLD) ->
 func _build_choices() -> void:
 	faces.clear()
 	refresh_buttons.clear()
+	var heading := "选择海克斯" if trade_title.is_empty() else trade_title
 	if Phone.active:
-		_label("选择海克斯",Vector2(570,12),Vector2(300,59),43,Ink.PAPER)
+		_label(heading,Vector2(570,12),Vector2(300,59),43,Ink.PAPER)
 		status = _label("",Vector2(211,72),Vector2(1018,41),25,Art.IVORY)
 	else:
-		_label("选择海克斯", Vector2(570, 42), Vector2(300, 54), 39, Ink.PAPER)
+		_label(heading, Vector2(570, 42), Vector2(300, 54), 39, Ink.PAPER)
 		status = _label("", Vector2(270, 94), Vector2(900, 30), 17, Art.DIM)
 	if online:
 		update_ready(ready_count)
@@ -103,7 +107,9 @@ func _build_choices() -> void:
 		choice.position.x += (slot - (count - 1) * 0.5) * stride
 		faces.append(choice)
 	if online:
-		if offers.is_empty():
+		if not trade_title.is_empty():
+			_button("保留原卡",Rect2(579,794,282,78) if Phone.active else Rect2(607,770,226,64),func(): closed.emit())
+		elif offers.is_empty():
 			_label("已选好，等待其他玩家…", Vector2(400, 392), Vector2(640, 90), 28, Art.IVORY)
 		elif rerolls.size()==count:
 			for slot in count:
@@ -130,6 +136,9 @@ func _build_choices() -> void:
 
 func update_ready(count: int) -> void:
 	ready_count = count
+	if not trade_title.is_empty():
+		status.text = trade_hint
+		return
 	status.text = "第 %d 局　·　已选择 %d / 4" % [hand_number, ready_count]
 	if local_draft:
 		status.text = "第 %d / 5 局　·　选择一张加入本场" % hand_number
@@ -148,7 +157,7 @@ func _update_inputs() -> void:
 	for i in faces.size():
 		faces[i].disabled = locked
 		if i<refresh_buttons.size():
-			refresh_buttons[i].present(not rerolls[i],locked,i==waiting_slot,faces[i].accessibility_name)
+			refresh_buttons[i].present(not rerolls[i],locked,i==waiting_slot,faces[i].accessibility_name,i in extra_slots)
 
 func _request_reroll(slot: int) -> void:
 	if selecting or waiting_slot>=0 or not rerolls[slot]:

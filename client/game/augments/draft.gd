@@ -74,7 +74,8 @@ static func initial(g, offers := []) -> Dictionary:
 				if not shown.has(card):
 					shown.append(card)
 		seen.append(shown)
-	return {"plan":[],"seen":seen,"reserve":[[],[],[],[]],"spent":[[],[],[],[]]}
+	return {"plan":[],"seen":seen,"reserve":[[],[],[],[]],"spent":[[],[],[],[]],
+		"extra":[0,0,0,0],"trades":[{},{},{},{}]}
 
 static func _pool(ids: Array, tier: int, owned: Array, stacked: bool) -> Array:
 	var pool := []
@@ -83,7 +84,7 @@ static func _pool(ids: Array, tier: int, owned: Array, stacked: bool) -> Array:
 			pool.append(id)
 	return pool
 
-static func _queue(rng: RandomNumberGenerator, pool: Array, seen: Array) -> Array:
+static func _queue(rng: RandomNumberGenerator, pool: Array, seen: Array, count := SLOTS*2) -> Array:
 	var fresh := []
 	var repeats := []
 	for id in pool:
@@ -93,11 +94,12 @@ static func _queue(rng: RandomNumberGenerator, pool: Array, seen: Array) -> Arra
 			fresh.append(id)
 	var queue := []
 	for deck in [fresh,repeats]:
-		while not deck.is_empty() and queue.size()<SLOTS*2:
+		while not deck.is_empty() and queue.size()<count:
 			queue.append(deck.pop_at(rng.randi_range(0,deck.size()-1)))
 	return queue
 
 static func deal(g, ids: Array, stacked: bool, state: Dictionary) -> Array:
+	state.extra = [0,0,0,0]
 	if state.plan.is_empty():
 		state.plan = schedule(g.rng,settings())
 	var round_index := clampi(g.number,0,state.plan.size()-1)
@@ -115,7 +117,11 @@ static func deal(g, ids: Array, stacked: bool, state: Dictionary) -> Array:
 	var offers := []
 	for seat in 4:
 		var seen: Array = state.seen[seat]
-		var queue := _queue(g.rng,pools[seat],seen)
+		# acquired is intentionally absent in subsequent round states.
+		var bonus_card: int = g.ability(seat,"extra_reroll")
+		if stacked and bonus_card and g.powers[seat].abilities.get(bonus_card,{}).get("acquired",-1)==g.number:
+			state.extra[seat] = 1
+		var queue := _queue(g.rng,pools[seat],seen,SLOTS*2+state.extra[seat])
 		var choices := queue.slice(0,SLOTS)
 		offers.append(choices)
 		state.reserve[seat] = queue.slice(SLOTS)
@@ -128,11 +134,14 @@ static func deal(g, ids: Array, stacked: bool, state: Dictionary) -> Array:
 static func available(state: Dictionary, seat: int, choices: Array) -> Array:
 	var result := []
 	for slot in choices.size():
-		result.append(not state.spent[seat].has(slot))
+		result.append(not state.spent[seat].has(slot) or extra_slot(state,seat,slot))
 	return result
 
+static func extra_slot(state: Dictionary, seat: int, slot: int) -> bool:
+	return state.get("extra",[0,0,0,0])[seat]>0 and state.spent[seat].count(slot)==1
+
 static func reroll(g, ids: Array, stacked: bool, state: Dictionary, seat: int, choices: Array, slot: int) -> bool:
-	if slot<0 or slot>=choices.size() or slot>=SLOTS or state.spent[seat].has(slot):
+	if slot<0 or slot>=choices.size() or slot>=SLOTS or not available(state,seat,choices)[slot]:
 		return false
 	var seen: Array = state.seen[seat]
 	var queue: Array = state.reserve[seat]
@@ -145,9 +154,78 @@ static func reroll(g, ids: Array, stacked: bool, state: Dictionary, seat: int, c
 		if pool.is_empty():
 			return false
 		queue = _queue(g.rng,pool,seen)
+		state.reserve[seat] = queue
+	if extra_slot(state,seat,slot):
+		state.extra[seat] -= 1
 	var next: int = queue.pop_front()
 	choices[slot] = next
 	state.spent[seat].append(slot)
 	if not seen.has(next):
 		seen.append(next)
 	return true
+
+# A replacement is optional. Precompute each private set independently of
+# the live wall RNG. Only the offers for the selected outgoing card are sent.
+static func between(g, ids: Array, state: Dictionary, total: int) -> void:
+	if total<=3: return
+	if not state.has("trades"): state.trades = [{},{},{},{}]
+	for seat in 4:
+		if state.trades[seat].get("spent",false): continue
+		state.trades[seat] = {}
+		var owner: int = g.ability(seat,"redraft")
+		if not owner or g.number+1<Cards.trait_for(owner,"redraft").start or g.number>=total: continue
+		var cards: Array = g.cards_for(seat)
+		var offers := {}
+		for i in cards.size():
+			var old: int = cards[i]
+			if old==owner: continue
+			var keep := cards.duplicate()
+			keep.erase(old)
+			var pool := _pool(ids,Cards.CARDS[old].tier,keep,true)
+			pool = pool.filter(func(id): return id!=old and not Cards.has(id,"extra_reroll") and not Cards.has(id,"redraft"))
+			if pool.size()<SLOTS: continue
+			var private_rng := RandomNumberGenerator.new()
+			private_rng.seed = hash([g.rng.state,g.number,seat,i])
+			offers[old] = _queue(private_rng,pool,state.seen[seat],SLOTS)
+		if not offers.is_empty():
+			state.trades[seat] = {"owner":owner,"target":0,"offers":offers}
+
+static func trade_view(state: Dictionary, seat: int) -> Dictionary:
+	var trade: Dictionary = state.get("trades",[{},{},{},{}])[seat]
+	if not trade.has("offers"): return {}
+	return {"owner":trade.owner,"target":trade.target,
+		"choices":trade.offers[trade.target].duplicate() if trade.target else trade.offers.keys()}
+
+static func trade_card(g, state: Dictionary, seat: int, op: String, value: int) -> bool:
+	var view := trade_view(state,seat)
+	if view.is_empty() or op!=("replace" if view.target else "redraft"): return false
+	if value==-1:
+		state.trades[seat] = {}
+		return true
+	if not view.choices.has(value): return false
+	var owned: Array = g.augment_pools[seat]
+	if not owned.has(view.owner): return false
+	if not view.target:
+		if value==view.owner or not owned.has(value): return false
+		state.trades[seat].target = value
+		for id in state.trades[seat].offers[value]:
+			if not state.seen[seat].has(id): state.seen[seat].append(id)
+		return true
+	var old: int = view.target
+	var keep := owned.duplicate()
+	keep.erase(old)
+	if not owned.has(old) or old==view.owner or Cards.CARDS[value].tier!=Cards.CARDS[old].tier or not Cards.can_add(keep,value):
+		return false
+	owned[owned.find(old)] = value
+	var p: Dictionary = g.powers[seat]
+	p.abilities.erase(old)
+	p.item_waits.erase(old)
+	if p.augment==old:
+		p.item_wait = 0
+		p.augment = owned[0]
+	state.trades[seat] = {"spent":true,"incoming":value,"round":g.number}
+	return true
+
+static func incoming(state: Dictionary, seat: int, round_number: int) -> int:
+	var trade: Dictionary = state.get("trades",[{},{},{},{}])[seat]
+	return trade.get("incoming",0) if trade.get("round",-1)==round_number else 0

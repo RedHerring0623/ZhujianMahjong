@@ -141,7 +141,7 @@ func restore(data: String) -> bool:
 	return true
 
 func carry_options(seat: int) -> Array:
-	if not game.has_ability(seat,"carry"):
+	if not game.has_ability(seat,"carry") or Cards.has(Draft.incoming(draft_data,seat,game.number),"carry"):
 		return []
 	var pool: Array = game.hands[seat].duplicate()
 	for meld in game.melds[seat]:
@@ -185,6 +185,8 @@ func move(seat: int, cmd: Dictionary) -> bool:
 			_start_hand()
 		return true
 	if stage == "between":
+		if op in ["redraft","replace"] and not replies.has(seat):
+			return Draft.trade_card(game,draft_data,seat,op,value)
 		var pool := carry_options(seat)
 		if op != "next" or replies.has(seat) or (not tiles.is_empty() and (tiles.size()!=5 or not game._contains_tiles(pool,tiles))):
 			return false
@@ -271,6 +273,8 @@ func advance(bots: Array = []) -> Dictionary:
 	if game.phase == Round.Phase.FINISHED:
 		history.append(_hand_result())
 		stage = "finished" if game.number >= total_hands else "between"
+		if stage=="between":
+			Draft.between(game,_catalog(),draft_data,total_hands)
 		replies.clear()
 	return pending
 
@@ -302,6 +306,9 @@ func bot_command(seat: int) -> Dictionary:
 	if stage == "draft" and picked[seat] == -1:
 		return {"op":"pick","value":offers[seat][0]}
 	if stage == "between" and not replies.has(seat):
+		var trade := Draft.trade_view(draft_data,seat)
+		if not trade.is_empty() and (trade.target or game.number+1==total_hands):
+			return {"op":"replace" if trade.target else "redraft","value":trade.choices[0]}
 		var pool := carry_options(seat)
 		return {"op":"next","tiles":pool.slice(0,5) if pool.size() >= 5 else []}
 	if stage != "play":
@@ -359,6 +366,7 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 		v.number += 1
 		v.offers = offers[seat].duplicate() if picked[seat] == -1 else []
 		v.rerolls = Draft.available(draft_data,seat,v.offers)
+		v.extra_slots = range(v.offers.size()).filter(func(i): return Draft.extra_slot(draft_data,seat,i))
 		if picked[seat] >= 0:
 			if total_hands == 3: v.cards.clear()
 			v.cards.append(picked[seat])
@@ -373,6 +381,9 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 			"score":g.winning_score.duplicate()}
 		v.settlement.score.erase("options")
 		v.carry = carry_options(seat) if stage == "between" else []
+		if stage=="between" and not v.confirmed:
+			var trade := Draft.trade_view(draft_data,seat)
+			if not trade.is_empty(): v.trade = trade
 		return v
 	var power: Dictionary = g.powers[seat]
 	var choices: Array = []

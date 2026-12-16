@@ -206,6 +206,7 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 		for card in g.cards_for(seat):
 			if not p.abilities.has(card):
 				p.abilities[card] = _fresh()
+				p.abilities[card].acquired = g.number
 				_run(g,seat,card,"on_acquire",{})
 			_run(g,seat,card,"on_round_start",{})
 			var generated := []

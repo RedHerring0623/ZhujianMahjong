@@ -20,6 +20,8 @@ const TRIGGERS := ["if","every","limit","per_tile","max","scope","distinct"]
 const TILE_EVENTS := ["after_draw","on_discard","on_other_discard","on_chow","on_pung","on_kong",
 	"on_discard_claimed","on_win","on_item","on_meld"]
 const ACTIONS := {
+	"extra_reroll":[["on_draft"],[],[]],
+	"redraft":[["on_draft"],["start"],[]],
 	"preserve_suits":[["on_draft"],[],[]],
 	"pick":[["on_opening"],["mode"],["ranks"]],
 	"give_tiles":[["on_opening"],["tiles"],["animation","if"]],
@@ -67,7 +69,7 @@ const ACTIONS := {
 # These capabilities each control a single shared area or phase for their owner.
 const UNIQUE := ["carry","reforge","exchange","bench","final_exchange","reorder","double_draw",
 	"guided_draw","majority_draw","self_draw_only","choose_wildcard","recommend","reveal","chow_from",
-	"choose_tail","withdraw_listen","winning_draw","risk","inspect","reduce_wait","seal_wildcard","pass_lock"]
+	"choose_tail","withdraw_listen","winning_draw","risk","inspect","reduce_wait","seal_wildcard","pass_lock","redraft","extra_reroll"]
 const PREDICATES := ["wall_lt","wall_gte","round_gte","draw_gte","dealer","listening",
 	"self_draw","supplement","tile_suit","tile_rank","is_wildcard","winner","draw_game",
 	"flower_gte","meld_kind","kong_draw","rob_kong","counter_gte","counter_lt","own_item",
@@ -211,6 +213,8 @@ static func _validate(e: Variant) -> String:
 				if not integer(e.repeat,1,4): return "连续调整次数须在 1～4 之间"
 			"warning":
 				if not Catalog.valid_text(e.warning,24): return "使用提示需为 1～24 字"
+			"start":
+				if not integer(e.start,4,5): return "换卡须在第 4 或第 5 局开始"
 			"target":
 				if e.target not in ["self","others"]: return "冷却目标须为 self 或 others"
 			"pattern":

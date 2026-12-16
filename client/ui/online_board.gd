@@ -69,7 +69,9 @@ func update_room(value: Dictionary) -> void:
 	room = value
 	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree() and room.game.stage == "draft" and draft_panel.hand_number == int(room.game.number) and draft_panel.update_offers(room.game.offers,room.game.get("rerolls",[])):
 		g = room.game
+		draft_panel.extra_slots = Array(PackedInt32Array(g.get("extra_slots",[])))
 		draft_panel.update_ready(int(g.ready))
+		draft_panel._update_inputs()
 		return
 	if is_instance_valid(settlement) and (room.game.stage == "draft" or settled_round != int(room.game.number)):
 		_close_settlement()
@@ -84,6 +86,9 @@ func update_room(value: Dictionary) -> void:
 	if was_busy:
 		if bench_changed:
 			refresh()
+		return
+	if motion.actions_ready() and same_decision and room.game.stage=="between" and room.game.has("trade") and g.get("trade",{})==room.game.trade:
+		g = room.game
 		return
 	if motion.actions_ready() and same_decision and room.game.stage == "play":
 		g = room.game
@@ -404,6 +409,7 @@ func draft_controls() -> void:
 	panel.local_draft = room.get("local",false)
 	panel.offers = g.offers.duplicate()
 	panel.rerolls = g.get("rerolls",[]).duplicate()
+	panel.extra_slots = Array(PackedInt32Array(g.get("extra_slots",[])))
 	panel.ready_count = g.ready
 	panel.hand_number = g.number
 	for card in g.get("cards",[]):
@@ -833,6 +839,24 @@ func _last_payment() -> String:
 		details.append("%s %d番" % [key,last.details[key]])
 	return str(last.payment)+"　"+" · ".join(details)
 
+func _trade_panel() -> void:
+	var trade: Dictionary = g.trade
+	var id := int(trade.target)
+	var panel := CardPanel.new()
+	panel.font = font
+	panel.online = true
+	panel.offers = trade.choices.duplicate()
+	panel.trade_title = "选择替代卡" if id else "选择换出卡"
+	var prefix: String = Cards.CARDS[int(trade.owner)].title
+	if id:
+		panel.trade_hint = prefix+"　·　选一张同品质卡永久替换「"+Cards.CARDS[id].title+"」及其资源"
+	else:
+		panel.trade_hint = prefix+"　·　先点选要换出的卡，查看三张候选后仍可保留原卡"
+	var op := "replace" if id else "redraft"
+	panel.chosen.connect(func(value): send(op,value))
+	panel.closed.connect(func(): send(op,-1))
+	controls.add_child(panel)
+
 func _next_hand() -> Button:
 	var text := "继续下一局" if g.carry.is_empty() else ("跳过留牌" if selected.is_empty() else "带入五张")
 	var next := button(controls,text,send.bind("next",-1,-1,selected.map(func(i): return int(g.carry[i]))))
@@ -852,6 +876,9 @@ func score_controls() -> void:
 	if g.has("settlement") and settled_round != int(g.number):
 		_show_settlement()
 	if is_instance_valid(settlement):
+		return
+	if g.has("trade") and not g.get("confirmed",false):
+		_trade_panel()
 		return
 	var final_hand: bool = g.stage=="finished"
 	var title := "%d 局总决算" % g.get("total_hands",3) if final_hand else "第 %d 局结算" % g.number

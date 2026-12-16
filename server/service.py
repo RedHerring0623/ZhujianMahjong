@@ -263,7 +263,8 @@ def room_action(db, uid, route, body):
             raise Rejected("无效操作")
         for key in ("value","extra","card"):
             value = action.get(key,-1)
-            card_id = (key == "value" and action["op"] == "pick") or (key == "card" and action["op"] == "item")
+            card_id = ((key == "value" and action["op"] in {"pick", "redraft", "replace"}) or
+                       (key == "card" and action["op"] in {"item", "probe", "pledge"}))
             maximum = 100000 + 0x0fffffff if card_id and room["modset"] else 1000000
             if type(value) is not int or not -1000000 <= value <= maximum:
                 raise Rejected("无效选项")
