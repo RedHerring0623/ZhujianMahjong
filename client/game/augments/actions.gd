@@ -29,6 +29,11 @@ static func after_pung(g) -> void:
 static func next_opening(g) -> void:
 	while not g.opening_queue.is_empty() and g.opening_queue[0].size()==3:
 		var entry: Array = g.opening_queue.pop_front()
+		if entry[2]=="pledge":
+			g.effect_seat = entry[0]
+			g.effect_card = entry[1]
+			g.phase = g.Phase.PLEDGE
+			return
 		if not Edits.preparations(g,entry[0],entry[1]).is_empty():
 			g.effect_seat = entry[0]
 			g.effect_card = entry[1]

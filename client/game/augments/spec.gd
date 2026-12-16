@@ -36,11 +36,14 @@ const ACTIONS := {
 	"guided_draw":[["before_draw"],[],[]],
 	"majority_draw":[["before_draw"],["draws"],[]],
 	"replace_suit":[["on_receive"],["suit"],[]],
-	"self_draw_only":[["on_claim"],[],[]],
+	"pledge":[["after_deal"],["name"],[]],
+	"seal_wildcard":[["on_claim"],[],["if"]],
+	"deny_win":[["on_claim"],[],["if"]],
+	"self_draw_only":[["on_claim"],[],["if"]],
 	"chow_from":[["on_claim"],["from"],["limit"]],
 	"choose_wildcard":[["on_pung"],[],[]],
 	"random_wildcard":[["on_discard_claimed","after_deal","after_draw","on_pung","on_chow"],[],["if","every","limit"]],
-	"item":[["before_discard"],["kind","name","cooldown"],["if","limit","cost","modes","mode_if","mode_cost","replay","drawn_only","unique_target"]],
+	"item":[["before_discard"],["kind","name","cooldown"],["if","limit","cost","modes","mode_if","mode_cost","warning","replay","drawn_only","unique_target"]],
 	"prepare":[["after_deal","on_pung"],["kind","name"],["count","cost","if","every","limit","repeat"]],
 	"choose_tail":[["on_kong"],["count"],[]],
 	"withdraw_listen":[["before_discard"],["limit"],[]],
@@ -63,13 +66,13 @@ const ACTIONS := {
 # These capabilities each control a single shared area or phase for their owner.
 const UNIQUE := ["carry","reforge","exchange","bench","final_exchange","reorder","double_draw",
 	"guided_draw","majority_draw","self_draw_only","choose_wildcard","recommend","reveal","chow_from",
-	"choose_tail","withdraw_listen","winning_draw","risk","inspect","reduce_wait"]
+	"choose_tail","withdraw_listen","winning_draw","risk","inspect","reduce_wait","seal_wildcard"]
 const PREDICATES := ["wall_lt","wall_gte","round_gte","draw_gte","dealer","listening",
 	"self_draw","supplement","tile_suit","tile_rank","is_wildcard","winner","draw_game",
 	"flower_gte","meld_kind","kong_draw","rob_kong","counter_gte","counter_lt","own_item",
 	"draw_lt","draw_in","closed","fan_any","fan_all","wildcards_gte","wildcards_lt","seat_wind",
 	"last_winner","higher_scores","tier_count","source_dealer","source_offset","flower_group",
-	"meld_in","tile_kind","manual","pair_count","chosen_flush","chosen_suit","chosen_flower"]
+	"meld_in","tile_kind","manual","pair_count","chosen_flush","chosen_suit","chosen_flower","accepted","passed_draw_gte","passed_draw_lt"]
 
 static func integer(value: Variant, low: int, high: int) -> bool:
 	return (value is int or value is float) and value >= low and value <= high and int(value) == value
@@ -122,6 +125,8 @@ static func _condition(event: String, conditions: Variant) -> String:
 			return "manual 仅用于 on_discard"
 		if key=="chosen_flower" and event not in FLOWER_EVENTS:
 			return "chosen_flower 仅用于收花事件"
+		if key=="accepted" and event not in ["on_claim","on_win","before_discard","before_draw","after_draw","on_listen","on_discard","on_item","on_round_end"]:
+			return "accepted 只用于立约之后"
 		if key == "supplement" and event != "after_draw":
 			return "supplement 仅用于 after_draw"
 		if key == "own_item" and event != "on_item":
@@ -155,7 +160,7 @@ static func _condition(event: String, conditions: Variant) -> String:
 		elif key == "meld_kind":
 			if event not in ["on_meld","on_kong","on_other_meld"] or value not in MELDS:
 				return "meld_kind 需配合副露事件"
-		elif key in ["wall_lt","wall_gte","round_gte","draw_gte","draw_lt","flower_gte","wildcards_gte","wildcards_lt"]:
+		elif key in ["wall_lt","wall_gte","round_gte","draw_gte","draw_lt","passed_draw_lt","passed_draw_gte","flower_gte","wildcards_gte","wildcards_lt"]:
 			if not integer(value,0,144):
 				return key+" 必须为 0～144 的整数"
 		elif not value is bool:
@@ -203,6 +208,8 @@ static func _validate(e: Variant) -> String:
 						return "操作费用无效或与公共费用重复"
 			"repeat":
 				if not integer(e.repeat,1,4): return "连续调整次数须在 1～4 之间"
+			"warning":
+				if not Catalog.valid_text(e.warning,24): return "使用提示需为 1～24 字"
 			"target":
 				if e.target not in ["self","others"]: return "冷却目标须为 self 或 others"
 			"pattern":
@@ -265,6 +272,7 @@ static func _validate(e: Variant) -> String:
 	if e.action == "item":
 		if (e.kind=="choice") != e.has("modes") or (e.kind!="choice" and (e.has("drawn_only") or e.has("unique_target"))):
 			return "可选操作只用于 choice 道具且须指定 modes"
+		if e.has("warning") and e.kind!="choice": return "使用提示仅支持 choice 道具"
 		if e.has("replay") and (e.kind!="choice" or e.modes.size()!=1 or not e.has("limit") or e.has("mode_cost") or e.has("mode_if") or e.has("unique_target") or e.has("drawn_only")):
 			return "复用道具应限次并只提供一种不带独立费用或限制的基础操作"
 		if e.cooldown==0 and (not e.has("limit") or e.kind!="choice" or not e.modes.all(func(m): return m in ["added","concealed"])):
@@ -353,7 +361,10 @@ static func compile_rules(effects: Variant) -> Dictionary:
 			"collect_lines":
 				effect.lines = effect.lines.map(func(line): return Array(PackedInt32Array(line)))
 			"self_draw_only":
-				conflicts.append("needs_claim")
+				if effect.get("if",{}).is_empty(): conflicts.append("needs_claim")
+			"deny_win":
+				if effect.get("if",{}).has("passed_draw_gte"):
+					conflicts.append("final_exchange")
 			"give_tiles":
 				slots += effect.tiles.size()
 				jokers += effect.tiles.count("wildcard")
@@ -377,6 +388,8 @@ static func compile_rules(effects: Variant) -> Dictionary:
 				conflicts.append("replace%d" % effect.suit)
 	for e in effects:
 		var condition: Dictionary = e.get("if",{})
+		if (condition.has("accepted") or e.get("mode_if",{}).values().any(func(c): return c.has("accepted"))) and not traits.has("pledge"):
+			return {"error":"判断立约结果需提供 pledge"}
 		if (condition.has("chosen_flush") or condition.has("chosen_suit") or "to_suit" in e.get("modes",[])) and traits.get("pick",{}).get("mode")!="suit":
 			return {"error":"判断已选花色须先提供选门能力"}
 		if condition.has("chosen_flower") and traits.get("pick",{}).get("mode")!="season":
@@ -398,7 +411,7 @@ static func compile_rules(effects: Variant) -> Dictionary:
 			return {"error":"局末清空需使用整场计数"}
 	if counters.size() > 3:
 		return {"error":"每张卡最多使用三个计数"}
-	if slots > 13 or locks > 10 or (traits.has("self_draw_only") and tags.has("needs_claim")):
+	if slots > 13 or locks > 10 or (conflicts.has("needs_claim") and tags.has("needs_claim")):
 		return {"error":"起手位、锁牌数量或应牌条件冲突"}
 	if jokers > MAX_GIFT_JOKERS:
 		return {"error":"起手最多指定两张癞子"}

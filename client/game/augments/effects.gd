@@ -125,6 +125,9 @@ static func progress_for(owned, p: Dictionary) -> Dictionary:
 		if not Cards.CARDS.has(id):
 			continue
 		var lines := PackedStringArray()
+		var ability: Dictionary = p.get("abilities",{}).get(id,{})
+		if ability.has("accepted"):
+			lines.append("已"+Cards.trait_for(id,"pledge").name if ability.accepted else "已放弃")
 		if p.get("picks",{}).has(id):
 			var selected: int = p.picks[id]
 			lines.append("已选"+(["万","筒","条"][selected] if selected<3 else ["春","夏","秋","冬"][selected-34]))
@@ -241,6 +244,11 @@ static func opening(g, carried: Array, gifts: Array, events: Array) -> void:
 		for card in g.cards_for(seat):
 			if Cards.has(card,"prepare"):
 				g.opening_queue.append([seat,card,"prepare"])
+	# The owner sees the fully adjusted hand before making a binding decision.
+	for seat in 4:
+		for card in g.cards_for(seat):
+			if Cards.has(card,"pledge"):
+				g.opening_queue.append([seat,card,"pledge"])
 
 static func _higher_scores(g, seat: int) -> int:
 	return g.opening_scores.filter(func(n): return n>g.opening_scores[seat]).size()
@@ -265,6 +273,12 @@ static func matches(g, seat: int, conditions: Dictionary, info: Dictionary, card
 				for name in value:
 					if (counter(g.powers[seat],card,name) >= value[name]) != (key=="counter_gte"):
 						return false
+			"accepted":
+				if g.powers[seat].abilities.get(card,{}).get("accepted")!=value: return false
+			"passed_draw_gte":
+				if g.powers[seat].get("last_discard_draw",0)<value: return false
+			"passed_draw_lt":
+				if g.powers[seat].get("last_discard_draw",0)>=value: return false
 			"chosen_suit":
 				if (int(info.tile)/9==g.powers[seat].picks.get(card,-1))!=value: return false
 			"chosen_flush":
@@ -375,9 +389,17 @@ static func _collect(p: Dictionary, card: int, e: Dictionary, tiles: Array) -> v
 	state.round_bonus += gained
 	p.bonus += gained
 
+# Registered passives may switch on mid-hand, including after an item use.
+static func active(g, seat: int, action: String) -> bool:
+	for id in g.cards_for(seat):
+		var e := Cards.trait_for(id,action)
+		if not e.is_empty() and matches(g,seat,e.get("if",{}),{},id):
+			return true
+	return false
+
 static func dangerous(g, seat: int, face: int) -> bool:
 	for other in 4:
-		if seat!=other and not g.has_ability(other,"self_draw_only") and Scoring.completes(g.hands[other],g.melds[other],g.wildcard,face,false):
+		if seat!=other and g.may_claim_win(other) and Scoring.completes(g.hands[other],g.melds[other],g.scoring_wildcard(other),face,false):
 			return true
 	return false
 
@@ -481,6 +503,7 @@ static func _trigger(g, seat: int, card: int, e: Dictionary, info: Dictionary) -
 
 static func discard(g, tiles: Array, declared: bool) -> void:
 	var info := {"tiles":tiles,"tile":tiles[0],"manual":declared or not g.listening(g.turn)}
+	g.powers[g.turn].last_discard_draw = g.powers[g.turn].active_draws
 	g.powers[g.turn].probes.clear()
 	g.powers[g.turn].inspected.clear()
 	g.powers[g.turn].active_pickup = false

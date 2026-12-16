@@ -80,7 +80,7 @@ func _board(seat: int) -> Dictionary:
 	return {"seat_cards":seat_cards,"listening":game.listening(seat),"item_waits":waits,"progress":Round.Effects.progress(game,seat),"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
 		"hand":game.hands[seat],"counts":game.hands.map(func(h): return h.size()),
 		"rivers":game.rivers,"guarded":game.powers.map(func(p): return p.guarded),"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
-		"wildcard":game.wildcard,"wall":game.wall.size(),"last":game.last_play,
+		"wildcard":game.wildcard,"scoring_joker":game.scoring_wildcard(seat),"wall":game.wall.size(),"last":game.last_play,
 		"last_river_seat":game.last_river_seat,"turn":game.turn,"actor":actor,"phase":game.phase,
 		"drawn":game.drawn if own_draw else -1,"pair":game.double_draws if own_draw else [],
 		"supplement_for_pair":own_draw and game.supplement_for_pair,"card":power.augment,
@@ -201,7 +201,7 @@ func move(seat: int, cmd: Dictionary) -> bool:
 	if op == "bench":
 		return game.set_bench(value,extra,seat)
 	var id := int(cmd.get("card",-1))
-	if op in ["choose_suit","prepare","skip_prepare","supplement","probe","guard","withdraw","continue_listen"] or (op=="item" and Cards.item_kind(id)=="choice"):
+	if op in ["choose_suit","pledge","prepare","skip_prepare","supplement","probe","guard","withdraw","continue_listen"] or (op=="item" and Cards.item_kind(id)=="choice"):
 		return Round.Decisions.act(game,seat,op,value,extra,tiles,id)
 	if game.listening(seat) and game.phase == Round.Phase.DISCARD and game.turn == seat:
 		if op == "skip_win":
@@ -306,7 +306,7 @@ func bot_command(seat: int) -> Dictionary:
 		return {"op":"next","tiles":pool.slice(0,5) if pool.size() >= 5 else []}
 	if stage != "play":
 		return {}
-	if game.phase in [Round.Phase.SUIT,Round.Phase.PREPARE,Round.Phase.SUPPLEMENT]:
+	if game.phase in [Round.Phase.SUIT,Round.Phase.PLEDGE,Round.Phase.PREPARE,Round.Phase.SUPPLEMENT]:
 		return DecisionBot.mandatory(game,seat)
 	if game.phase in [Round.Phase.REFORGE, Round.Phase.EXCHANGE]:
 		if game.effect_seat != seat:

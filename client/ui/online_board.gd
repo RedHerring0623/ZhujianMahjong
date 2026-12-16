@@ -343,7 +343,7 @@ func _draw() -> void:
 	if g.stage != "play": return
 	if not Phone.active:
 		Art.face(self,Rect2(1132,17,32,43),g.wildcard)
-		Art.label(self,font,Vector2(1179,51),"癞子 · "+Tiles.title(g.wildcard),20,Art.IVORY)
+		Art.label(self,font,Vector2(1179,51),("封印 · " if g.get("scoring_joker",g.wildcard)<0 else "癞子 · ")+Tiles.title(g.wildcard),20,Art.IVORY)
 	if motion.actions_ready() and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE:
 		felt.surface(self)
 	else:
@@ -377,6 +377,7 @@ func hint() -> String:
 	if g.has("risk"): return Decision.risk_hint(g.risk)
 	match int(g.phase):
 		Round.Phase.SUIT: return "请选择季节" if not g.get("suits",[]).is_empty() and g.suits[0]>=34 else "请选择起手花色"
+		Round.Phase.PLEDGE: return "请决定本局是否立约"
 		Round.Phase.PREPARE: return "请选择碰后调整或跳过" if g.get("meld_discard",false) else "请选择起手调整或跳过"
 		Round.Phase.SUPPLEMENT: return "请选择杠后补牌"
 		Round.Phase.REFORGE: return "点选最多 %d 张手牌，再确认变形"%g.get("reforge_limit",7)
@@ -503,7 +504,7 @@ func table_controls() -> void:
 	if picking_win:
 		win_picker()
 		return
-	if g.actor==g.seat and (g.has("suits") or g.has("tail") or g.has("prepare")):
+	if g.actor==g.seat and (g.has("suits") or g.has("tail") or g.has("prepare") or g.has("pledge")):
 		_make_hand(false)
 		Decision.pending(controls,g,play.emit)
 		return

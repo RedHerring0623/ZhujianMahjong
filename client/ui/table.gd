@@ -275,7 +275,7 @@ func _process(delta: float) -> void:
 		return
 	if motion.kind() != Motion.Kind.IDLE or game.phase == Round.Phase.FINISHED:
 		return
-	if tray.inline_active() or game.phase in [Round.Phase.CONVERT,Round.Phase.SUIT,Round.Phase.PREPARE,Round.Phase.SUPPLEMENT]:
+	if tray.inline_active() or game.phase in [Round.Phase.CONVERT,Round.Phase.SUIT,Round.Phase.PLEDGE,Round.Phase.PREPARE,Round.Phase.SUPPLEMENT]:
 		return
 	if game.phase == Round.Phase.STARGAZE:
 		if game.turn != 0:
@@ -360,7 +360,7 @@ func _open_listen(choices: Array) -> void:
 		if game.can_see_hand(0,seat):
 			revealed[seat] = game.hands[seat]
 	var view := {"seat":0,"hand":game.hands[0],"melds":game.melds,"rivers":game.rivers,"revealed":revealed,
-		"dealer":game.dealer,"number":game.number,"wildcard":game.wildcard,"locks":game.locked_tiles,"meld_discard":game.meld_discard}
+		"dealer":game.dealer,"number":game.number,"wildcard":game.wildcard,"scoring_joker":game.scoring_wildcard(0),"locks":game.locked_tiles,"meld_discard":game.meld_discard}
 	var picker := ListenPicker.new()
 	controls.add_child(picker)
 	picker.start(view,choices,_right_draws(),font,_play_listen_tiles.bind(true))
@@ -865,7 +865,7 @@ func _draw() -> void:
 		Art.label(self, font, Vector2(294, 51), "标准场 · 每局结算" if normal_game == null else Augments.CARDS[game.augment].title, 18, Art.DIM)
 		if game.wildcard >= 0:
 			Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
-			Art.label(self, font, Vector2(560, 50), "本局癞子 · " + Tiles.title(game.wildcard), 19, Art.GOLD)
+			Art.label(self, font, Vector2(560, 50), ("已封印 · " if game.scoring_wildcard(0)<0 else "本局癞子 · ") + Tiles.title(game.wildcard), 19, Art.GOLD)
 		Art.label(self, font, Vector2(874, 51), "%s风圈 · 第 %02d 局  /  %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 267, HORIZONTAL_ALIGNMENT_RIGHT)
 	if motion.actions_ready() and tray.inline_active():
 		felt.surface(self)

@@ -211,10 +211,11 @@ protected:
 public:
     // Each legal discard yields the shortest reachable distance and a 34-bit
     // mask of faces that shorten it. Stock is the viewer's unseen population.
+    // The planner and the scorer both use -1 for a natural-only hand.
     static Dictionary discard_routes(const PackedInt32Array &hand, const PackedInt32Array &unseen,
             const PackedInt32Array &fixed, int joker, int melds, bool has_chow) {
         if (hand.size() != 34 || unseen.size() != 34 || fixed.size() != 34 ||
-                joker < 0 || joker >= 34 || melds < 0 || melds > 4) return {};
+                joker < -1 || joker >= 34 || melds < 0 || melds > 4) return {};
         guided::Counts h{}, w{}, f{};
         int tiles = 0;
         for (int t = 0; t < 34; ++t) {
@@ -222,7 +223,7 @@ public:
             if (h[t] < 0 || h[t] > 14 || w[t] < 0 || w[t] > 4 || f[t] < 0 || f[t] > 4) return {};
             tiles += h[t];
         }
-        if (tiles != 14 - 3 * melds || h[joker] + w[joker] > 4) return {};
+        if (tiles != 14 - 3 * melds || (joker >= 0 && h[joker] + w[joker] > 4)) return {};
         guided::Planner planner(h, w, f, joker, melds, has_chow);
         Dictionary result;
         for (int t = 0; t < 34; ++t) {
@@ -240,7 +241,7 @@ public:
     }
     static PackedInt32Array guided_pools(const PackedInt32Array &hand, const PackedInt32Array &stock,
             const PackedInt32Array &fixed, int joker, int melds, bool has_chow) {
-        if (hand.size() != 34 || stock.size() != 34 || fixed.size() != 34 || joker < 0 || joker >= 34 ||
+        if (hand.size() != 34 || stock.size() != 34 || fixed.size() != 34 || joker < -1 || joker >= 34 ||
             melds < 0 || melds > 4) return {};
         guided::Counts h{}, w{}, f{};
         int tiles = 0;
@@ -252,7 +253,7 @@ public:
             f[t] = fixed[t];
             tiles += h[t];
         }
-        if (tiles != 13 - 3*melds || h[joker] + w[joker] > 4) return {};
+        if (tiles != 13 - 3*melds || (joker >= 0 && h[joker] + w[joker] > 4)) return {};
         guided::Mask advances = 0;
         auto classes = guided::Planner(h, w, f, joker, melds, has_chow).classify(advances);
         PackedInt32Array result;

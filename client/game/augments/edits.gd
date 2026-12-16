@@ -130,7 +130,7 @@ static func context(g, seat: int, card: int, opening := false) -> Dictionary:
 	for group in g.melds[seat]:
 		for face in group.tiles:
 			counts[face] += 1
-		if can_kong and group.kind=="pung" and not g.has_ability(seat,"self_draw_only"):
+		if can_kong and group.kind=="pung" and not g.claims_blocked(seat):
 			added.append(group.tiles[0])
 	if can_kong:
 		for face in 34:

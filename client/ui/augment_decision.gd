@@ -64,7 +64,7 @@ static func connect_item(bar, parent: Control, board: Dictionary, callback: Call
 	bar.toggle.text += " · 暂无目标"
 
 static func pending(parent: Control, data: Dictionary, callback: Callable) -> bool:
-	for kind in ["suits","tail","prepare"]:
+	for kind in ["suits","tail","prepare","pledge"]:
 		if data.has(kind):
 			open(parent,kind,data.prepare if kind=="prepare" else data,callback)
 			return true
@@ -102,7 +102,7 @@ func _ready() -> void:
 	_rebuild()
 
 func cancel() -> bool:
-	if operation in ["suits","tail","prepare"]:
+	if operation in ["suits","tail","prepare","pledge"]:
 		if not chosen.is_empty() or target>=0:
 			_select_mode(mode)
 			return true
@@ -150,6 +150,9 @@ func _rebuild() -> void:
 		remove_child(child)
 		child.queue_free()
 	match operation:
+		"pledge":
+			panel = Rect2(64,127,1312,630)
+			_pledge()
 		"suits","tail":
 			panel = Rect2(302,240,836,366)
 			_selection()
@@ -166,6 +169,19 @@ func _rebuild() -> void:
 			var rule := _label(Art.keep_units(Cards.rule(card)),Rect2(245,258,950,86),23 if Phone.active else 21,Art.IVORY)
 			rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	queue_redraw()
+
+func _pledge() -> void:
+	var id := int(payload.effect_card)
+	var title: String = Cards.CARDS[id].title
+	_label(title+"  ·  本局选择",Rect2(258,146,924,70),36,Ink.GOLD)
+	var rule := _label(Art.keep_units(Cards.rule(id)),Rect2(150,253,1140,120),26,Art.IVORY)
+	rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hand(Array(PackedInt32Array(payload.hand)),[],404,int(payload.wildcard))
+	for btn in get_children():
+		if btn is HandTile: btn.modulate = Color.WHITE
+	_label("确认后本局不能反悔",Rect2(250,545,940,46),22)
+	_button("本局放弃",Rect2(386,619,292,84),submit.bind({"op":"pledge","value":0,"card":id}))
+	_button(Cards.trait_for(id,"pledge").name,Rect2(759,619,292,84),submit.bind({"op":"pledge","value":1,"card":id}),true)
 
 func _selection() -> void:
 	var suit := operation=="suits"
@@ -309,7 +325,9 @@ func _edit() -> void:
 		_button("取消",Rect2(1165,102,171,65),cancel)
 	var count := str(action.max) if action.min==action.max else "%d 至 %d"%[action.min,action.max]
 	var instruction := "选 %s 张手牌，再选目标牌面"%count
-	if payload.get("pung",false):
+	if not opening and Cards.trait_for(card,"item").has("warning"):
+		instruction += "  ·  "+Cards.trait_for(card,"item").warning
+	elif payload.get("pung",false):
 		instruction = "碰牌后调整  ·  "+instruction
 	elif opening and payload.get("remaining",0)>0:
 		instruction += "，还可调整 %d 张"%payload.remaining

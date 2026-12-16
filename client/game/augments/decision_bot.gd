@@ -28,6 +28,10 @@ static func mandatory(g, seat: int) -> Dictionary:
 				best_score = priority
 				best = suit
 		return {"op":"choose_suit","value":best}
+	if data.has("pledge"):
+		var id: int = data.effect_card
+		var accept: bool = not Cards.has(id,"seal_wildcard") or not g.hands[seat].has(g.wildcard)
+		return {"op":"pledge","card":id,"value":int(accept)}
 	if data.has("prepare"):
 		var cmd := edit(g,seat,data.prepare)
 		return {"op":"skip_prepare"} if cmd.is_empty() else cmd
@@ -38,9 +42,9 @@ static func mandatory(g, seat: int) -> Dictionary:
 			var face: int = data.tail[i]
 			var score := 2.0
 			if face<34:
-				if Scoring.completes(g.hands[seat],g.melds[seat],g.wildcard,face,true):
+				if Scoring.completes(g.hands[seat],g.melds[seat],g.scoring_wildcard(seat),face,true):
 					return {"op":"supplement","value":i}
-				score = _value(face,Tiles.counts(g.hands[seat]),g.wildcard)
+				score = _value(face,Tiles.counts(g.hands[seat]),g.scoring_wildcard(seat))
 			if score>rating:
 				best = i
 				rating = score
@@ -64,7 +68,7 @@ static func _can_win(g, seat: int, hand: Array) -> bool:
 	if not g.double_draws.is_empty():
 		return false # The standard double-draw scorer will try both next.
 	var face: int = hand.back()
-	return Scoring.completes(hand.slice(0,-1),g.melds[seat],g.wildcard,face,true)
+	return Scoring.completes(hand.slice(0,-1),g.melds[seat],g.scoring_wildcard(seat),face,true)
 
 static func edit(g, seat: int, data: Dictionary) -> Dictionary:
 	if data.is_empty() or data.sources.is_empty():
@@ -72,7 +76,7 @@ static func edit(g, seat: int, data: Dictionary) -> Dictionary:
 	var hand: Array = data.hand
 	var counts := Tiles.counts(hand)
 	var order: Array = data.sources.duplicate()
-	order.sort_custom(func(a,b): return _value(hand[a],counts,g.wildcard)<_value(hand[b],counts,g.wildcard))
+	order.sort_custom(func(a,b): return _value(hand[a],counts,g.scoring_wildcard(seat))<_value(hand[b],counts,g.scoring_wildcard(seat)))
 	var best := {}
 	var rating := 0.0
 	for mode in data.modes.size():
@@ -88,14 +92,14 @@ static func edit(g, seat: int, data: Dictionary) -> Dictionary:
 					left[hand[idx]] -= 1
 				var baseline := 0.0
 				for idx in indices:
-					baseline += _value(hand[idx],left,g.wildcard)
+					baseline += _value(hand[idx],left,g.scoring_wildcard(seat))
 				for option in candidates.size():
 					var after: Array = candidates[option]
 					var candidate := hand.duplicate()
 					var score := -baseline
 					for i in indices.size():
 						candidate[indices[i]] = after[i]
-						score += _value(after[i],left,g.wildcard)
+						score += _value(after[i],left,g.scoring_wildcard(seat))
 					if m.kind in ["added","concealed"]:
 						score += 9.0
 					elif m.kind=="sequence":

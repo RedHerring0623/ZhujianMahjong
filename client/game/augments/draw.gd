@@ -62,7 +62,7 @@ static func winning_index(g, seat: int) -> int:
 		if face>=34 or replacement_card(g,seat,face):
 			continue
 		if not possible.has(face):
-			possible[face] = g.Scoring.completes(g.hands[seat],g.melds[seat],g.wildcard,face,true)
+			possible[face] = g.Scoring.completes(g.hands[seat],g.melds[seat],g.scoring_wildcard(seat),face,true)
 		if possible[face]:
 			indices.append(i)
 	return -1 if indices.is_empty() else indices[g.rng.randi_range(0,indices.size()-1)]
@@ -141,7 +141,7 @@ static func select_guided(g, seat: int, index: int, candidates_in_wall := []) ->
 		has_chow = has_chow or meld.kind == "chow"
 		for face: int in meld.tiles:
 			fixed[face] += 1
-	var classes = McrCalculator.guided_pools(Tiles.counts(g.hands[seat]), stock, fixed, g.wildcard, g.melds[seat].size(), has_chow)
+	var classes = McrCalculator.guided_pools(Tiles.counts(g.hands[seat]), stock, fixed, g.scoring_wildcard(seat), g.melds[seat].size(), has_chow)
 	var pools := [[], [], [], [], [], []]
 	var shaping := [[], [], [], [], [], []]
 	var has_shaping := false

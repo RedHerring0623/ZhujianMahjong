@@ -311,3 +311,27 @@
 ```
 
 没有查牌能力的 `probed_resuit`、不限制次数的复用、无道具的减冷却会被拒绝。见 `res://tests/augment_items_api_test.gd`。
+
+## 起手立约和按座位生效的限制
+
+`after_deal` 的 `pledge` 需要按钮名 `name`，在所有起手换牌和调整完成后、庄家摸牌前，用卡面规则询问本人。可在后续支持的事件中用 `accepted` 布尔条件判断本局是否接受。多张卡按持有顺序各自选择。选择未完成时两种判断都不成立。
+
+`on_claim` 的三个持续动作均可带 `if`。每次判断都会重读本卡条件。
+
+| 动作 | 作用 |
+| --- | --- |
+| `seal_wildcard` | 只对本人按印刷牌面算牌。听牌、胡牌、推荐、引导摸牌和查险同步，其他座位和桌面癞子标记不变。 |
+| `deny_win` | 不可点胡或抢杠胡，仍可照常吃碰杠。 |
+| `self_draw_only` | 不可应牌或补杠，仍可暗杠和自摸。 |
+
+`passed_draw_gte` / `passed_draw_lt` 判断最近一次实际弃牌时累计的主动摸牌次数，尚未出牌为 0。可用于第 N 摸自摸和弃牌之间的界限。`choice` 道具的 `warning` 可填 1～24 字，确认前提示使用后果。
+
+```json
+[
+  {"on":"after_deal","action":"pledge","name":"封印"},
+  {"on":"on_claim","action":"seal_wildcard","if":{"accepted":true}},
+  {"on":"on_win","action":"add_fan","value":8,"if":{"accepted":true,"wildcards_gte":1}}
+]
+```
+
+缺少 `pledge` 或发牌前判断 `accepted` 均无效。原生弃牌路线与摸牌分类和算番一致，使用 -1 表示无癞子。见 `res://tests/augment_pledge_api_test.gd`。

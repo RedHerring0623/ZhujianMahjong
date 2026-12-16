@@ -17,7 +17,7 @@ const Draw = preload("res://game/augments/draw.gd")
 const Actions = preload("res://game/augments/actions.gd")
 const Edits = preload("res://game/augments/edits.gd")
 const Decisions = preload("res://game/augments/decisions.gd")
-enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGAZE, SUIT, PREPARE, SUPPLEMENT }
+enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGAZE, SUIT, PREPARE, SUPPLEMENT, PLEDGE }
 const BOT_MIN_FAN := 8
 const PRIORITY := {"pass": 0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
 
@@ -92,7 +92,7 @@ func has_card(seat: int, card: int) -> bool:
 	return powers[seat].augment == card or augment_pools[seat].has(card)
 
 func actor() -> int:
-	return effect_seat if phase in [Phase.SUIT,Phase.PREPARE,Phase.EXCHANGE,Phase.REFORGE] else turn
+	return effect_seat if phase in [Phase.SUIT,Phase.PREPARE,Phase.PLEDGE,Phase.EXCHANGE,Phase.REFORGE] else turn
 
 func stored_wait(seat: int, card: int) -> int:
 	var p: Dictionary = powers[seat]
@@ -330,8 +330,17 @@ func _perform_draw(seat: int, supplement: bool) -> void:
 func can_self_win(minimum_fan := 1) -> bool:
 	return phase == Phase.DISCARD and drawn >= 0 and not (powers[turn].dance_finished and not powers[turn].dance_can_self_draw) and int(_score(turn).get("fan",0)) >= minimum_fan
 
+func scoring_wildcard(seat: int) -> int:
+	return -1 if Effects.active(self,seat,"seal_wildcard") else wildcard
+
+func claims_blocked(seat: int) -> bool:
+	return Effects.active(self,seat,"self_draw_only")
+
+func may_claim_win(seat: int) -> bool:
+	return not claims_blocked(seat) and not Effects.active(self,seat,"deny_win")
+
 func _score(seat: int, extra := -1, list_options := false) -> Dictionary:
-	if extra >= 0 and has_ability(seat,"self_draw_only"):
+	if extra >= 0 and not may_claim_win(seat):
 		return {}
 	if extra >= 0 or double_draws.is_empty():
 		var hand: Array = hands[seat] if extra < 0 else hands[seat] + [extra]
@@ -389,7 +398,7 @@ func _score_hand(seat: int, hand: Array, win: int, extra: int, list_options: boo
 			visible -= 1 # The offered discard is already in its river.
 		if visible == 3:
 			flags |= Scoring.LAST_COPY
-	var score := Scoring.evaluate(hand, melds[seat], wildcard, win, flags, posmod(seat-dealer,4), round_wind(), flowers[seat].size(), list_options or Effects.needs_divisions(self,seat))
+	var score := Scoring.evaluate(hand, melds[seat], scoring_wildcard(seat), win, flags, posmod(seat-dealer,4), round_wind(), flowers[seat].size(), list_options or Effects.needs_divisions(self,seat))
 	if not score.is_empty():
 		Effects.score(self,seat,score,hand,win,extra<0,wall.size() if wall_after<0 else wall_after)
 		if not list_options:
@@ -402,7 +411,7 @@ func wildcard_win_options(seat: int, claim_face := -1) -> Array:
 		extra = offered if claim_face < 0 else claim_face
 	elif phase != Phase.DISCARD or seat != turn or drawn < 0:
 		return []
-	if (extra >= 0 or double_draws.is_empty()) and (wildcard < 0 or (not hands[seat].has(wildcard) and extra != wildcard)):
+	if (extra >= 0 or double_draws.is_empty()) and (scoring_wildcard(seat) < 0 or (not hands[seat].has(wildcard) and extra != wildcard)):
 		return []
 	return _score(seat, extra, true).get("options", [])
 
@@ -436,7 +445,8 @@ func listen_discards(seat: int) -> Array:
 	var hand: Array = hands[seat]
 	var paired := not double_draws.is_empty()
 	var locks: Array = [] if meld_discard else powers[seat].locked_tiles
-	var key := [hand, melds[seat], wildcard, paired, locks]
+	var joker := scoring_wildcard(seat)
+	var key := [hand, melds[seat], joker, paired, locks]
 	if key == _listen_key:
 		return _listen_choices
 	_listen_key = key.duplicate(true)
@@ -451,7 +461,7 @@ func listen_discards(seat: int) -> Array:
 		var remaining := hand.duplicate()
 		remaining.erase(playable[i])
 		if not paired:
-			if Scoring.is_waiting(remaining,melds[seat],wildcard):
+			if Scoring.is_waiting(remaining,melds[seat],joker):
 				_listen_choices.append([playable[i]])
 			continue
 		for j in range(i+1,playable.size()):
@@ -459,7 +469,7 @@ func listen_discards(seat: int) -> Array:
 				continue
 			var after := remaining.duplicate()
 			after.erase(playable[j])
-			if Scoring.is_waiting(after,melds[seat],wildcard):
+			if Scoring.is_waiting(after,melds[seat],joker):
 				_listen_choices.append([playable[i],playable[j]])
 	return _listen_choices
 
@@ -555,9 +565,10 @@ func recommended_discards(seat: int) -> Array:
 	var seen_flowers := []
 	for who in range(4):
 		visible.append(hands[who] if can_see_hand(seat,who) else [])
-		cards.append(cards_for(who).filter(func(card): return Augments.has(card,"guided_draw") or Augments.has(card,"self_draw_only")))
+		cards.append(cards_for(who).filter(func(card): return Augments.has(card,"guided_draw") or (Augments.has(card,"self_draw_only") and Augments.trait_for(card,"self_draw_only").get("if",{}).is_empty())))
 		seen_flowers.append_array(flowers[who])
 	var state := {"seat":seat, "dealer":dealer, "number":number, "joker":wildcard,
+		"scoring_joker":scoring_wildcard(seat),"may_win":may_claim_win(seat),
 		"paired":not double_draws.is_empty(),"locks":[] if meld_discard else powers[seat].locked_tiles,
 		"visible":visible, "counts":hands.map(func(hand): return hand.size()), "cards":cards,
 		"melds":melds, "rivers":rivers, "seen_flowers":seen_flowers, "wall_size":wall.size()}
@@ -568,7 +579,7 @@ func recommended_discards(seat: int) -> Array:
 
 func claims(seat: int) -> Array:
 	var options := []
-	if phase != Phase.CLAIM or offered<0 or seat == turn or has_ability(seat,"self_draw_only"):
+	if phase != Phase.CLAIM or offered<0 or seat == turn or claims_blocked(seat):
 		return options
 	var faces := [offered]
 	if not offered_pair.is_empty() and offered_pair[1] != offered:
@@ -604,7 +615,7 @@ func own_kongs() -> Array:
 		if hands[turn].count(tile) >= 4:
 			options.append({"kind": "concealed", "tile": tile})
 	for meld in melds[turn]:
-		if not has_ability(turn,"self_draw_only") and meld.kind == "pung" and hands[turn].has(meld.tiles[0]):
+		if not claims_blocked(turn) and meld.kind == "pung" and hands[turn].has(meld.tiles[0]):
 			options.append({"kind": "added", "tile": meld.tiles[0]})
 	return options
 
@@ -640,7 +651,7 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 		var kind: String = choice.get("kind", "pass")
 		if PRIORITY.get(kind, 0) <= PRIORITY[best.kind]:
 			continue
-		if has_ability(seat,"self_draw_only"):
+		if claims_blocked(seat):
 			continue
 		var face: int = choice.get("tile", offered)
 		if offered<0 or (offered_pair.is_empty() and face!=offered):
@@ -837,7 +848,7 @@ func _bot_plan(seat: int) -> Dictionary:
 	var chow := false
 	var counts := Tiles.counts(hands[seat])
 	for tile in range(34):
-		if tile == wildcard:
+		if tile == scoring_wildcard(seat):
 			continue
 		var n := counts[tile]
 		suits[tile / 9] += n
@@ -925,11 +936,12 @@ func bot_discard(exclude_one := -1) -> int:
 			if playable.has(hint):
 				return hint
 	var plan := _bot_plan(turn)
-	var avoid_wildcard := playable.count(wildcard) < playable.size()
+	var joker := scoring_wildcard(turn)
+	var avoid_wildcard := playable.count(joker) < playable.size()
 	var lowest := INF
 	var selected: int = playable[0]
 	for tile: int in playable:
-		if tile == wildcard and avoid_wildcard:
+		if tile == joker and avoid_wildcard:
 			continue
 		var value := float(count[tile] - 1) * 3.0
 		if plan.suit >= 0 and _bot_wants_suit(plan,tile):
