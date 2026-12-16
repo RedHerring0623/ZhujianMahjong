@@ -18,6 +18,7 @@ const Actions = preload("res://game/augments/actions.gd")
 const Edits = preload("res://game/augments/edits.gd")
 const Decisions = preload("res://game/augments/decisions.gd")
 enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGAZE, SUIT, PREPARE, SUPPLEMENT, PLEDGE }
+enum ScoreMode { BEST, OPTIONS, CHECK }
 const BOT_MIN_FAN := 8
 const PRIORITY := {"pass": 0, "pass_lock":0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
 
@@ -333,7 +334,11 @@ func _perform_draw(seat: int, supplement: bool) -> void:
 	Draw.after_draw(self,seat,pickup,plan,supplement)
 
 func can_self_win(minimum_fan := 1) -> bool:
-	return phase == Phase.DISCARD and drawn >= 0 and not (powers[turn].dance_finished and not powers[turn].dance_can_self_draw) and int(_score(turn).get("fan",0)) >= minimum_fan
+	if phase != Phase.DISCARD or drawn < 0 or (powers[turn].dance_finished and not powers[turn].dance_can_self_draw):
+		return false
+	if minimum_fan <= 1:
+		return not _score(turn,-1,ScoreMode.CHECK).is_empty()
+	return int(_score(turn).get("fan",0)) >= minimum_fan
 
 func scoring_wildcard(seat: int) -> int:
 	return -1 if Effects.active(self,seat,"seal_wildcard") else wildcard
@@ -344,12 +349,12 @@ func claims_blocked(seat: int) -> bool:
 func may_claim_win(seat: int) -> bool:
 	return not pass_locked(seat) and not claims_blocked(seat) and not Effects.active(self,seat,"deny_win")
 
-func _score(seat: int, extra := -1, list_options := false) -> Dictionary:
+func _score(seat: int, extra := -1, mode := ScoreMode.BEST) -> Dictionary:
 	if extra >= 0 and not may_claim_win(seat):
 		return {}
 	if extra >= 0 or double_draws.is_empty():
 		var hand: Array = hands[seat] if extra < 0 else hands[seat] + [extra]
-		return _score_hand(seat, hand, drawn if extra < 0 else extra, extra, list_options)
+		return _score_hand(seat, hand, drawn if extra < 0 else extra, extra, mode)
 	var remaining: Array = hands[seat].duplicate()
 	if supplement_for_pair:
 		remaining.erase(drawn)
@@ -368,9 +373,11 @@ func _score(seat: int, extra := -1, list_options := false) -> Dictionary:
 		var win: int = drawn if supplement_for_pair else double_draws[1 - double_draws.find(spare)]
 		var hand: Array = hands[seat].duplicate()
 		hand.erase(spare)
-		var score := _score_hand(seat, hand, win, -1, list_options)
+		var score := _score_hand(seat, hand, win, -1, mode)
 		if score.is_empty():
 			continue
+		if mode == ScoreMode.CHECK:
+			return score
 		score.winning_face = win
 		score.spare = spare
 		if best.is_empty() or score.fan > best.fan:
@@ -379,12 +386,12 @@ func _score(seat: int, extra := -1, list_options := false) -> Dictionary:
 			division.winning_face = win
 			division.spare = spare
 			options.append(division)
-	if list_options and not best.is_empty():
+	if mode == ScoreMode.OPTIONS and not best.is_empty():
 		options.sort_custom(func(a,b): return a.fan > b.fan)
 		best.options = options
 	return best
 
-func _score_hand(seat: int, hand: Array, win: int, extra: int, list_options: bool, wall_after := -1) -> Dictionary:
+func _score_hand(seat: int, hand: Array, win: int, extra: int, mode: ScoreMode, wall_after := -1) -> Dictionary:
 	var flags := Scoring.SELF_DRAW if extra < 0 else 0
 	if wall_after == 0 or (wall_after < 0 and wall.is_empty()):
 		flags |= Scoring.LAST_WALL
@@ -403,10 +410,17 @@ func _score_hand(seat: int, hand: Array, win: int, extra: int, list_options: boo
 			visible -= 1 # The offered discard is already in its river.
 		if visible == 3:
 			flags |= Scoring.LAST_COPY
-	var score := Scoring.evaluate(hand, melds[seat], scoring_wildcard(seat), win, flags, posmod(seat-dealer,4), round_wind(), flowers[seat].size(), list_options or Effects.needs_divisions(self,seat))
+	# A win requires one base fan before flowers or augments. A legal first
+	# division suffices for availability, even when bonuses reorder the options.
+	var check_only := mode == ScoreMode.CHECK
+	var divisions := not check_only and (mode == ScoreMode.OPTIONS or Effects.needs_divisions(self,seat))
+	var score := Scoring.evaluate(hand, melds[seat], scoring_wildcard(seat), win, flags, posmod(seat-dealer,4),
+		round_wind(), 0 if check_only else flowers[seat].size(), divisions, check_only)
+	if check_only:
+		return score
 	if not score.is_empty():
 		Effects.score(self,seat,score,hand,win,extra<0,wall.size() if wall_after<0 else wall_after)
-		if not list_options:
+		if mode != ScoreMode.OPTIONS:
 			score.erase("options")
 	return score
 
@@ -418,7 +432,7 @@ func wildcard_win_options(seat: int, claim_face := -1) -> Array:
 		return []
 	if (extra >= 0 or double_draws.is_empty()) and (scoring_wildcard(seat) < 0 or (not hands[seat].has(wildcard) and extra != wildcard)):
 		return []
-	return _score(seat, extra, true).get("options", [])
+	return _score(seat, extra, ScoreMode.OPTIONS).get("options", [])
 
 func _settlement_score(seat: int, extra: int, option: int) -> Dictionary:
 	if option == -1:
@@ -596,7 +610,7 @@ func claims(seat: int) -> Array:
 		faces.append(offered_pair[1])
 	for face: int in faces:
 		var choices := _meld_claims(seat, hands[seat], face)
-		if not _score(seat, face).is_empty():
+		if not _score(seat, face, ScoreMode.CHECK).is_empty():
 			choices.push_front({"kind":"win"})
 		for choice in choices:
 			if not offered_pair.is_empty():

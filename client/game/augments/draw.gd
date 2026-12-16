@@ -148,7 +148,7 @@ static func select_guided(g, seat: int, index: int, candidates_in_wall := []) ->
 	var has_shaping := false
 	for face in range(classes.size()):
 		if stock[face] and (classes[face] & 7) == 3:
-			if g._score_hand(seat, g.hands[seat]+[face], face, -1, false, g.wall.size()-1).is_empty():
+			if g._score_hand(seat, g.hands[seat]+[face], face, -1, g.ScoreMode.CHECK, g.wall.size()-1).is_empty():
 				classes[face] = 6
 	for i in (range(g.wall.size()) if candidates_in_wall.is_empty() else candidates_in_wall):
 		var face: int = g.wall[i]

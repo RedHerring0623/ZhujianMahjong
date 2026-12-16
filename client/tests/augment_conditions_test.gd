@@ -16,7 +16,7 @@ func _initialize() -> void:
 	g.wildcard = 33
 	g.hands[0] = [0,0,1,1,2,2,3,3,4,4,5,5,6,6]
 	g.drawn = 6
-	var score := g._score(0,-1,true)
+	var score := g._score(0,-1,Round.ScoreMode.OPTIONS)
 	var title: String = Cards.CARDS[id].title
 	check(score.details.get(title)==108 and score.details.has("平和"),"rerank divisions with included fans excluded "+str(score.details))
 	check(score.fan==score.options[0].fan and score.fan==g._score(0).fan and not g._score(0).has("options"),"consistent maximum, no options in default result")

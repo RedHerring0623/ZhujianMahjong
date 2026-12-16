@@ -10,6 +10,7 @@ func _initialize() -> void:
 	for id in range(59,101):
 		check(Cards.CARDS[id].tier==(id-59)%3 and Cards.CARDS[id].icon=="ink:"+str(id),"tier and icon "+str(id))
 	_patterns()
+	_win_checks()
 	_suits_and_winds()
 	_closed_and_natural()
 	_melds()
@@ -93,6 +94,30 @@ func _patterns() -> void:
 	check(not _edit(g,Id.ORPHAN_INN,"orphan",[0],[1]) and _edit(g,Id.ORPHAN_INN,"orphan",[0],[33]),"orphan target")
 	for removed in Cards.REPLACED_SUITS:
 		check(not Cards.can_add([removed],Id.ORPHAN_INN) and not Cards.can_add([Id.LANTERN_MARKET],removed),"three-suit requirements")
+
+func _win_checks() -> void:
+	var g := _game([Id.LIGHT_BRIDGE,Id.MAGPIE_PAIRS,Id.FIRST_STRIKE])
+	g.hands[0] = [0,1,2,3,4,5,6,7,8,9,33,33,33,33]
+	g.drawn = 33
+	g.flowers[0] = [34,35,36]
+	var check_score := g._score(0,-1,Round.ScoreMode.CHECK)
+	var best := g._score(0)
+	var options := g.wildcard_win_options(0)
+	check(g.can_self_win() and not check_score.has("options") and not check_score.details.has("先声夺人"),"availability skips divisions and card scoring")
+	check(options.size()>1 and options[0].fan==best.fan and best.details.get("先声夺人")==8,"full scoring retains all divisions, bonuses and best score")
+	check(g.can_self_win(best.fan) and not g.can_self_win(best.fan+1),"bot minimum uses complete score")
+	g.drawn = 30
+	check(not g.can_self_win(),"reject absent winning tile")
+	g.hands[0] = [0,1,2,3,4,5,6,7,8,9,33,33,33]
+	g.phase = Round.Phase.CLAIM
+	g.turn = 1
+	g.offered = 33
+	g.rivers[1] = [33]
+	check(g.claims(0)[0].kind=="win" and g.wildcard_win_options(0)[0].fan==g._score(0,33).fan,"discard availability and full claim score")
+	g.hands[0] = [0,0,0,0,1,2,3,4,5,6,33,33,33]
+	g.offered = 0
+	g.rivers[1] = [0]
+	check(not g.claims(0).any(func(choice): return choice.kind=="win") and g._score(0,0).is_empty(),"fifth natural tile cannot win even with jokers and flowers")
 
 func _suits_and_winds() -> void:
 	var g := _game([Id.DEEP_INK,Id.SOARING_DRAGON,Id.SWAP_BAMBOO])
