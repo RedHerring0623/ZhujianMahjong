@@ -43,7 +43,7 @@
 | 一筒到九筒 | `9`～`17` |
 | 一条到九条 | `18`～`26` |
 | 东、南、西、北、中、发、白 | 依次为 `27`～`33` |
-| 本局癞子 | 起手的 `tiles` 数组可写字符串 `"wildcard"`，每局按当局牌面解析 |
+| 本局癞子、本人门风 | 起手的 `tiles` 数组可写 `"wildcard"` 或 `"seat_wind"`，每局按实际牌面解析 |
 
 `suit` 取 `0` 万、`1` 筒、`2` 条。条件 `tile_suit` 另支持 `3` 字。数牌点数为 1～9，字牌没有点数。牌面条件判断实际印刷牌面，癞子替代方案不改变它。花牌独立记录，不能作为起手指定牌。
 
@@ -113,16 +113,16 @@
 
 | `on` | `action` | 参数和行为 |
 | --- | --- | --- |
-| `on_opening` | `give_tiles` | `tiles` 填 1～13 个编号或 `"wildcard"`。可选 `animation` 为 `"rise"` |
+| `on_opening` | `give_tiles` | `tiles` 填 1～13 个基础牌编号、`"wildcard"` 或 `"seat_wind"`。可选 `animation` 为 `"rise"` |
 | `on_opening` | `give_set` | `count` 为 1～4，随机选一种基础牌，给相同的若干张 |
 | `on_opening` | `give_pairs` | `count` 为 1～6，随机给若干对，同一批的牌面各不相同。可选 `pattern` 见下文 |
 | `on_opening` | `give_suit` | `suit` 指定花色，`count` 为 1～13。可选 `lock: true` 让这些牌只可在吃碰杠后的出牌机会打出，也可用于副露 |
-| `after_deal` | `reforge` | 无参数。起手选择最多 7 张，各自变成另一种随机基础牌 |
+| `after_deal` | `reforge` | 可选 `if` 和 `count`（1～7，默认 7）。起手选择不超过上限的手牌，各自变成另一种随机基础牌 |
 | `after_deal` | `exchange` | `numbers` 指定数牌数量，`honors` 指定字牌数量，各 0～5，合计 1～5。生成临时换牌区，可与手牌等量交换 |
-| `after_deal` | `prepare` | 变形和换牌全部结束后，每卡每局可选一个操作或跳过。必填 `name`、`kind`，可带 `if` 和 `cost`。支持 `choose`、`sequence`、`wildcard` 和 `resuit`，操作见下表。仅 `resuit` 可指定 `count`（1～4），把最多这些牌换到同一门 |
+| `after_deal` | `prepare` | 变形和换牌全部结束后，每卡每局可选一个操作或跳过。必填 `name`、`kind`，可带 `if` 和 `cost`。支持 `choose`、`sequence`、`wildcard`、`resuit`、`make_pair`、`make_pung`、`copy`、`shift`、`within`。`choose` 可用 `repeat` 连续调整。仅 `resuit` 可指定 `count`（1～4），把最多这些牌换到同一门 |
 | `on_round_end` | `carry` | 无参数。结算后从自己手牌与副露中带 5 张到下一局，也可以跳过 |
 
-四种 `on_opening` 动作都可加 `if`，例如检查庄家、局号或上一局留下的计数。先处理携带牌和赠牌，再从牌墙补满 13 个起手位。条件赠牌也按可能出现的最大数量预留位置。未触发时正常发牌。变形和开局换牌按座位、持卡顺序排队，都结束后庄家才开始主动摸牌。
+四种 `give_` 起手赠牌动作都可加 `if`（自选花色连对除外），`pick` 在发牌前单独处理。条件可检查庄家、局号或上一局留下的计数。先处理携带牌和赠牌，再从牌墙补满 13 个起手位。条件赠牌也按可能出现的最大数量预留位置。未触发时正常发牌。变形和开局换牌按座位、持卡顺序排队，都结束后庄家才开始主动摸牌。
 
 `give_pairs` 省略 `pattern` 时沿用原随机赠对。指定后避开本局癞子与自己的置换花色。`natural` 随机选不同牌面，`same_rank` 给三门同点数各一对，要求 `count: 3` 且不能带置换。`consecutive` 在发牌前自选花色，随机起点连给 1～4 对，此形式不接受 `if`，每个座位最多一张且至少保留一门可选。
 
@@ -132,15 +132,15 @@
 | --- | --- | --- |
 | `before_draw` | `bench` | 无参数。提供两个备战席槽位，每次主动摸牌前随机替换其中的牌 |
 | `before_draw` | `final_exchange` | `draw` 为 1～100，`count` 为 1～20。第 N 次主动摸牌时展开最多指定张数，取一张后可继续换牌，结束后本局停止主动摸牌 |
-| `before_draw` | `reorder` | `count` 为 1～5。未报听时，允许查看和重排最多该张数的牌墙顶。只有操作者能看预览 |
+| `before_draw` | `reorder` | `count` 为 1～5，可带 `if`、`take_first`。未报听时，允许查看和重排最多该张数的牌墙顶。只有操作者能看预览 |
 | `before_draw` | `double_draw` | 无参数。主动连摸两张，分别试胡，否则双张齐打。杠补仍摸一张 |
 | `before_draw` | `guided_draw` | 无参数。沿用原生进张候选和牌局中的幸运摸牌权重 |
 | `before_draw` | `majority_draw` | `draws` 为 1～100。前 N 次主动摸牌从当前手牌数量最多的类别中取，包含字牌，若牌墙中已无对应牌则额外生成 |
 | `before_draw` | `winning_draw` | `draw` 为 1～100。报听后第 N 次主动摸牌从墙中随机取一张不被置换、能自摸的实牌。每局尝试一次，找不到就正常摸。优先于幸运和多数类别，仅影响双摸第一张。与 `final_exchange` 互斥 |
 | `on_kong` | `choose_tail` | `count` 为 1～5。成功开杠后从墙尾最多这些牌中选一张补摸。其余次序不变，选花牌正常补花 |
 | `on_receive` | `replace_suit` | `suit` 指定花色。起手、变形后和常规摸入时置换该花色，结果避开所有已选的置换花色和癞子 |
-| `on_claim` | `self_draw_only` | 无参数。只能自摸，仍可暗杠 |
-| `on_claim` | `chow_from` | `from` 为 `"across"` 时额外可吃对家，`"any"` 可吃任意一家。可选 `limit` 为 1～100，只扣成功的跨位吃牌，吃上家不限 |
+| `on_claim` | `self_draw_only` | 可带 `if`。生效时只能自摸，可暗杠，不能应牌和补杠 |
+| `on_claim` | `chow_from` | `from` 为 `"across"` 时额外可吃对家，`"any"` 可吃任意一家，`"dealer"` 可吃庄家（本人坐庄则可吃对家）。可选 `limit` 为 1～100，只扣成功的跨位吃牌，吃上家不限 |
 | `on_pung` | `choose_wildcard` | 无参数。每小局首次碰牌后，可点选一张手牌变为癞子 |
 | `on_discard_claimed`、`after_deal`、`after_draw`、`on_pung`、`on_chow` | `random_wildcard` | 随机选一张自己的手牌变为癞子。可以带 `if`、`every`、`limit`。报听后仅弃牌被吃碰杠时允许这一变化 |
 | `before_discard` | `recommend` | 无参数。用内置算法标记建议弃牌 |
@@ -217,9 +217,9 @@
 ## 组合限制
 
 - 同一座位不能重复选同一数字 ID 或同一包内同组卡。总起手预留最多 13 张，含 `carry` 预留的 5 张。锁定牌最多 10 张，直接指定 `"wildcard"` 最多两张。
-- 同花色的锁定和置换互斥。已经置换的花色不能再置换。`self_draw_only` 与依赖吃、碰的效果以及 `chow_from` 互斥。
-- 每个座位只能有一个同类交互。`carry`、`reforge`、`exchange`、`bench`、`final_exchange`、`reorder`、`double_draw`、`guided_draw`、`majority_draw`、`self_draw_only`、`choose_wildcard`、`recommend`、`reveal`、`chow_from`、`risk`、`withdraw_listen`、`choose_tail` 和 `winning_draw` 各自不能重复。
-- 同一张卡可重复声明 `add_bonus`、`add_counter`、`add_fan`、`counter_fan`、`suit_fan`、`give_tiles`、`give_set`，`prepare` 最多四个。其他动作在一张卡里只能出现一次。一张卡的 `exchange` 不能与 `reforge` 或 `final_exchange` 同时使用。
+- 同花色的锁定和置换互斥。已经置换的花色不能再置换。无条件的 `self_draw_only` 与依赖吃、碰的效果以及 `chow_from` 互斥。按条件生效的限制只在条件满足时阻止应牌。
+- 每个座位只能有一个同类交互。`carry`、`reforge`、`exchange`、`bench`、`final_exchange`、`reorder`、`double_draw`、`guided_draw`、`majority_draw`、`self_draw_only`、`choose_wildcard`、`recommend`、`reveal`、`chow_from`、`risk`、`withdraw_listen`、`choose_tail`、`winning_draw`、`inspect`、`reduce_wait`、`seal_wildcard`、`pass_lock`、`redraft` 和 `extra_reroll` 各自限一张来源卡。
+- 同一张卡可重复声明 `add_bonus`、`add_counter`、`add_fan`、`counter_fan`、`suit_fan`、`give_tiles`、`give_set`、`clear_counter`。每种时机的 `prepare` 最多四个，`reduce_wait` 每种目标限一条。其他动作在一张卡里只能出现一次。一张卡的 `exchange` 不能与 `reforge` 或 `final_exchange` 同时使用。
 - 跨卡冲突由候选池筛掉，卡内冲突在加载时报告。包作者仍需检查是否有永远达不到的条件，并实测平衡、耗时和说明是否准确。
 
 ## 扩展条件与按拆法结算
