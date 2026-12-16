@@ -297,6 +297,10 @@ func _perform_draw(seat: int, supplement: bool) -> void:
 	var pickup := []
 	var replacements := []
 	for i in plan.count:
+		# Preserve the other previewed tile for the next player. When only
+		# one tile remains the second draw must still exhaust the wall.
+		if i==1 and plan.reserve and wall.size()>1:
+			wall.append(wall.pop_at(wall.size()-2))
 		var original: int = wall.pop_at(preferred) if i==0 and preferred>=0 else _take_tile(seat,supplement,plan.growth != 0,plan.guided != 0)
 		if original < 0:
 			break

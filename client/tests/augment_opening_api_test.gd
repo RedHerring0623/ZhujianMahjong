@@ -62,6 +62,13 @@ func _initialize() -> void:
 	var look := add_pack_card("top",[
 		{"on":"before_draw","action":"reorder","count":2,"take_first":true,"if":{"closed":true,"draw_in":[4,8]}},
 	])
+	var fixed := {"on":"before_draw","action":"reorder","count":2,"take_first":true,"if":{"draw_in":[4,8]}}
+	reject([fixed,{"on":"before_draw","action":"majority_draw","draws":4}])
+	reject([fixed,{"on":"before_draw","action":"final_exchange","draw":7,"count":10}])
+	for other in [Cards.Id.GROWTH,Cards.Id.LAST_DANCE]:
+		check(not Cards.can_add([look],other) and not Cards.can_add([other],look),"conflicting guaranteed draws")
+	var early := add_pack_card("early",[{"on":"before_draw","action":"majority_draw","draws":3}])
+	check(Cards.can_add([look],early) and Cards.can_add([early],look),"disjoint draw windows remain compatible")
 	g = with_cards([look,Cards.Id.GUIDED_DRAW])
 	g.start_hand()
 	check(g.phase==Round.Phase.DISCARD,"not every draw")
@@ -73,4 +80,17 @@ func _initialize() -> void:
 	g.powers[0].listening = true
 	g._draw(0)
 	check(g.phase==Round.Phase.DISCARD,"listen bypasses reorder")
+	for scenario in [
+		[[4,5,6,7,8],[7,6],[4,5,8],[]],
+		[[4,5,6,34,8],[4,6],[5,8],[34]],
+		[[4,5,34,7,8],[7,4],[5,8],[34]],
+		[[7,8],[7,8],[],[]],
+	]:
+		g = with_cards([look,Cards.Id.HEROIC,Cards.Id.GUIDED_DRAW])
+		g.start_hand()
+		g.wall = scenario[0]
+		g.active_draws = 3
+		g._draw(0)
+		g.flowers[0] = []
+		check(g.confirm_stargaze([1,0]) and g.double_draws==scenario[1] and g.wall==scenario[2] and g.flowers[0]==scenario[3],"keep the unchosen tile above the second draw")
 	finish("Pre-deal actions, claims and conditional draws")

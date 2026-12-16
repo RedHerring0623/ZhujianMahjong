@@ -80,6 +80,21 @@ const PREDICATES := ["wall_lt","wall_gte","round_gte","draw_gte","dealer","liste
 static func integer(value: Variant, low: int, high: int) -> bool:
 	return (value is int or value is float) and value >= low and value <= high and int(value) == value
 
+# A guaranteed top draw cannot also be a forced suit draw or an exchange.
+# Players may combine them when their active-draw windows do not overlap.
+static func draw_conflict(chooser: Dictionary, other: Dictionary) -> bool:
+	var order: Dictionary = chooser.get("reorder",{})
+	if not order.get("take_first",false): return false
+	var last: int = other.get("majority_draw",{}).get("draws",0)
+	var stop: int = other.get("final_exchange",{}).get("draw",145)
+	if last==0 and stop==145: return false
+	var timing: Dictionary = order.get("if",{})
+	var low := maxi(1,timing.get("draw_gte",1))
+	var high := mini(144,timing.get("draw_lt",145)-1)
+	if timing.has("draw_in"):
+		return timing.draw_in.any(func(n): return n>=low and n<=high and (n<=last or n>=stop))
+	return low<=high and (low<=last or high>=stop)
+
 static func _counter_values(values: Variant) -> bool:
 	if not values is Dictionary or values.is_empty():
 		return false
@@ -428,6 +443,8 @@ static func compile_rules(effects: Variant) -> Dictionary:
 		return {"error":"一张卡不能同时占用两种换牌区交互"}
 	if traits.has("pass_lock") and ["double_draw","self_draw_only","winning_draw","final_exchange"].any(func(x): return traits.has(x)):
 		return {"error":"过胡锁手与双摸、禁止应牌、定向摸牌或停摸冲突"}
+	if draw_conflict(traits,traits):
+		return {"error":"指定摸入与强制类别摸牌或最终换牌时段冲突"}
 	if traits.has("winning_draw") and traits.has("final_exchange"):
 		return {"error":"定向摸牌与最终换牌冲突"}
 	if traits.has("replace_suit") and traits.get("give_pairs",{}).get("pattern")=="same_rank":

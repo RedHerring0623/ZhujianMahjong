@@ -140,6 +140,8 @@ static func can_add(owned: Array, candidate: int) -> bool:
 	var removed: int = int(extra.traits.has("replace_suit"))
 	for id in owned:
 		var card: Dictionary = CARDS[id]
+		if (extra.traits.has("reorder") and Spec.draw_conflict(extra.traits,card.traits)) or (card.traits.has("reorder") and Spec.draw_conflict(card.traits,extra.traits)):
+			return false
 		needs_suit = needs_suit or card.tags.has("pick_suit")
 		removed += int(card.traits.has("replace_suit"))
 		slots += card.slots
