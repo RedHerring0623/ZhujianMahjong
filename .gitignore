@@ -1,6 +1,8 @@
 .godot/
 /build/
 /dist/
+/Blender素材/*.blend[0-9]*
+/Blender素材/renders/
 *.tmp
 ~$*.xlsx
 /client/addons/mcr/bin/~*.dll

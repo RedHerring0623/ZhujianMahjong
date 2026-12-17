@@ -4,19 +4,23 @@
 
 ## 在 Blender 里修改
 
-已经有 `.blend` 文件时，直接用 Blender 5.3.1 打开并另存到自己的目录。若从代码生成，在仓库根目录运行下面的命令。最后的片名可只保留需要编辑的一个。
+用 Blender 5.3.1 打开 [Blender素材](../Blender素材/) 里的 `.blend` 文件即可编辑。[jade.blend](../Blender素材/jade.blend) 是青玉牌图集，七部动画的文件名对应下方的片名。复制动画工程时请带上同名的 `.wav`，以便视频序列编辑器找到配乐。
+
+若要从代码重新生成工程，在仓库根目录运行下面的命令。最后的片名可只保留需要编辑的一个。
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 -P artwork/bake.py -- jade lotus winds dragons bamboo pillars koi orphans
 ```
 
-工程生成在 `build/films/edit/`。七个镜头各有 102 帧，按每秒 24 帧制作。打开时停在第 87 帧，按 Shift + 左方向键回到开头，按空格播放。镜头、灯光、物件和材质参数已写入原生动画曲线，锦鲤的游动使用绝对形态键。外部贴图和配乐已打包，打开工程不用运行脚本。实体视图便于编辑，按 F12 检查最终光影。
+脚本写入 `build/films/edit/`，不会覆盖 `Blender素材/` 下的手工修改。
+
+七个镜头各有 102 帧，按每秒 24 帧制作。打开时停在第 87 帧，按 Shift + 左方向键回到开头，按空格播放。镜头、灯光、物件和材质参数已写入原生动画曲线，锦鲤的游动使用绝对形态键。外部贴图和配乐已打包，打开工程不用运行脚本。实体视图便于编辑，按 F12 检查最终光影。
 
 1. 修改后用 Ctrl + F12 渲染动画。以 `lotus.blend` 为例，默认写到工程旁的 `renders/lotus/001.png` 至 `102.png`。请保留 1440 × 900 画幅和片长，留出画面下部给番名与当局手牌。
 2. 在仓库根目录运行下面两条命令，把帧目录换成实际位置。编码会合成原配乐并更新游戏短片及第 87 帧封面。建议在「番型鉴赏」里检查一次。
 
 ```sh
-python artwork/encode.py lotus --frames-dir "build/films/edit/renders/lotus"
+python artwork/encode.py lotus --frames-dir "Blender素材/renders/lotus"
 godot --headless --path client --import
 ```
 
