@@ -2,6 +2,7 @@ extends Control
 
 signal chosen(id: int)
 signal reroll_requested(slot: int)
+signal guide_requested
 signal closed
 
 const Augments = preload("res://game/augments.gd")
@@ -10,6 +11,7 @@ const Phone = preload("res://ui/phone.gd")
 const Choice = preload("res://ui/augment_choice.gd")
 const Reroll = preload("res://ui/augment_reroll.gd")
 const Ink = preload("res://ui/ink.gd")
+const Search = preload("res://ui/augment_search.gd")
 const PAGE_SIZE := 3
 const CARD_GAP := 38
 var brush := SystemFont.new()
@@ -20,6 +22,9 @@ var online := false
 var local_draft := false
 var offers := []
 var rerolls := []
+var extra_slots := []
+var trade_title := ""
+var trade_hint := ""
 var faces: Array[Choice] = []
 var refresh_buttons: Array[Reroll] = []
 var waiting_slot := -1
@@ -28,6 +33,13 @@ var ready_count := 0
 var hand_number := 1
 var owned_titles := PackedStringArray()
 var page := 0
+var search: Search
+var tier := -1
+var tiers: Array[Button] = []
+var pages: Label
+var empty: Label
+var previous: Button
+var next: Button
 var font: Font
 
 func _ready() -> void:
@@ -73,27 +85,40 @@ func _button(caption: String, rect: Rect2, action: Callable, ink := Art.GOLD) ->
 	return b
 
 func _build_choices() -> void:
-	faces.clear()
-	refresh_buttons.clear()
+	var heading := "选择海克斯" if trade_title.is_empty() else trade_title
 	if Phone.active:
-		_label("选择海克斯",Vector2(570,12),Vector2(300,59),43,Ink.PAPER)
+		_label(heading,Vector2(570,12),Vector2(300,59),43,Ink.PAPER)
 		status = _label("",Vector2(211,72),Vector2(1018,41),25,Art.IVORY)
 	else:
-		_label("选择海克斯", Vector2(570, 42), Vector2(300, 54), 39, Ink.PAPER)
+		_label(heading, Vector2(570, 42), Vector2(300, 54), 39, Ink.PAPER)
 		status = _label("", Vector2(270, 94), Vector2(900, 30), 17, Art.DIM)
 	if online:
 		update_ready(ready_count)
 	else:
-		status.text = "测试模式"
-	var ids := offers if online else Augments.CARDS.keys()
-	var page_count := ceili(float(ids.size()) / PAGE_SIZE)
+		_build_filters()
+	if guide_requested.has_connections():
+		var guide := Rect2(37-Phone.extra,21,160,75) if Phone.active else Rect2(70,48,122,44)
+		if not online:
+			guide.position.x += 175 if Phone.active else 115
+		_button("番型表",guide,guide_requested.emit,Art.IVORY)
+	_show_page(0)
+
+func _show_page(index: int) -> void:
+	var ids := offers if online else search.results(tier)
+	var page_count := maxi(1,ceili(float(ids.size()) / PAGE_SIZE))
+	page = clampi(index,0,page_count-1)
 	var count := mini(PAGE_SIZE, ids.size() - page * PAGE_SIZE)
+	for choice in faces:
+		remove_child(choice)
+		choice.queue_free()
+	faces.clear()
 	var zoom := minf(1.22,(Phone.bounds().size.x-102)/(Choice.FACE_SIZE.x*3+2*CARD_GAP)) if Phone.active else 1.0
 	var stride := (Choice.FACE_SIZE.x + CARD_GAP)*zoom
 	for slot in range(count):
 		var id := int(ids[page * PAGE_SIZE + slot])
 		var choice := Choice.new()
 		choice.card_id = id
+		choice.numbered = not online
 		choice.tier = Augments.CARDS[id].tier
 		choice.resting_scale = Vector2.ONE*zoom
 		choice.font = font
@@ -103,7 +128,9 @@ func _build_choices() -> void:
 		choice.position.x += (slot - (count - 1) * 0.5) * stride
 		faces.append(choice)
 	if online:
-		if offers.is_empty():
+		if not trade_title.is_empty():
+			_button("保留原卡",Rect2(579,794,282,78) if Phone.active else Rect2(607,770,226,64),func(): closed.emit())
+		elif offers.is_empty():
 			_label("已选好，等待其他玩家…", Vector2(400, 392), Vector2(640, 90), 28, Art.IVORY)
 		elif rerolls.size()==count:
 			for slot in count:
@@ -117,19 +144,50 @@ func _build_choices() -> void:
 				add_child(b)
 			_update_inputs()
 		return
+	status.text = "测试模式　·　共 %d 张" % ids.size()
+	pages.text = "%d / %d" % [page+1,page_count]
+	empty.visible = ids.is_empty()
+	previous.disabled = page == 0
+	next.disabled = page+1 == page_count
+
+func _build_filters() -> void:
+	search = Search.new()
+	search.setup(font,Rect2(37-Phone.extra,794,354,78) if Phone.active else Rect2(154,806,312,56))
+	add_child(search)
+	search.text_changed.connect(func(_value):
+		if not selecting: _show_page(0))
+	empty = _label("没有匹配的海克斯，试试其他关键词或品质",Vector2(235,400),Vector2(970,100),29,Ink.PAPER)
+	for i in Choice.RANK.size():
+		var box := Rect2(1049+Phone.extra+121*i,794,112,78) if Phone.active else Rect2(974+107*i,806,98,56)
+		var tab := _button(Choice.RANK[i],box,_switch_tier.bind(i),Choice.TINTS[i])
+		tab.toggle_mode = true
+		tab.add_theme_stylebox_override("pressed",Ink.skin("pressed",true))
+		tab.add_theme_stylebox_override("hover_pressed",Ink.skin("hover",true))
+		tab.add_theme_color_override("font_pressed_color",Ink.INK)
+		tab.add_theme_color_override("font_hover_pressed_color",Ink.INK)
+		tiers.append(tab)
 	if Phone.active:
-		_button("上一页",Rect2(428,794,191,78),_change_page.bind(-1)).disabled = page == 0
-		_label("%d / %d" % [page+1,page_count],Vector2(627,794),Vector2(186,78),27,Art.IVORY)
-		_button("下一页",Rect2(821,794,191,78),_change_page.bind(1)).disabled = page+1 == page_count
+		previous = _button("上一页",Rect2(428,794,191,78),_change_page.bind(-1))
+		pages = _label("",Vector2(627,794),Vector2(186,78),27,Art.IVORY)
+		next = _button("下一页",Rect2(821,794,191,78),_change_page.bind(1))
 		_button("返回",Rect2(37-Phone.extra,21,160,75),func(): closed.emit())
 		return
-	_button("上一页", Rect2(526, 812, 104, 44), _change_page.bind(-1)).disabled = page == 0
-	_label("%d / %d" % [page + 1, page_count], Vector2(656, 812), Vector2(128, 44), 18, Art.DIM)
-	_button("下一页", Rect2(810, 812, 104, 44), _change_page.bind(1)).disabled = page + 1 == page_count
-	_button("返回", Rect2(70, 48, 100, 44), func(): closed.emit())
+	previous = _button("上一页",Rect2(526,806,104,56),_change_page.bind(-1))
+	pages = _label("",Vector2(656,806),Vector2(128,56),18,Art.DIM)
+	next = _button("下一页",Rect2(810,806,104,56),_change_page.bind(1))
+	_button("返回",Rect2(70,48,100,44),func(): closed.emit())
+
+func _switch_tier(value: int) -> void:
+	tier = -1 if tier==value else value
+	for i in tiers.size():
+		tiers[i].set_pressed_no_signal(tier==i)
+	_show_page(0)
 
 func update_ready(count: int) -> void:
 	ready_count = count
+	if not trade_title.is_empty():
+		status.text = trade_hint
+		return
 	status.text = "第 %d 局　·　已选择 %d / 4" % [hand_number, ready_count]
 	if local_draft:
 		status.text = "第 %d / 5 局　·　选择一张加入本场" % hand_number
@@ -137,18 +195,15 @@ func update_ready(count: int) -> void:
 		status.text += "　　 已持有　" + "、".join(owned_titles)
 
 func _change_page(step: int) -> void:
-	page += step
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
-	_build_choices()
+	if not online and not selecting:
+		_show_page(page+step)
 
 func _update_inputs() -> void:
 	var locked := selecting or waiting_slot>=0
 	for i in faces.size():
 		faces[i].disabled = locked
 		if i<refresh_buttons.size():
-			refresh_buttons[i].present(not rerolls[i],locked,i==waiting_slot,faces[i].accessibility_name)
+			refresh_buttons[i].present(not rerolls[i],locked,i==waiting_slot,faces[i].accessibility_name,i in extra_slots)
 
 func _request_reroll(slot: int) -> void:
 	if selecting or waiting_slot>=0 or not rerolls[slot]:
@@ -196,6 +251,9 @@ func _choose(card: Choice) -> void:
 	if selecting or waiting_slot>=0:
 		return
 	selecting = true
+	if search:
+		search.release_focus()
+		search.editable = false
 	_update_inputs()
 	for child in get_children():
 		if child is Choice:

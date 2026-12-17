@@ -29,7 +29,7 @@
 | `tier` | 是 | `silver` 白银、`gold` 黄金、`prismatic` 棱彩。决定卡面和参加的品质池，同品质的合法未见卡等概率抽取，详见[选卡概率](README.md#选卡概率) |
 | `color` | 否 | 强调色，格式 `#RRGGBB`，默认 `#e7c887` |
 | `rule` | 是 | 卡面说明，1～88 个字符，单行，尽量把生效条件、次数和重置时间写清楚 |
-| `icon` | 是 | `ink:1` 至 `ink:58`，或 `icons/文件名.png`。后者须为长边不超过 768 像素、最多 1 MiB 的 PNG |
+| `icon` | 是 | `ink:1` 至 `ink:100`，或 `icons/文件名.png`。后者须为长边不超过 768 像素、最多 1 MiB 的 PNG |
 | `group` | 否 | 包内互斥组，同一座位只会获得其中一张。其他包同名组互不影响 |
 | `effects` | 是 | 1～12 个效果对象，每个必须有 `on` 和 `action`，其余字段由动作决定 |
 
@@ -43,7 +43,7 @@
 | 一筒到九筒 | `9`～`17` |
 | 一条到九条 | `18`～`26` |
 | 东、南、西、北、中、发、白 | 依次为 `27`～`33` |
-| 本局癞子 | 起手的 `tiles` 数组可写字符串 `"wildcard"`，每局按当局牌面解析 |
+| 本局癞子、本人门风 | 起手的 `tiles` 数组可写 `"wildcard"` 或 `"seat_wind"`，每局按实际牌面解析 |
 
 `suit` 取 `0` 万、`1` 筒、`2` 条。条件 `tile_suit` 另支持 `3` 字。数牌点数为 1～9，字牌没有点数。牌面条件判断实际印刷牌面，癞子替代方案不改变它。花牌独立记录，不能作为起手指定牌。
 
@@ -113,16 +113,16 @@
 
 | `on` | `action` | 参数和行为 |
 | --- | --- | --- |
-| `on_opening` | `give_tiles` | `tiles` 填 1～13 个编号或 `"wildcard"`。可选 `animation` 为 `"rise"` |
+| `on_opening` | `give_tiles` | `tiles` 填 1～13 个基础牌编号、`"wildcard"` 或 `"seat_wind"`。可选 `animation` 为 `"rise"` |
 | `on_opening` | `give_set` | `count` 为 1～4，随机选一种基础牌，给相同的若干张 |
 | `on_opening` | `give_pairs` | `count` 为 1～6，随机给若干对，同一批的牌面各不相同。可选 `pattern` 见下文 |
 | `on_opening` | `give_suit` | `suit` 指定花色，`count` 为 1～13。可选 `lock: true` 让这些牌只可在吃碰杠后的出牌机会打出，也可用于副露 |
-| `after_deal` | `reforge` | 无参数。起手选择最多 7 张，各自变成另一种随机基础牌 |
+| `after_deal` | `reforge` | 可选 `if` 和 `count`（1～7，默认 7）。起手选择不超过上限的手牌，各自变成另一种随机基础牌 |
 | `after_deal` | `exchange` | `numbers` 指定数牌数量，`honors` 指定字牌数量，各 0～5，合计 1～5。生成临时换牌区，可与手牌等量交换 |
-| `after_deal` | `prepare` | 变形和换牌全部结束后，每卡每局可选一个操作或跳过。必填 `name`、`kind`，可带 `if` 和 `cost`。支持 `choose`、`sequence`、`wildcard` 和 `resuit`，操作见下表。仅 `resuit` 可指定 `count`（1～4），把最多这些牌换到同一门 |
+| `after_deal` | `prepare` | 变形和换牌全部结束后，每卡每局可选一个操作或跳过。必填 `name`、`kind`，可带 `if` 和 `cost`。支持 `choose`、`sequence`、`wildcard`、`resuit`、`make_pair`、`make_pung`、`copy`、`shift`、`within`。`choose` 可用 `repeat` 连续调整。仅 `resuit` 可指定 `count`（1～4），把最多这些牌换到同一门 |
 | `on_round_end` | `carry` | 无参数。结算后从自己手牌与副露中带 5 张到下一局，也可以跳过 |
 
-四种 `on_opening` 动作都可加 `if`，例如检查庄家、局号或上一局留下的计数。先处理携带牌和赠牌，再从牌墙补满 13 个起手位。条件赠牌也按可能出现的最大数量预留位置。未触发时正常发牌。变形和开局换牌按座位、持卡顺序排队，都结束后庄家才开始主动摸牌。
+四种 `give_` 起手赠牌动作都可加 `if`（自选花色连对除外），`pick` 在发牌前单独处理。条件可检查庄家、局号或上一局留下的计数。先处理携带牌和赠牌，再从牌墙补满 13 个起手位。条件赠牌也按可能出现的最大数量预留位置。未触发时正常发牌。变形和开局换牌按座位、持卡顺序排队，都结束后庄家才开始主动摸牌。
 
 `give_pairs` 省略 `pattern` 时沿用原随机赠对。指定后避开本局癞子与自己的置换花色。`natural` 随机选不同牌面，`same_rank` 给三门同点数各一对，要求 `count: 3` 且不能带置换。`consecutive` 在发牌前自选花色，随机起点连给 1～4 对，此形式不接受 `if`，每个座位最多一张且至少保留一门可选。
 
@@ -132,15 +132,15 @@
 | --- | --- | --- |
 | `before_draw` | `bench` | 无参数。提供两个备战席槽位，每次主动摸牌前随机替换其中的牌 |
 | `before_draw` | `final_exchange` | `draw` 为 1～100，`count` 为 1～20。第 N 次主动摸牌时展开最多指定张数，取一张后可继续换牌，结束后本局停止主动摸牌 |
-| `before_draw` | `reorder` | `count` 为 1～5。未报听时，允许查看和重排最多该张数的牌墙顶。只有操作者能看预览 |
+| `before_draw` | `reorder` | `count` 为 1～5，可带 `if`、`take_first`。未报听时，允许查看和重排最多该张数的牌墙顶。只有操作者能看预览 |
 | `before_draw` | `double_draw` | 无参数。主动连摸两张，分别试胡，否则双张齐打。杠补仍摸一张 |
 | `before_draw` | `guided_draw` | 无参数。沿用原生进张候选和牌局中的幸运摸牌权重 |
 | `before_draw` | `majority_draw` | `draws` 为 1～100。前 N 次主动摸牌从当前手牌数量最多的类别中取，包含字牌，若牌墙中已无对应牌则额外生成 |
 | `before_draw` | `winning_draw` | `draw` 为 1～100。报听后第 N 次主动摸牌从墙中随机取一张不被置换、能自摸的实牌。每局尝试一次，找不到就正常摸。优先于幸运和多数类别，仅影响双摸第一张。与 `final_exchange` 互斥 |
 | `on_kong` | `choose_tail` | `count` 为 1～5。成功开杠后从墙尾最多这些牌中选一张补摸。其余次序不变，选花牌正常补花 |
 | `on_receive` | `replace_suit` | `suit` 指定花色。起手、变形后和常规摸入时置换该花色，结果避开所有已选的置换花色和癞子 |
-| `on_claim` | `self_draw_only` | 无参数。只能自摸，仍可暗杠 |
-| `on_claim` | `chow_from` | `from` 为 `"across"` 时额外可吃对家，`"any"` 可吃任意一家。可选 `limit` 为 1～100，只扣成功的跨位吃牌，吃上家不限 |
+| `on_claim` | `self_draw_only` | 可带 `if`。生效时只能自摸，可暗杠，不能应牌和补杠 |
+| `on_claim` | `chow_from` | `from` 为 `"across"` 时额外可吃对家，`"any"` 可吃任意一家，`"dealer"` 可吃庄家（本人坐庄则可吃对家）。可选 `limit` 为 1～100，只扣成功的跨位吃牌，吃上家不限 |
 | `on_pung` | `choose_wildcard` | 无参数。每小局首次碰牌后，可点选一张手牌变为癞子 |
 | `on_discard_claimed`、`after_deal`、`after_draw`、`on_pung`、`on_chow` | `random_wildcard` | 随机选一张自己的手牌变为癞子。可以带 `if`、`every`、`limit`。报听后仅弃牌被吃碰杠时允许这一变化 |
 | `before_discard` | `recommend` | 无参数。用内置算法标记建议弃牌 |
@@ -217,7 +217,144 @@
 ## 组合限制
 
 - 同一座位不能重复选同一数字 ID 或同一包内同组卡。总起手预留最多 13 张，含 `carry` 预留的 5 张。锁定牌最多 10 张，直接指定 `"wildcard"` 最多两张。
-- 同花色的锁定和置换互斥。已经置换的花色不能再置换。`self_draw_only` 与依赖吃、碰的效果以及 `chow_from` 互斥。
-- 每个座位只能有一个同类交互。`carry`、`reforge`、`exchange`、`bench`、`final_exchange`、`reorder`、`double_draw`、`guided_draw`、`majority_draw`、`self_draw_only`、`choose_wildcard`、`recommend`、`reveal`、`chow_from`、`risk`、`withdraw_listen`、`choose_tail` 和 `winning_draw` 各自不能重复。
-- 同一张卡可重复声明 `add_bonus`、`add_counter`、`add_fan`、`counter_fan`、`suit_fan`、`give_tiles`、`give_set`，`prepare` 最多四个。其他动作在一张卡里只能出现一次。一张卡的 `exchange` 不能与 `reforge` 或 `final_exchange` 同时使用。
+- 同花色的锁定和置换互斥。已经置换的花色不能再置换。无条件的 `self_draw_only` 与依赖吃、碰的效果以及 `chow_from` 互斥。按条件生效的限制只在条件满足时阻止应牌。
+- 每个座位只能有一个同类交互。`carry`、`reforge`、`exchange`、`bench`、`final_exchange`、`reorder`、`double_draw`、`guided_draw`、`majority_draw`、`self_draw_only`、`choose_wildcard`、`recommend`、`reveal`、`chow_from`、`risk`、`withdraw_listen`、`choose_tail`、`winning_draw`、`inspect`、`reduce_wait`、`seal_wildcard`、`pass_lock`、`redraft` 和 `extra_reroll` 各自限一张来源卡。
+- 同一张卡可重复声明 `add_bonus`、`add_counter`、`add_fan`、`counter_fan`、`suit_fan`、`give_tiles`、`give_set`、`clear_counter`。每种时机的 `prepare` 最多四个，`reduce_wait` 每种目标限一条。其他动作在一张卡里只能出现一次。一张卡的 `exchange` 不能与 `reforge` 或 `final_exchange` 同时使用。
 - 跨卡冲突由候选池筛掉，卡内冲突在加载时报告。包作者仍需检查是否有永远达不到的条件，并实测平衡、耗时和说明是否准确。
+
+## 扩展条件与按拆法结算
+
+| 条件 | 用法 |
+| --- | --- |
+| `fan_any` / `fan_all` | 仅 `on_win`。本桌番名组成的非空、不重复列表。检查当前拆法实际计入的任一项或全部，已被高番包含的项目不计。 |
+| `wildcards_lt` / `wildcards_gte` | 仅 `on_win`。比较最终手牌、胡牌张和所有副露中实际印着本局癞子牌面的张数，双摸排除多余牌。 |
+| `closed` / `pair_count` | 是否门清（仅暗杠仍门清）。对子种数按手牌恰好出现两次的牌面计算，整数 0～7。 |
+| `seat_wind` / `last_winner` | 东南西北为 0～3。上局是否自己胡，首局、上局流局或旧档无记录时均为否。 |
+| `higher_scores` / `tier_count` | 开局净分严格高于自己的对手数 0～3。已持有的品质数 1～3，计入本卡。 |
+| `draw_lt` / `draw_in` | 主动摸牌次数小于指定数，或当前次数属于序号列表（1～144，最多 12 项）。杠补、补花不递增。 |
+| `source_dealer` / `source_offset` | 有来源的事件可判断来源是否为庄家，或相对位置（自己、下家、对家、上家为 0～3）。胡牌来源为放铳或被抢杠者，自摸两条件均不成立。 |
+| `tile_kind` / `manual` | 牌面类别 `number`、`wind`、`dragon`、`honor`、`orphan`（幺九及字）。`manual` 仅用于自己的弃牌事件，报听当次为真，锁定后摸切为假。 |
+| `meld_in` / `flower_group` | 副露类型列表，成员同 `meld_kind`。收花事件分 `seasons`（春夏秋冬）和 `plants`（梅兰竹菊）。 |
+
+`on_item` 可用 `distinct: "item_card"` 按提供道具的卡去重。`add_counter` 的 `value` 还可以是 `"higher_scores"`。局末用 `clear_counter` 指定同卡的整场计数 `name`，按 `if` 归零。
+
+举例，计入平和与断幺中的一项加 3 番，两项都计入时共加 5 番。先按拆法分别计算加番，再翻倍，自动胡牌取总番最高的一种。
+
+```json
+[
+  {"on":"on_win","action":"add_fan","value":3,"if":{"fan_any":["平和","断幺"]}},
+  {"on":"on_win","action":"add_fan","value":2,"if":{"fan_all":["平和","断幺"]}}
+]
+```
+
+反例包括 `fan_any: ["平和","平和"]`、弃牌事件判断番型、胡牌事件判断副露类型，以及局末清空每局重置的计数。可运行 `res://tests/augment_conditions_test.gd` 验证玩家包与旧档。
+
+## 发牌前选择与座位规则
+
+- `on_opening` 的 `pick` 允许在发牌前选门（`mode: "suit"`）或选春夏秋冬（`mode: "season"`）。已置换的花色不可选。选择按座位、卡片、当局隔离，选门可附带 `ranks`，指定该门 1～9 中互不重复的起手点数并占用起手位。`give_tiles` 也接受 `"seat_wind"` 表示本人门风。
+- `chosen_suit` 按带牌面事件的本次牌面判断。胡牌专用的 `chosen_flush` 检查替代后的所有数牌和副露，至少有一张数牌且同为所选花色。收花事件的 `chosen_flower` 检查实际花牌。三者都接受布尔值，需要同卡对应的 `pick`。
+- `on_draft` 的 `preserve_suits` 与任意置换花色互斥。`reforge` 可带 `if` 和 `count`（重换上限 1～7，默认 7）。`chow_from` 的 `from: "dealer"` 允许闲家额外吃庄家、庄家额外吃对家，正常吃上家不消耗次数。
+- `reorder` 支持 `if`，可设 `take_first: true` 使自选摸入优先于引导摸牌。遇花照常从牌尾补，报听后跳过排序。二选一叠加双摸时，第二张从未选牌下方取，牌墙只剩一张时照常取尽。指定摸入的时段不能与 `majority_draw` 的强制摸牌时段或 `final_exchange` 开始后的停摸时段重叠。例如前 3 摸强制类别与第 4、8 摸自选可以共存，前 4 摸强制类别则不行。
+
+例如下面的玩家卡起手选门后得到该门的二、五、八，吃到该门加番。
+
+```json
+[
+  {"on":"on_opening","action":"pick","mode":"suit","ranks":[2,5,8]},
+  {"on":"on_chow","action":"add_bonus","value":2,"if":{"chosen_suit":true}}
+]
+```
+
+选季却填写点数、重复点数、未提供选门却用 `chosen_flush` 都会被拒绝。断线恢复、选择私密性、起手补花和庄家轮转见 `res://tests/augment_opening_api_test.gd`。
+
+## 按操作计费与连续改牌
+
+`choice` 的可用操作新增以下目标。沿用禁止未授权造癞、改锁定牌和凭空造出第五张同面牌的规则。对子和单张按当前手牌统计，副露只参与张数上限检查。
+
+| 操作 | 可选牌面 |
+| --- | --- |
+| `make_pair` / `make_pung` / `copy` | 一张单牌改成另一张单牌、改成某对的第三张、复制其他手牌的牌面 |
+| `orphan` | 重复的幺九字牌改为手中没有的幺九字牌 |
+| `wind_dragon` / `wind` | 风牌改成中发白之一、改成自选风牌 |
+| `to_suit` | 保持点数改到本卡所选花色，需有选门能力 |
+| `river_next` / `river_across` / `river_prev` | 下家、对家、上家牌河仍存在的牌面，不移走弃牌 |
+
+`mode_if` 的键为本卡 `modes` 中的操作，值为附加条件。`mode_cost` 使用同样的键，值为费用映射，不能与公共 `cost` 同时指定。确认时只支付选中的操作。以下例子在东家时开放复制，其他座位仍可花签换门。
+
+```json
+[
+  {"on":"on_round_start","action":"add_counter","name":"签","value":1},
+  {"on":"before_discard","action":"item","kind":"choice","name":"巧变","cooldown":2,"modes":["copy","resuit"],"mode_if":{"copy":{"dealer":true}},"mode_cost":{"resuit":{"签":1}}}
+]
+```
+
+`prepare` 也支持 `make_pair`、`make_pung`、`copy`、`shift`、`within`。起手 `choose` 可指定 `repeat`（1～4），首次确认时付一次费用，此后不能重复选刚改过的牌，跳过结束剩余操作。`on_pung` 上的 `prepare` 在声明改癞前结算，按符合条件的碰牌次数计算 `every` 和 `limit`，跳过也占一次机会。多个来源依次处理，最后回到出牌。
+
+```json
+[{"on":"on_pung","action":"prepare","kind":"make_pung","name":"成刻","every":2,"limit":1}]
+```
+
+未定义的费用、引用不存在的模式、碰后设置 `repeat` 都会被拒绝。见 `res://tests/augment_edits_api_test.gd`。
+
+## 查险、冷却与复用
+
+- `before_discard` 上的 `inspect` 指定同卡计数 `name`。每查一种可打牌面扣 1 点，仅向本人展示已查牌是否可被点胡。弃牌清查验记录，未用的计数按原作用域保留。与免费 `risk` 分开。操作 `probed_resuit` 只允许将本次付费查出且当前仍危险的数牌换门。
+- `on_item` 上的 `reduce_wait` 指定正整数 `value`。使用其他道具时 `target: "self"` 减少本卡冷却，使用本卡时 `target: "others"` 减少其他道具冷却。不扣至负数，不重置次数，不再触发使用事件。须有带冷却的道具，每种目标限一条。为防两个道具互相充满后无限循环，两次弃牌之间，每件既没有 `limit` 也没有 `unique_target` 的道具最多靠减冷却充满一次。之后仍可减至剩 1 张，实际弃牌照常充能。
+- `choice` 道具可以设 `replay: true`，需要提供 `limit` 和一个基础模式，不能设置按模式条件、费用、新摸限定或目标去重。它可重用同局其他卡已使用过的改牌操作，遵守当前牌河、选门、来源、目标去重等限制，但不花原道具次数、费用和冷却。只计为本卡使用。不能重复造癞、开杠或复用类道具。旧式随机换类仍为随机，其对应模式 `roll_suit` 按选中的万、筒、条、字随机落牌。
+
+```json
+[
+  {"on":"on_other_listen","action":"add_counter","name":"签","value":1,"distinct":"source"},
+  {"on":"before_discard","action":"inspect","name":"签"},
+  {"on":"before_discard","action":"item","kind":"choice","name":"避险","modes":["probed_resuit"],"cooldown":1,"limit":1}
+]
+```
+
+没有查牌能力的 `probed_resuit`、不限制次数的复用、无道具的减冷却会被拒绝。见 `res://tests/augment_items_api_test.gd`。
+
+## 起手立约和按座位生效的限制
+
+`after_deal` 的 `pledge` 需要按钮名 `name`，在所有起手换牌和调整完成后、庄家摸牌前，用卡面规则询问本人。可在后续支持的事件中用 `accepted` 布尔条件判断本局是否接受。多张卡按持有顺序各自选择。选择未完成时两种判断都不成立。
+
+`on_claim` 的三个持续动作均可带 `if`。每次判断都会重读本卡条件。
+
+| 动作 | 作用 |
+| --- | --- |
+| `seal_wildcard` | 只对本人按印刷牌面算牌。听牌、胡牌、推荐、引导摸牌和查险同步，其他座位和桌面癞子标记不变。 |
+| `deny_win` | 不可点胡或抢杠胡，仍可照常吃碰杠。 |
+| `self_draw_only` | 不可应牌或补杠，仍可暗杠和自摸。 |
+
+`passed_draw_gte` / `passed_draw_lt` 判断最近一次实际弃牌时累计的主动摸牌次数，尚未出牌为 0。可用于第 N 摸自摸和弃牌之间的界限。`choice` 道具的 `warning` 可填 1～24 字，确认前提示使用后果。
+
+```json
+[
+  {"on":"after_deal","action":"pledge","name":"封印"},
+  {"on":"on_claim","action":"seal_wildcard","if":{"accepted":true}},
+  {"on":"on_win","action":"add_fan","value":8,"if":{"accepted":true,"wildcards_gte":1}}
+]
+```
+
+缺少 `pledge` 或发牌前判断 `accepted` 均无效。原生弃牌路线与摸牌分类和算番一致，使用 -1 表示无癞子。见 `res://tests/augment_pledge_api_test.gd`。
+
+## 过胡锁手
+
+`on_claim` 的 `pass_lock` 在本人第一次满足条件且能合法点胡时增加“过胡锁手”选项。抢杠不触发。普通过牌也结束本局这次机会，轮询不消耗。选择锁手按过牌参与应牌仲裁，其他人仍能应牌。本人此后仅能自摸，不能撤听、改牌或开杠。接下来 `draws` 次主动摸牌各取两张，任一张可胡，否则两张均打出，之后恢复单摸摸切。牌墙只剩一张时按实际摸入数处理。
+
+```json
+[{"on":"on_claim","action":"pass_lock","draws":3,"if":{"closed":true}}]
+```
+
+显式报听用 `listening` 判断。需要同时涵盖过胡锁手时用 `hand_locked`。锁手不会触发报听事件。重复双摸、禁止应牌、定向自摸、最终换牌与本动作互斥，`draws` 不能为零。见 `res://tests/augment_lock_api_test.gd`。
+
+## 选卡与同品质替换
+
+| 时机 | 动作与参数 | 效果 |
+| --- | --- | --- |
+| `on_draft` | `extra_reroll` | 获得后的下一轮选卡，所有已刷新位置共享一次额外刷新。若无后续轮次，可用 `on_acquire` 配合 `round_gte` 和整场计数设计替代收益。 |
+| `on_draft` | `redraft`，`start` 为 4 或 5 | 该局起，每次发牌前可以指定另一张持有卡，查看三张同品质、与其余卡兼容的新候选。确认永久替换，全场一次。放弃后原卡不变，下局仍有机会。 |
+
+```json
+[{"on":"on_draft","action":"redraft","start":4}]
+```
+
+候选不会包含已经过期的额外刷新能力或再换卡能力。新卡从下一次发牌开始按首次获得处理，不能追溯触发上一局的留牌。未选择换出目标时不下发候选。刷新、换卡和重连不会改变牌墙随机序列。扩展包同样走私有视图和服务端 ID 校验。第三局开始换卡或给额外刷新附加次数均无效。见 `res://tests/augment_draft_api_test.gd`。

@@ -40,10 +40,10 @@ static func wait_patterns(hand: Array, melds: Array, wildcard: int, seat_wind: i
 			result[face] = score.details.keys()[0]
 	return result
 
-static func evaluate(hand: Array, melds: Array, wildcard: int, win: int, flags := 0, seat := 0, round_wind := 0, flowers := 0, list_options := false) -> Dictionary:
+static func evaluate(hand: Array, melds: Array, wildcard: int, win: int, flags := 0, seat := 0, round_wind := 0, flowers := 0, list_options := false, first_win_only := false) -> Dictionary:
 	if hand.size() != 14 - 3 * melds.size():
 		return {}
-	return McrCalculator.evaluate(PackedInt32Array(hand), _packs(melds), wildcard, win, flags, seat, round_wind, flowers, list_options)
+	return McrCalculator.evaluate(PackedInt32Array(hand), _packs(melds), wildcard, win, flags, seat, round_wind, flowers, list_options, first_win_only)
 
 static func _packs(melds: Array) -> PackedInt32Array:
 	var packs := PackedInt32Array()

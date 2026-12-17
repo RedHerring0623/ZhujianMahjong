@@ -16,6 +16,20 @@ enum Id {
 	ALARM, TEST_WATERS, EMPTY_CITY,
 	FAIR_WIND, THREE_ROADS, NINE_GRID,
 	SAVINGS, COMEBACK, WINTER_FRIENDS,
+	LIGHT_BRIDGE, MAGPIE_PAIRS, ORPHAN_INN,
+	LANTERN_MARKET, DEEP_INK, SOARING_DRAGON,
+	WIND_CHIME, DRAGON_SCHOLAR, FOUR_WINDS,
+	QUIET_RAIN, MOON_CUP, SNOWBOUND,
+	CLEAR_SPRING, LET_GO, FLAWLESS_JADE,
+	QUICK_PUNG, JADE_BAIT, LION_PYRAMID,
+	FIRST_STRIKE, LAST_STAND, ALL_IN,
+	HOST, WELCOME_GUEST, TURNING_SEASONS,
+	FISHERMAN, WIND_SCOUT, COURTESY,
+	PRACTICE, LINKED_RINGS, TREASURE_ORB,
+	STEADY_STEPS, AGED_WINE, MONEY_TREE,
+	HOT_STREAK, UPSTREAM, PHOENIX,
+	TWIN_BLOSSOMS, SEASON_POUCH, FULL_BLOOM,
+	KEEN_EYE, ECLECTIC, STAR_SWAP,
 }
 
 enum Tier { SILVER, GOLD, PRISMATIC }
@@ -126,6 +140,8 @@ static func can_add(owned: Array, candidate: int) -> bool:
 	var removed: int = int(extra.traits.has("replace_suit"))
 	for id in owned:
 		var card: Dictionary = CARDS[id]
+		if (extra.traits.has("reorder") and Spec.draw_conflict(extra.traits,card.traits)) or (card.traits.has("reorder") and Spec.draw_conflict(card.traits,extra.traits)):
+			return false
 		needs_suit = needs_suit or card.tags.has("pick_suit")
 		removed += int(card.traits.has("replace_suit"))
 		slots += card.slots

@@ -5,7 +5,7 @@ const Cards = preload("res://game/augments.gd")
 const Item = preload("res://game/augments/item.gd")
 const DecisionBot = preload("res://game/augments/decision_bot.gd")
 const Draft = preload("res://game/augments/draft.gd")
-const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_scores","dealer","number",
+const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_scores","previous_winner","dealer","number",
 	"turn","phase","drawn","offered","rob_kong","kong_draw","opening_draw","winner","winning_tile","winning_river_index",
 	"wildcard","winning_score","result","payment","last_play","last_river_seat","powers","opening_queue",
 	"effect_seat","effect_card","augment_pools","meld_discard","multiplayer_names","double_draws","offered_pair","supplement_for_pair","pending_carry"]
@@ -77,10 +77,10 @@ func _board(seat: int) -> Dictionary:
 	for card in game.cards_for(seat):
 		if Cards.ITEMS.has(card):
 			waits[str(card)] = game.item_wait(seat,card)
-	return {"seat_cards":seat_cards,"listening":game.listening(seat),"item_waits":waits,"progress":Round.Effects.progress(game,seat),"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
+	return {"seat_cards":seat_cards,"listening":game.listening(seat),"pass_locked":game.pass_locked(seat),"item_waits":waits,"progress":Round.Effects.progress(game,seat),"stage":"play","cards":game.cards_for(seat),"total_hands":total_hands,"seat":seat,"number":game.number,"scores":game.scores,
 		"hand":game.hands[seat],"counts":game.hands.map(func(h): return h.size()),
 		"rivers":game.rivers,"guarded":game.powers.map(func(p): return p.guarded),"melds":game.melds,"flowers":game.flowers,"dealer":game.dealer,
-		"wildcard":game.wildcard,"wall":game.wall.size(),"last":game.last_play,
+		"wildcard":game.wildcard,"scoring_joker":game.scoring_wildcard(seat),"wall":game.wall.size(),"last":game.last_play,
 		"last_river_seat":game.last_river_seat,"turn":game.turn,"actor":actor,"phase":game.phase,
 		"drawn":game.drawn if own_draw else -1,"pair":game.double_draws if own_draw else [],
 		"supplement_for_pair":own_draw and game.supplement_for_pair,"card":power.augment,
@@ -119,6 +119,7 @@ func restore(data: String) -> bool:
 		return false
 	ruleset = required
 	game.pending_carry = []
+	game.previous_winner = -1
 	for key in FIELDS:
 		if saved[0].has(key):
 			game.set(key, saved[0][key])
@@ -140,7 +141,7 @@ func restore(data: String) -> bool:
 	return true
 
 func carry_options(seat: int) -> Array:
-	if not game.has_ability(seat,"carry"):
+	if not game.has_ability(seat,"carry") or Cards.has(Draft.incoming(draft_data,seat,game.number),"carry"):
 		return []
 	var pool: Array = game.hands[seat].duplicate()
 	for meld in game.melds[seat]:
@@ -184,6 +185,8 @@ func move(seat: int, cmd: Dictionary) -> bool:
 			_start_hand()
 		return true
 	if stage == "between":
+		if op in ["redraft","replace"] and not replies.has(seat):
+			return Draft.trade_card(game,draft_data,seat,op,value)
 		var pool := carry_options(seat)
 		if op != "next" or replies.has(seat) or (not tiles.is_empty() and (tiles.size()!=5 or not game._contains_tiles(pool,tiles))):
 			return false
@@ -200,7 +203,7 @@ func move(seat: int, cmd: Dictionary) -> bool:
 	if op == "bench":
 		return game.set_bench(value,extra,seat)
 	var id := int(cmd.get("card",-1))
-	if op in ["choose_suit","prepare","skip_prepare","supplement","probe","guard","withdraw","continue_listen"] or (op=="item" and Cards.item_kind(id)=="choice"):
+	if op in ["choose_suit","pledge","prepare","skip_prepare","supplement","probe","guard","withdraw","continue_listen"] or (op=="item" and Cards.item_kind(id)=="choice"):
 		return Round.Decisions.act(game,seat,op,value,extra,tiles,id)
 	if game.listening(seat) and game.phase == Round.Phase.DISCARD and game.turn == seat:
 		if op == "skip_win":
@@ -270,6 +273,8 @@ func advance(bots: Array = []) -> Dictionary:
 	if game.phase == Round.Phase.FINISHED:
 		history.append(_hand_result())
 		stage = "finished" if game.number >= total_hands else "between"
+		if stage=="between":
+			Draft.between(game,_catalog(),draft_data,total_hands)
 		replies.clear()
 	return pending
 
@@ -301,17 +306,20 @@ func bot_command(seat: int) -> Dictionary:
 	if stage == "draft" and picked[seat] == -1:
 		return {"op":"pick","value":offers[seat][0]}
 	if stage == "between" and not replies.has(seat):
+		var trade := Draft.trade_view(draft_data,seat)
+		if not trade.is_empty() and (trade.target or game.number+1==total_hands):
+			return {"op":"replace" if trade.target else "redraft","value":trade.choices[0]}
 		var pool := carry_options(seat)
 		return {"op":"next","tiles":pool.slice(0,5) if pool.size() >= 5 else []}
 	if stage != "play":
 		return {}
-	if game.phase in [Round.Phase.SUIT,Round.Phase.PREPARE,Round.Phase.SUPPLEMENT]:
+	if game.phase in [Round.Phase.SUIT,Round.Phase.PLEDGE,Round.Phase.PREPARE,Round.Phase.SUPPLEMENT]:
 		return DecisionBot.mandatory(game,seat)
 	if game.phase in [Round.Phase.REFORGE, Round.Phase.EXCHANGE]:
 		if game.effect_seat != seat:
 			return {}
 		if game.phase == Round.Phase.REFORGE:
-			return {"op":"reforge","tiles":game.hands[seat].slice(0,2)}
+			return {"op":"reforge","tiles":game.hands[seat].slice(0,mini(2,game.reforge_limit()))}
 		return {"op":"swap","value":0} if game.needs_exchange_draw() else {"op":"finish_exchange"}
 	if game.turn != seat:
 		return {}
@@ -324,7 +332,7 @@ func bot_command(seat: int) -> Dictionary:
 			var slot := bench.find(face) if bench.count(face) == game.hands[seat].count(face) else -1
 			return {"op":"convert","value":face,"extra":slot}
 		Round.Phase.DISCARD:
-			if game.can_self_win(Round.BOT_MIN_FAN):
+			if game.can_self_win(1 if game.pass_locked(seat) else Round.BOT_MIN_FAN):
 				return {"op":"win"}
 			if game.listening(seat):
 				if game.can_self_win():
@@ -358,6 +366,7 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 		v.number += 1
 		v.offers = offers[seat].duplicate() if picked[seat] == -1 else []
 		v.rerolls = Draft.available(draft_data,seat,v.offers)
+		v.extra_slots = range(v.offers.size()).filter(func(i): return Draft.extra_slot(draft_data,seat,i))
 		if picked[seat] >= 0:
 			if total_hands == 3: v.cards.clear()
 			v.cards.append(picked[seat])
@@ -372,6 +381,9 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 			"score":g.winning_score.duplicate()}
 		v.settlement.score.erase("options")
 		v.carry = carry_options(seat) if stage == "between" else []
+		if stage=="between" and not v.confirmed:
+			var trade := Draft.trade_view(draft_data,seat)
+			if not trade.is_empty(): v.trade = trade
 		return v
 	var power: Dictionary = g.powers[seat]
 	var choices: Array = []

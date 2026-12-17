@@ -6,6 +6,7 @@ const Phone = preload("res://ui/phone.gd")
 const ICON = preload("res://assets/augments/refresh.png")
 var font: Font
 var spent := false
+var bonus := false
 var busy := false
 var angle := 0.0:
 	set(value):
@@ -22,13 +23,14 @@ func _ready() -> void:
 	focus_entered.connect(queue_redraw)
 	focus_exited.connect(queue_redraw)
 
-func present(used: bool, locked: bool, rolling: bool, title: String) -> void:
+func present(used: bool, locked: bool, rolling: bool, title: String, extra := false) -> void:
+	bonus = extra
 	spent = used
 	disabled = locked or spent
 	mouse_default_cursor_shape = CURSOR_ARROW if disabled else CURSOR_POINTING_HAND
-	accessibility_name = ("已刷新 · " if spent else "刷新 · ")+title
+	accessibility_name = ("额外刷新 · " if bonus else ("已刷新 · " if spent else "刷新 · "))+title
 	if not Phone.active:
-		tooltip_text = "这个位置本轮已刷新" if spent else "更换这张海克斯 · 每个位置每轮限一次"
+		tooltip_text = "额外刷新一次 · 所有已刷位置共享" if bonus else ("这个位置本轮已刷新" if spent else "更换这张海克斯 · 每个位置每轮限一次")
 	if rolling!=busy:
 		busy = rolling
 		if spin:
@@ -47,7 +49,7 @@ func _draw() -> void:
 	if button_pressed:
 		area = area.grow(-2)
 	Ink.panel(self,area,Color("#20453f") if active else Color("#0a2329f4"),Ink.PAPER if active else color)
-	var caption := "刷新中" if busy else ("已刷新" if spent else "刷新")
+	var caption := "刷新中" if busy else ("额外刷新" if bonus else ("已刷新" if spent else "刷新"))
 	var pt := 27 if Phone.active else 22
 	var edge := 49 if Phone.active else 37
 	var text_width := font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x

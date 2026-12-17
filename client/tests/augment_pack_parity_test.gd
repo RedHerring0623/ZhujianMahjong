@@ -8,6 +8,13 @@ const ROOT := "user://augment-pack-parity"
 var failures := 0
 var aliases := {}
 
+# A mid-match redraft must draw from the same universe as the owned triple.
+# The mixed test process registers both catalogs, unlike either actual game.
+class ParityMatch extends MatchState:
+	var deck := []
+	func _catalog() -> Array:
+		return deck
+
 func check(ok: bool, what: String) -> void:
 	if not ok:
 		failures += 1
@@ -99,7 +106,9 @@ func _initialize() -> void:
 	quit(int(failures>0))
 
 func _match(pools: Array, seed_value: int) -> Array:
-	var state := MatchState.new()
+	var state := ParityMatch.new()
+	var external: bool = not Cards.official_ids.has(pools[0][0])
+	state.deck = Cards.official_ids.map(func(id): return aliases[id]) if external else Cards.official_ids.duplicate()
 	state.viewers = []
 	var g := state.game
 	g.rng.seed = seed_value
@@ -110,11 +119,13 @@ func _match(pools: Array, seed_value: int) -> Array:
 	var hands := []
 	var record_hand := func():
 		var waits := []
+		var chosen := []
 		for seat in 4:
 			for id in g.cards_for(seat):
 				waits.append(g.item_wait(seat,id))
+				chosen.append(state.deck.find(id))
 		hands.append([g.winner,g.winning_tile,g.winning_score.get("fan",0),g.scores,g.hands,g.melds,g.rivers,
-			g.flowers,g.wall,g.rng.state,waits,g.powers.map(func(p): return [p.bonus,p.active_draws,p.locked_tiles,p.bench])].duplicate(true))
+			g.flowers,g.wall,g.rng.state,chosen,waits,g.powers.map(func(p): return [p.bonus,p.active_draws,p.locked_tiles,p.bench])].duplicate(true))
 	g.hand_finished.connect(record_hand)
 	state._start_hand()
 	var result := state.run_bots([0,1,2,3])

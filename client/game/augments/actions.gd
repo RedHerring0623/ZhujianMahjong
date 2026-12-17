@@ -16,16 +16,36 @@ static func may_chow(g, seat: int) -> bool:
 	var effect := Cards.trait_for(card,"chow_from")
 	if effect.has("limit") and Effects.spent(g.powers[seat],card,effect) >= effect.limit:
 		return false
+	if effect.from=="dealer":
+		return distance==2 if seat==g.dealer else g.turn==g.dealer
 	return distance==2 or (distance==3 and effect.from=="any")
+
+static func after_pung(g) -> void:
+	for card in g.cards_for(g.turn):
+		if not Edits.preparations(g,g.turn,card).is_empty():
+			g.opening_queue.append([g.turn,card,"pung"])
+	next_opening(g)
 
 static func next_opening(g) -> void:
 	while not g.opening_queue.is_empty() and g.opening_queue[0].size()==3:
 		var entry: Array = g.opening_queue.pop_front()
+		if entry[2]=="pledge":
+			g.effect_seat = entry[0]
+			g.effect_card = entry[1]
+			g.phase = g.Phase.PLEDGE
+			return
 		if not Edits.preparations(g,entry[0],entry[1]).is_empty():
 			g.effect_seat = entry[0]
 			g.effect_card = entry[1]
 			g.phase = g.Phase.PREPARE
+			if entry[2]=="pung":
+				var data := Edits.context(g,entry[0],entry[1],true)
+				if not range(data.modes.size()).any(func(i): return not Edits.eligible(data,i).is_empty()):
+					continue
 			return
+	if g.meld_discard:
+		g.phase = g.Phase.CONVERT if g.has_ability(g.turn,"choose_wildcard") and not g.powers[g.turn].converted_after_pung else g.Phase.DISCARD
+		return
 	if g.opening_queue.is_empty():
 		g._opening_pickup()
 		return
@@ -81,7 +101,7 @@ static func use_item(g, source: int, target := -1, card := -1) -> bool:
 	g._set_item_wait(g.turn,card,item.cooldown)
 	g._replace_hand_tile(g.turn,source,after)
 	hand.sort()
-	Effects.emit(g,g.turn,"on_item",{"tile":after,"item_card":card})
+	Effects.item_used(g,g.turn,card,item.kind,after)
 	g.augment_triggered.emit(g.turn, card, item.name, [before], [after])
 	return true
 
@@ -128,7 +148,7 @@ static func _different_tile(g, old: int) -> int:
 	return face + 1 if face >= old else face
 
 static func reforge(g, selected: Array) -> bool:
-	if g.phase != g.Phase.REFORGE or selected.size() > 7 or not g._contains_tiles(g.hands[g.effect_seat], selected):
+	if g.phase != g.Phase.REFORGE or selected.size() > g.reforge_limit() or not g._contains_tiles(g.hands[g.effect_seat], selected):
 		return false
 	var replacements := []
 	var indices := []

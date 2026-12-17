@@ -382,21 +382,32 @@ class OnlineMatch(unittest.TestCase):
                     g = room["game"]
                     self.assertNotIn(g["offers"][slot], seen)
                     self.assertEqual({tiers[c] for c in g["offers"]},{rank})
-                    self.assertFalse(g["rerolls"][slot])
+                    self.assertEqual(g["rerolls"][slot], slot in g.get("extra_slots", []))
                     self.assertEqual(g["ready"],3)
                     seen.add(g["offers"][slot])
                     previous[slot] = g["offers"][slot]
                     self.assertEqual(previous,g["offers"])
                     with self.rejected():
-                        self.api(0,"move",code=key,rev=room["rev"],action=command)
-                    with self.rejected():
                         self.api(0,"move",code=key,rev=revision,action=command)
+                    if slot in g.get("extra_slots", []):
+                        room = self.api(0,"move",code=key,rev=room["rev"],action=command)["room"]
+                        g = room["game"]
+                        self.assertFalse(g["rerolls"][slot])
+                        self.assertNotIn(g["offers"][slot], seen)
+                        previous[slot] = g["offers"][slot]
+                        seen.add(previous[slot])
+                    with self.rejected():
+                        self.api(0,"move",code=key,rev=room["rev"],action=command)
                 service.engine.close()
                 self.assertEqual(self.api(0,"state")["room"]["game"],g)
                 action = {"op":"pick","value":g["offers"][0]}
             elif g["stage"] == "between":
                 self.assertEqual(g["ready"],3)
-                action = {"op":"next"}
+                if g.get("trade"):
+                    trade = g["trade"]
+                    action = {"op":"replace" if trade["target"] else "redraft","value":trade["choices"][0]}
+                else:
+                    action = {"op":"next"}
             else:
                 if not checked_legacy_picks:
                     with service.database(True) as db:
@@ -435,6 +446,8 @@ def legal_move(g):
         return None
     if g.get("suits"):
         return {"op":"choose_suit","value":g["suits"][0]}
+    if g.get("pledge"):
+        return {"op":"pledge","value":1,"card":g["effect_card"]}
     if g.get("prepare"):
         return {"op":"skip_prepare"}
     if g.get("tail"):
@@ -460,7 +473,7 @@ def legal_move(g):
     if g["preview"]:
         return {"op":"stargaze","tiles":list(reversed(range(len(g["preview"]))))}
     if g["phase"]==3:
-        return {"op":"reforge","tiles":g["hand"][:2]}
+        return {"op":"reforge","tiles":g["hand"][:min(2, g.get("reforge_limit", 7))]}
     if g["phase"]==4:
         return {"op":"swap","value":0} if g["needs_draw"] else {"op":"finish_exchange"}
     if g["phase"]==6:

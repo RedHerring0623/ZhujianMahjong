@@ -43,7 +43,7 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 		if paired:
 			remaining.erase(first)
 			legal.erase(first)
-		var choices := McrCalculator.discard_routes(Tiles.counts(remaining),unseen,fixed,state.joker,state.melds[seat].size(),has_chow)
+		var choices := McrCalculator.discard_routes(Tiles.counts(remaining),unseen,fixed,state.get("scoring_joker",state.joker),state.melds[seat].size(),has_chow)
 		for last in choices:
 			if last not in legal or (paired and last < first):
 				continue
@@ -129,10 +129,10 @@ static func recommend(state: Dictionary, round_script: Script) -> Array:
 			var offered: int = sim.bot_discard()
 			sim.discard(offered)
 			for drop in range(routes.size()):
-				if sim.has_ability(seat,"self_draw_only") or resolved[drop] or routes[drop][0] != 1 or not (routes[drop][1] & (1 << offered)):
+				if not state.get("may_win",true) or sim.has_ability(seat,"self_draw_only") or resolved[drop] or routes[drop][0] != 1 or not (routes[drop][1] & (1 << offered)):
 					continue
-				sim.rivers[seat].append(drop)
-				var score: Dictionary = sim._score_hand(seat,retained[drop]+[offered],offered,offered,false)
+				sim.rivers[seat].append(offered)
+				var score: Dictionary = sim.Scoring.evaluate(retained[drop]+[offered],sim.melds[seat],state.get("scoring_joker",state.joker),offered)
 				sim.rivers[seat].pop_back()
 				if not score.is_empty():
 					wins[drop] += 1.0

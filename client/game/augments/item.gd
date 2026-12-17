@@ -12,6 +12,10 @@ const MODES := {
 	"shift":["加减一点",1,1], "swap":["交换点数",2,2], "balance":["分配点数",2,3],
 	"echo":["自己末张",1,1], "river_ends":["四家末张",1,1], "river":["借牌河",1,1],
 	"resuit":["换门",1,1], "within":["同类换牌",1,1],
+	"make_pair":["单张配对",1,1], "make_pung":["对子成刻",1,1], "copy":["复制手牌",1,1],
+	"orphan":["补幺九字",1,1], "wind_dragon":["风变三元",1,1], "wind":["指定风牌",1,1],
+	"to_suit":["换入选门",1,1], "river_next":["下家牌河",1,1], "river_across":["对家牌河",1,1],
+	"river_prev":["上家牌河",1,1], "probed_resuit":["险牌换门",1,1], "roll_suit":["随机换类",1,1],
 	"added":["补杠",1,1], "concealed":["暗杠",1,1],
 	"choose":["指定牌面",1,1], "sequence":["凑顺子",3,3], "wildcard":["变癞子",1,1]
 }

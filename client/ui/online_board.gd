@@ -2,6 +2,9 @@ extends "res://ui/menu_style.gd"
 
 signal play(action: Dictionary)
 signal leave
+const FanBook = preload("res://ui/fan_book.gd")
+var book: FanBook
+var local_fans := []
 const ListenPicker = preload("res://ui/listen_picker.gd")
 var pointer_on_table := Vector2(-1,-1)
 const ItemBar = preload("res://ui/item_bar.gd")
@@ -18,7 +21,7 @@ const Stargaze = preload("res://ui/stargaze.gd")
 const AugmentBadge = preload("res://ui/augment_badge.gd")
 var badges: Array[AugmentBadge] = []
 const CardPanel = preload("res://ui/augment_panel.gd")
-const ACTIONS := {"pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
+const ACTIONS := {"pass_lock":"过胡锁手","pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
 const Motion = preload("res://ui/table_playback.gd")
 var motion := Motion.new()
 const Felt = preload("res://ui/table_felt.gd")
@@ -67,7 +70,9 @@ func update_room(value: Dictionary) -> void:
 	room = value
 	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree() and room.game.stage == "draft" and draft_panel.hand_number == int(room.game.number) and draft_panel.update_offers(room.game.offers,room.game.get("rerolls",[])):
 		g = room.game
+		draft_panel.extra_slots = Array(PackedInt32Array(g.get("extra_slots",[])))
 		draft_panel.update_ready(int(g.ready))
+		draft_panel._update_inputs()
 		return
 	if is_instance_valid(settlement) and (room.game.stage == "draft" or settled_round != int(room.game.number)):
 		_close_settlement()
@@ -83,6 +88,9 @@ func update_room(value: Dictionary) -> void:
 		if bench_changed:
 			refresh()
 		return
+	if motion.actions_ready() and same_decision and room.game.stage=="between" and room.game.has("trade") and g.get("trade",{})==room.game.trade:
+		g = room.game
+		return
 	if motion.actions_ready() and same_decision and room.game.stage == "play":
 		g = room.game
 		motion.present(g)
@@ -97,7 +105,32 @@ func _reset_controls() -> void:
 	picking_win = false
 	refresh()
 
+func _open_fans() -> void:
+	if is_instance_valid(book):
+		return
+	book = FanBook.new()
+	book.track(local_fans,room.game.get("history",[]),int(room.game.seat),room.get("local",false))
+	book.return_text = "返回牌桌"
+	if g.stage=="draft":
+		book.return_text = "返回选卡"
+	elif g.has("trade") and not is_instance_valid(settlement):
+		book.return_text = "返回换卡"
+	elif g.stage!="play":
+		book.return_text = "返回结算"
+	book.closed.connect(func(): book = null)
+	# The leave / end-match controls are siblings of this board.
+	var host := get_parent() if get_parent() is Control else self
+	host.add_child(book)
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.pressed and not event.echo and event.keycode==KEY_F1 and not has_node("PhoneDialog"):
+		get_viewport().set_input_as_handled()
+		_open_fans()
+
 func cancel_action() -> bool:
+	if is_instance_valid(book):
+		book._close()
+		return true
 	if Phone.close_dialog(self):
 		return true
 	if controls.has_node("AugmentDecision"):
@@ -219,6 +252,8 @@ func send(op: String, value := -1, extra := -1, tiles := []) -> void:
 	play.emit({"op":op,"value":value,"extra":extra,"tiles":tiles})
 
 func refresh() -> void:
+	if is_instance_valid(book):
+		book.layout_phone()
 	Phone.close_dialog(self)
 	item_bar = null
 	for n in controls.get_children():
@@ -315,13 +350,13 @@ func _draw() -> void:
 		room_name = "扩展房 %s" % room.code
 	var title_text := "%s  ·  第 %d / %d 局" % [room_name,g.number,g.get("total_hands",3)]
 	if Phone.active:
-		Felt.phone_header(self,font,title_text,g.wildcard if g.stage=="play" else -1)
+		Felt.phone_header(self,font,title_text,g.wildcard if g.stage=="play" else -1,g.get("scoring_joker",0)<0)
 	else:
 		Art.label(self,font,Vector2(288,51),title_text,20,Art.DIM)
 	if g.stage != "play": return
 	if not Phone.active:
 		Art.face(self,Rect2(1132,17,32,43),g.wildcard)
-		Art.label(self,font,Vector2(1179,51),"癞子 · "+Tiles.title(g.wildcard),20,Art.IVORY)
+		Art.label(self,font,Vector2(1179,51),("封印 · " if g.get("scoring_joker",g.wildcard)<0 else "癞子 · ")+Tiles.title(g.wildcard),20,Art.IVORY)
 	if motion.actions_ready() and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE:
 		felt.surface(self)
 	else:
@@ -349,18 +384,20 @@ func hint() -> String:
 	if bench_slot >= 0: return "选择放入备战席的手牌"
 	if not g.claims.is_empty(): return "请选择应牌方式"
 	if g.get("withdraw",false): return "已听牌 · 可撤听或继续"
+	if g.get("pass_locked",false): return "已锁手 · 仅可自摸"
 	if g.get("listening",false): return "已听牌 · 可自摸或跳过" if g.get("win",false) else "已听牌 · 等待胡牌"
 	if g.phase == Round.Phase.CLAIM: return "等待其他玩家应牌"
 	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
-	if g.has("risk"): return Decision.risk_hint(g.risk)
+	if g.has("claim_notice") or g.has("risk"): return Decision.discard_hint(g)
 	match int(g.phase):
-		Round.Phase.SUIT: return "请选择起手花色"
-		Round.Phase.PREPARE: return "请选择起手调整或跳过"
+		Round.Phase.SUIT: return "请选择季节" if not g.get("suits",[]).is_empty() and g.suits[0]>=34 else "请选择起手花色"
+		Round.Phase.PLEDGE: return "请决定本局是否立约"
+		Round.Phase.PREPARE: return "请选择碰后调整或跳过" if g.get("meld_discard",false) else "请选择起手调整或跳过"
 		Round.Phase.SUPPLEMENT: return "请选择杠后补牌"
-		Round.Phase.REFORGE: return "点选最多七张手牌，再确认变形"
+		Round.Phase.REFORGE: return "点选最多 %d 张手牌，再确认变形"%g.get("reforge_limit",7)
 		Round.Phase.CONVERT: return "点击手牌或备战席的牌变为癞子" if Cards.find(_cards(g),"bench") != 0 else "选择一张手牌变为癞子"
 		Round.Phase.EXCHANGE: return "选择一张摸牌" if g.needs_draw else ("点击要换出的手牌" if pool_slot>=0 else ("先选换牌区，再选手牌" if Phone.active else "拖动手牌与换牌区的牌交换，或点击选牌"))
-		Round.Phase.STARGAZE: return Cards.title_for(_cards(g),"reorder","观星")+" · 排列牌墙顶"
+		Round.Phase.STARGAZE: return Stargaze.hint(Cards.find(_cards(g),"reorder"))
 	if not g.get("pair", []).is_empty():
 		return "点选两张手牌，一起打出" if g.get("supplement_for_pair", false) else "摸入%s、%s · 选两张打出" % [Tiles.title(g.pair[0]), Tiles.title(g.pair[1])]
 	return "点选手牌，再点同一张打出" if Phone.active else "轮到你出牌"
@@ -380,12 +417,14 @@ func draft_controls() -> void:
 	panel.local_draft = room.get("local",false)
 	panel.offers = g.offers.duplicate()
 	panel.rerolls = g.get("rerolls",[]).duplicate()
+	panel.extra_slots = Array(PackedInt32Array(g.get("extra_slots",[])))
 	panel.ready_count = g.ready
 	panel.hand_number = g.number
 	for card in g.get("cards",[]):
 		panel.owned_titles.append(Cards.CARDS[int(card)].title)
 	panel.font = font
 	panel.chosen.connect(func(id): send("pick",id))
+	panel.guide_requested.connect(_open_fans)
 	panel.reroll_requested.connect(func(slot): send("reroll",slot))
 	controls.add_child(panel)
 
@@ -415,7 +454,13 @@ func toggle(index: int, limit: int) -> void:
 	refresh()
 
 func _claim_button(actions: Control, caption: String, choice: Dictionary, callback: Callable) -> void:
-	var b := button(actions,caption,callback)
+	# On a double discard the preview already shows the whole chow. Keep
+	# the claimed tile in the text so even two equal runs are distinct.
+	var text := caption
+	if Phone.active and choice.has("tile") and choice.kind in ["win","chow","pung","kong"]:
+		text = ACTIONS[choice.kind]+Tiles.title(int(choice.tile))
+	var b := button(actions,text,callback)
+	b.accessibility_name = caption
 	if choice.kind == "win":
 		Ink.primary_button(b)
 	var faces := Art.claim_tiles(choice,g.offered)
@@ -463,7 +508,15 @@ func _make_items(can_use: bool) -> void:
 	if not Phone.active:
 		place(item_bar,265,854,955,42)
 
+func _guide_button() -> void:
+	var guide := button(controls,"番型表",_open_fans)
+	if Phone.active:
+		place(guide,1028+Phone.extra,9,125,72)
+	else:
+		place(guide,772,17,120,47)
+
 func table_controls() -> void:
+	_guide_button()
 	if Cards.find(_cards(g),"bench") != 0:
 		_make_bench()
 	if not motion.actions_ready():
@@ -476,11 +529,13 @@ func table_controls() -> void:
 	if picking_win:
 		win_picker()
 		return
-	if g.actor==g.seat and (g.has("suits") or g.has("tail") or g.has("prepare")):
+	if g.actor==g.seat and (g.has("suits") or g.has("tail") or g.has("prepare") or g.has("pledge")):
 		_make_hand(false)
 		Decision.pending(controls,g,play.emit)
 		return
 	var actions := Art.phone_actions(controls) if Phone.active else HFlowContainer.new()
+	if Phone.active and g.claims.size()>=5:
+		actions.add_theme_constant_override("h_separation",10)
 	if not Phone.active:
 		actions.alignment = FlowContainer.ALIGNMENT_END
 		controls.add_child(actions)
@@ -490,6 +545,7 @@ func table_controls() -> void:
 	if own and not g.get("preview", []).is_empty():
 		var stars := Stargaze.new()
 		stars.caption = Cards.title_for(_cards(g),"reorder","观星")
+		stars.choose_one = Cards.trait_for(Cards.find(_cards(g),"reorder"),"reorder").get("take_first",false)
 		stars.tiles = g.preview
 		stars.wildcard = g.wildcard
 		stars.confirmed.connect(func(indices): send("stargaze",-1,-1,indices))
@@ -684,7 +740,7 @@ func hand_click(idx: int, locked: bool, tile: HandTile = null) -> void:
 		item_bar.select_tile(idx,face,g.wildcard,g.rivers[int(g.seat)])
 		return
 	if bench_slot>=0: send("bench",bench_slot,face)
-	elif g.phase==Round.Phase.REFORGE: toggle(idx,7)
+	elif g.phase==Round.Phase.REFORGE: toggle(idx,int(g.get("reforge_limit",7)))
 	elif g.phase == Round.Phase.EXCHANGE:
 		if pool_slot >= 0 and not g.needs_draw:
 			send("swap",pool_slot,idx)
@@ -804,6 +860,26 @@ func _last_payment() -> String:
 		details.append("%s %d番" % [key,last.details[key]])
 	return str(last.payment)+"　"+" · ".join(details)
 
+func _trade_panel() -> void:
+	var trade: Dictionary = g.trade
+	var id := int(trade.target)
+	var panel := CardPanel.new()
+	draft_panel = panel
+	panel.font = font
+	panel.online = true
+	panel.offers = trade.choices.duplicate()
+	panel.trade_title = "选择替代卡" if id else "选择换出卡"
+	var prefix: String = Cards.CARDS[int(trade.owner)].title
+	if id:
+		panel.trade_hint = prefix+"　·　选一张同品质卡永久替换「"+Cards.CARDS[id].title+"」及其资源"
+	else:
+		panel.trade_hint = prefix+"　·　先点选要换出的卡，查看三张候选后仍可保留原卡"
+	var op := "replace" if id else "redraft"
+	panel.chosen.connect(func(value): send(op,value))
+	panel.guide_requested.connect(_open_fans)
+	panel.closed.connect(func(): send(op,-1))
+	controls.add_child(panel)
+
 func _next_hand() -> Button:
 	var text := "继续下一局" if g.carry.is_empty() else ("跳过留牌" if selected.is_empty() else "带入五张")
 	var next := button(controls,text,send.bind("next",-1,-1,selected.map(func(i): return int(g.carry[i]))))
@@ -824,6 +900,10 @@ func score_controls() -> void:
 		_show_settlement()
 	if is_instance_valid(settlement):
 		return
+	if g.has("trade") and not g.get("confirmed",false):
+		_trade_panel()
+		return
+	_guide_button()
 	var final_hand: bool = g.stage=="finished"
 	var title := "%d 局总决算" % g.get("total_hands",3) if final_hand else "第 %d 局结算" % g.number
 	var pool_titles := PackedStringArray()

@@ -183,6 +183,7 @@ func _complete(ok: bool) -> void:
 		_clear()
 		landscape.hide()
 		board = Board.new()
+		board.local_fans = store.scored_fans()
 		board.room = session.room
 		board.play.connect(_play)
 		board.leave.connect(_reload)
@@ -217,6 +218,8 @@ func _back() -> void:
 		return
 	if not is_instance_valid(board):
 		_menu()
+	elif is_instance_valid(board.book):
+		board.cancel_action()
 	elif session.room.status == "finished":
 		_reload()
 	elif not board.cancel_action():

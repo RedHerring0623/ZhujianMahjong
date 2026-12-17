@@ -29,18 +29,21 @@ static func before_draw(g, seat: int) -> bool:
 				g.exchange_pick(0)
 				g.finish_exchange()
 			return true
-	if not g.listening(seat) and g.has_ability(seat,"reorder") and g.wall.size() > 1:
+	var reorder: int = g.ability(seat,"reorder")
+	if reorder and not g.listening(seat) and g.wall.size()>1 and Effects.matches(g,seat,Cards.trait_for(reorder,"reorder").get("if",{}),{},reorder):
 		g.drawn = -1
 		g.phase = g.Phase.STARGAZE
 		return true
 	return false
 
 static func plan(g, seat: int, supplement: bool) -> Dictionary:
-	var growth: int = 0 if supplement else g.ability(seat,"majority_draw")
+	var fixed: bool = supplement or (g.phase==g.Phase.STARGAZE and Cards.trait_for(g.ability(seat,"reorder"),"reorder").get("take_first",false))
+	var growth: int = 0 if fixed else g.ability(seat,"majority_draw")
 	if growth and int(g.powers[seat].active_draws) > Cards.trait_for(growth,"majority_draw").draws:
 		growth = 0
-	return {"growth":growth,"guided":0 if supplement else g.ability(seat,"guided_draw"),
-		"count":2 if not supplement and g.has_ability(seat,"double_draw") else 1}
+	return {"growth":growth,"guided":0 if fixed else g.ability(seat,"guided_draw"),
+		"reserve":fixed and not supplement and Cards.trait_for(g.ability(seat,"reorder"),"reorder").count==2,
+		"count":2 if not supplement and (g.has_ability(seat,"double_draw") or g.powers[seat].active_draws<=g.powers[seat].get("lock_until",-1)) else 1}
 
 # Once per round. Consider physical copies, not just distinct winning faces.
 # The successful draw bypasses guidance for the first tile only.
@@ -60,7 +63,7 @@ static func winning_index(g, seat: int) -> int:
 		if face>=34 or replacement_card(g,seat,face):
 			continue
 		if not possible.has(face):
-			possible[face] = g.Scoring.completes(g.hands[seat],g.melds[seat],g.wildcard,face,true)
+			possible[face] = g.Scoring.completes(g.hands[seat],g.melds[seat],g.scoring_wildcard(seat),face,true)
 		if possible[face]:
 			indices.append(i)
 	return -1 if indices.is_empty() else indices[g.rng.randi_range(0,indices.size()-1)]
@@ -139,13 +142,13 @@ static func select_guided(g, seat: int, index: int, candidates_in_wall := []) ->
 		has_chow = has_chow or meld.kind == "chow"
 		for face: int in meld.tiles:
 			fixed[face] += 1
-	var classes = McrCalculator.guided_pools(Tiles.counts(g.hands[seat]), stock, fixed, g.wildcard, g.melds[seat].size(), has_chow)
+	var classes = McrCalculator.guided_pools(Tiles.counts(g.hands[seat]), stock, fixed, g.scoring_wildcard(seat), g.melds[seat].size(), has_chow)
 	var pools := [[], [], [], [], [], []]
 	var shaping := [[], [], [], [], [], []]
 	var has_shaping := false
 	for face in range(classes.size()):
 		if stock[face] and (classes[face] & 7) == 3:
-			if g._score_hand(seat, g.hands[seat]+[face], face, -1, false, g.wall.size()-1).is_empty():
+			if g._score_hand(seat, g.hands[seat]+[face], face, -1, g.ScoreMode.CHECK, g.wall.size()-1).is_empty():
 				classes[face] = 6
 	for i in (range(g.wall.size()) if candidates_in_wall.is_empty() else candidates_in_wall):
 		var face: int = g.wall[i]

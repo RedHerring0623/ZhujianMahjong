@@ -126,7 +126,7 @@ static func meld_faces(canvas: CanvasItem, pos: Vector2, size: Vector2, tiles: A
 			public_face(canvas, rect, tiles[index], hovered)
 
 static func claim_tiles(option: Dictionary, offered: int) -> Array:
-	if option.kind == "win":
+	if option.kind in ["win","pass_lock"]:
 		return []
 	if option.kind == "chow":
 		return [option.first, option.first + 1, option.first + 2]

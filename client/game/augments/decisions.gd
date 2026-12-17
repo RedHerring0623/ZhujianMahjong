@@ -3,7 +3,6 @@ extends RefCounted
 const Cards = preload("res://game/augments.gd")
 const Effects = preload("res://game/augments/effects.gd")
 const Edits = preload("res://game/augments/edits.gd")
-const Scoring = preload("res://game/scoring.gd")
 
 # Data for a single observer, kept out of the replay stream. Never attach
 # another player's preview or a list of all dangerous faces to a probe.
@@ -11,8 +10,13 @@ static func view(g, seat: int) -> Dictionary:
 	if g.actor()!=seat:
 		return {}
 	match g.phase:
+		g.Phase.REFORGE:
+			return {"reforge_limit":g.reforge_limit(),"effect_card":g.effect_card}
 		g.Phase.SUIT:
-			return {"suits":Effects.allowed_suits(g,seat),"effect_card":g.effect_card}
+			var pick := Cards.trait_for(g.effect_card,"pick")
+			return {"suits":range(34,38) if pick.get("mode")=="season" else Effects.allowed_suits(g,seat),"effect_card":g.effect_card}
+		g.Phase.PLEDGE:
+			return {"pledge":true,"effect_card":g.effect_card,"hand":g.hands[seat].duplicate(),"wildcard":g.wildcard}
 		g.Phase.PREPARE:
 			return {"prepare":Edits.context(g,seat,g.effect_card,true)}
 		g.Phase.SUPPLEMENT:
@@ -24,6 +28,9 @@ static func view(g, seat: int) -> Dictionary:
 				return {"withdraw":true} if can_withdraw(g,seat) else {}
 			var result := {}
 			for card in g.cards_for(seat):
+				var notice := Effects.claim_notice(g,seat,card)
+				if not notice.is_empty() and (not result.has("claim_notice") or Cards.has(card,"self_draw_only")):
+					result.claim_notice = notice
 				if Cards.has(card,"collect_lines"):
 					var e := Cards.trait_for(card,"collect_lines")
 					if not result.has("collections"):
@@ -36,13 +43,13 @@ static func view(g, seat: int) -> Dictionary:
 						if not result.has("edits"):
 							result.edits = {}
 						result.edits[str(card)] = edit
-			if g.has_ability(seat,"risk"):
+			if g.has_ability(seat,"risk") or g.has_ability(seat,"inspect"):
 				result.risk = risk(g,seat)
 			return result
 	return {}
 
 static func can_withdraw(g, seat: int) -> bool:
-	if g.turn!=seat or g.phase!=g.Phase.DISCARD or not g.listening(seat) or g.drawn<0:
+	if g.turn!=seat or g.phase!=g.Phase.DISCARD or not g.listening(seat) or g.pass_locked(seat) or g.drawn<0:
 		return false
 	var card: int = g.ability(seat,"withdraw_listen")
 	if not card:
@@ -57,42 +64,49 @@ static func playable(g, seat: int) -> Array:
 			tiles.erase(face)
 	return tiles
 
-static func _dangerous(g, seat: int, face: int) -> bool:
-	for other in 4:
-		if seat!=other and not g.has_ability(other,"self_draw_only") and Scoring.completes(g.hands[other],g.melds[other],g.wildcard,face,false):
-			return true
-	return false
-
 static func risk(g, seat: int) -> Dictionary:
 	var card: int = g.ability(seat,"risk")
-	if not card or g.turn!=seat or g.phase!=g.Phase.DISCARD or g.listening(seat):
+	var paid: int = g.ability(seat,"inspect")
+	if (not card and not paid) or g.turn!=seat or g.phase!=g.Phase.DISCARD or g.listening(seat):
 		return {}
 	var e := Cards.trait_for(card,"risk")
 	var p: Dictionary = g.powers[seat]
-	var result := {"card":card,"warning":false,"checked":[],"danger":[],"remaining":0,"guard":0}
-	if e.mode=="probe":
+	var result := {"card":card,"warning":false,"checked":[],"danger":[],"remaining":0,"guard":0,
+		"inspect":paid,"charges":0,"inspected":p.inspected.duplicate()}
+	if paid:
+		result.charges = Effects.counter(p,paid,Cards.trait_for(paid,"inspect").name)
+	if e.get("mode")=="probe":
 		result.checked = p.probes.duplicate()
 		result.remaining = e.count-p.probes.size()
-	if e.mode=="reveal":
+	if e.get("mode")=="reveal":
 		result.guard = e.get("limit",0)-Effects.spent(p,card,e)
+	for face in p.inspected:
+		if face not in result.checked: result.checked.append(face)
 	var seen := {}
 	for tile in playable(g,seat):
-		if seen.has(tile):
+		if seen.has(tile) or (not card and not result.checked.has(tile)):
 			continue
 		seen[tile] = true
-		if _dangerous(g,seat,tile):
+		if Effects.dangerous(g,seat,tile):
 			result.warning = true
-			if e.mode=="warn":
-				break
-			if e.mode=="reveal" or result.checked.has(tile):
+			if e.get("mode")=="reveal" or result.checked.has(tile):
 				result.danger.append(tile)
 	return result
 
-static func _probe(g, seat: int, face: int) -> bool:
+static func _probe(g, seat: int, face: int, requested: int) -> bool:
 	var card: int = g.ability(seat,"risk")
-	var e := Cards.trait_for(card,"risk")
+	var paid: int = g.ability(seat,"inspect")
 	var p: Dictionary = g.powers[seat]
-	if e.get("mode")!="probe" or p.probes.size()>=e.count or p.probes.has(face) or not playable(g,seat).has(face):
+	if not playable(g,seat).has(face):
+		return false
+	if paid and (requested==paid or (not card and requested==-1)):
+		var name: String = Cards.trait_for(paid,"inspect").name
+		if p.inspected.has(face) or Effects.counter(p,paid,name)<1: return false
+		Effects.consume(p,paid,{"cost":{name:1}})
+		p.inspected.append(face)
+		return true
+	var e := Cards.trait_for(card,"risk")
+	if requested not in [-1,card] or e.get("mode")!="probe" or p.probes.size()>=e.count or p.probes.has(face):
 		return false
 	p.probes.append(face)
 	return true
@@ -106,7 +120,7 @@ static func _guard(g, seat: int, tiles: Array, declare: bool) -> bool:
 		return false
 	if tiles.size()!=(1 if g.double_draws.is_empty() else 2) or not g._contains_tiles(playable(g,seat),tiles):
 		return false
-	if not _dangerous(g,seat,tiles[0]):
+	if not Effects.dangerous(g,seat,tiles[0]):
 		return false
 	if declare:
 		var ordered := tiles.duplicate()
@@ -121,13 +135,22 @@ static func act(g, seat: int, op: String, value := -1, extra := -1, tiles := [],
 		return false
 	match g.phase:
 		g.Phase.SUIT:
-			if op!="choose_suit" or not Effects.allowed_suits(g,seat).has(value):
+			if op!="choose_suit" or not view(g,seat).suits.has(value):
 				return false
-			g.powers[seat].pair_suit = value
+			if Cards.has(g.effect_card,"pick"):
+				g.powers[seat].picks[g.effect_card] = value
+			else:
+				g.powers[seat].pair_suit = value
 			g._next_suit()
+			return true
+		g.Phase.PLEDGE:
+			if op!="pledge" or value not in [0,1] or (card!=-1 and g.effect_card!=card): return false
+			g.powers[seat].abilities[g.effect_card].accepted = value==1
+			g._next_opening_effect()
 			return true
 		g.Phase.PREPARE:
 			if op=="skip_prepare":
+				g.powers[seat].erase("followup")
 				g._next_opening_effect()
 				return true
 			return op=="prepare" and Edits.apply(g,seat,g.effect_card,true,value,tiles,extra)
@@ -156,7 +179,7 @@ static func act(g, seat: int, op: String, value := -1, extra := -1, tiles := [],
 				"item":
 					return Edits.apply(g,seat,card,false,value,tiles,extra)
 				"probe":
-					return _probe(g,seat,value)
+					return _probe(g,seat,value,card)
 				"guard":
 					return value in [-1,0,1] and _guard(g,seat,tiles,value==1)
 	return false

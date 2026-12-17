@@ -148,7 +148,7 @@ func _preview(index: int) -> void:
 				var hand := Array(PackedInt32Array(board.hand))
 				for tile in faces:
 					hand.erase(tile)
-				patterns_by_choice[i] = Scoring.wait_patterns(hand,board.melds[int(board.seat)],board.wildcard,
+				patterns_by_choice[i] = Scoring.wait_patterns(hand,board.melds[int(board.seat)],int(board.get("scoring_joker",board.wildcard)),
 					posmod(int(board.seat)-int(board.dealer),4),maxi(0,int(board.number)-1)/4%4)
 			preview.merge(patterns_by_choice[i])
 	queue_redraw()

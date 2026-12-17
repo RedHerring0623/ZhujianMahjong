@@ -64,6 +64,20 @@ func _artwork() -> void:
 			break
 		panel._change_page(1)
 	check(seen == Augments.CARDS.keys(),"test gallery covers all cards in display order")
+	panel.search.text = "18番"
+	panel.search.text_changed.emit(panel.search.text)
+	check(panel.page==0 and panel.search.results().has(Augments.Id.SOARING_DRAGON),"search rules without spaces")
+	panel.search.text = "#59"
+	panel.search.text_changed.emit(panel.search.text)
+	check(panel.faces.size()==1 and panel.faces[0].card_id==Augments.Id.LIGHT_BRIDGE,"exact ID search")
+	panel.free()
+	panel = PanelScript.new()
+	panel.online = true
+	panel.local_draft = true
+	panel.font = SystemFont.new()
+	panel.offers = [1,5,8]
+	root.add_child(panel)
+	check(panel.search==null and panel.tiers.is_empty() and panel.faces.map(func(c): return c.card_id)==panel.offers,"no trial filters or extra offers during a draft")
 	panel.free()
 	var motion := Motion.new()
 	for name in ["备战席","潘朵拉的备战席"]:
@@ -214,8 +228,8 @@ func _items() -> void:
 		if originals.has(card):
 			check([item.kind,wait_count] == originals[card],"original item kind and cooldown")
 		# This fixture exercises repeatable cooldowns. Resources, conditions and
-		# usage limits need their own setup in augment_state_test.gd.
-		if item.has("cost") or item.has("if") or item.has("limit"):
+		# usage limits have dedicated fixtures in the state and century tests.
+		if item.has("cost") or item.has("mode_cost") or item.has("if") or item.has("limit"):
 			continue
 		var g := Round.new()
 		g.augment = card
@@ -643,6 +657,27 @@ func _double_draw() -> void:
 	g._draw(0)
 	check(g.drawn == 5 and g.double_draws.is_empty() and g.flowers[0] == [34] and g.discard(5), "last playable tile uses a single discard")
 
+	# A paired turn may also be interrupted before the supplement is taken.
+	for pair in [[3,23],[23,3],[3,3]]:
+		g = Round.new()
+		g.augment_pools[0] = [Augments.Id.HEROIC,Augments.Id.PATH]
+		g.wildcard = 33
+		g.hands[0] = [4,4,4,9,10,11,18,19,20,27]
+		g.hands[1] = waiting.duplicate()
+		g.melds[0] = [{"kind":"pung","tiles":[3,3,3]}]
+		g.wall = [1]+pair
+		g._draw(0)
+		check(g.declare_kong({"kind":"added","tile":3}),"paired added kong")
+		g.resolve({1:{"kind":"win"}})
+		check(g.winner==1 and g.rob_kong and g.winning_tile==3 and g.melds[0][0].kind=="pung","robbed kong stays a pung")
+		check(g.double_draws.is_empty() and g.hands[0]==[4,4,4,9,10,11,18,19,20,27] and g.rivers[0].is_empty(),"unused pickup is neither carried nor discarded")
+	g = Round.new()
+	g.augment = Augments.Id.HEROIC
+	g.hands[0] = [4,4,4,9,10,11,18,19,20,27,27,27,31]
+	g.wall = [34,4,28]
+	g._draw(0)
+	check(g.declare_kong({"kind":"concealed","tile":4}) and g.phase==Round.Phase.FINISHED and g.hands[0].size()==10 and not g.hands[0].has(28),"empty supplement also sets aside surplus")
+
 func _button(parent: Node, caption: String) -> Button:
 	for b in parent.get_children():
 		if b is Button and (b.text == caption or b.tooltip_text == caption):
@@ -692,6 +727,9 @@ func _hand_point(index: int) -> Vector2:
 
 func _pick_test_card(id: int) -> void:
 	var panel = _panel()
+	if id>=59:
+		panel.search.text = "#%d" % id
+		panel.search.text_changed.emit(panel.search.text)
 	var card: Button = _button(panel, Augments.CARDS[id].title)
 	while card == null and not _button(panel, "下一页").disabled:
 		_click(_button(panel, "下一页"))
@@ -827,7 +865,7 @@ func _new_card_controls() -> void:
 		_click(_button(table.controls,"测试模式" if table.normal_game == null else "重选海克斯"))
 		await _pick_test_card(id)
 		var g: Round = table.game
-		check(g.augment == id, "new card reachable from paginated selector")
+		check(g.augment == id, "new card reachable from paginated selector "+str(id))
 		if Augments.SUITS.has(id):
 			var deal: Dictionary = table.motion.queue[0]
 			var locked_count := g.locked_tiles.size()
@@ -841,6 +879,21 @@ func _new_card_controls() -> void:
 				check(g.phase==Round.Phase.SUIT and g.hands[0].is_empty(),"suit choice precedes the deal")
 				_click(_button(table.controls.get_node("AugmentDecision"),"筒"))
 				check(g.powers[0].pair_suit==1 and g.hands[0].size()==13+int(g.dealer==0) and g.hands[g.dealer].size()==14,"suit click deals and draws")
+			Augments.Id.DEEP_INK,Augments.Id.SOARING_DRAGON,Augments.Id.SEASON_POUCH:
+				var panel: Node = table.controls.get_node("AugmentDecision")
+				check(g.phase==Round.Phase.SUIT and g.hands[0].is_empty(),"new pre-deal choice")
+				var choices := panel.get_children().filter(func(n):return n is Button)
+				check(choices.size()==(4 if id==Augments.Id.SEASON_POUCH else 3),"season or suit button count")
+				_click(choices[1])
+				check(g.powers[0].picks[id]==(35 if id==Augments.Id.SEASON_POUCH else 1) and not g.hands[0].is_empty(),"suit or season retained")
+			Augments.Id.FLAWLESS_JADE,Augments.Id.ALL_IN:
+				check(g.phase==Round.Phase.PLEDGE,"pledge before first pickup")
+				_click(_button(table.controls.get_node("AugmentDecision"),Augments.trait_for(id,"pledge").name))
+				check(g.phase==Round.Phase.DISCARD and g.powers[0].abilities[id].accepted,"accept the pledge")
+			Augments.Id.AGED_WINE,Augments.Id.MONEY_TREE,Augments.Id.TURNING_SEASONS:
+				if g.phase==Round.Phase.PREPARE:
+					_click(_button(table.controls.get_node("AugmentDecision"),"本局跳过"))
+				check(g.phase==Round.Phase.DISCARD,"skip opening item and resume play")
 			Augments.Id.COMEBACK,Augments.Id.WINTER_FRIENDS:
 				var panel: Node = table.controls.get_node("AugmentDecision")
 				check(g.phase==Round.Phase.PREPARE and g.hands[0].size()==13,"finish preparations before draw")
