@@ -42,6 +42,11 @@ func _process(delta: float) -> void:
 		var body := channel.duplicate()
 		if not messages.is_empty():
 			body.after = int(messages.back().id)
+			if channel.get("channel")=="world":
+				for m in messages:
+					if m.get("recruit")!=null:
+						body.first_ad = int(m.id)
+						break
 			if read_upto < body.after:
 				body.ack = body.after
 		_start("feed",body)
@@ -58,14 +63,15 @@ func _start(route: String, body: Dictionary) -> bool:
 	pending[route] = api
 	api.timeout = 12.0
 	var headers := PackedStringArray(["Content-Type: application/json","Authorization: Bearer "+session.token])
-	api.request_completed.connect(_response.bind(route,body,Time.get_ticks_msec()),CONNECT_ONE_SHOT)
+	api.request_completed.connect(_response.bind(route,body,Time.get_ticks_msec(),api),CONNECT_ONE_SHOT)
 	if api.request(session.endpoint+"/api/"+route,headers,HTTPClient.METHOD_POST,JSON.stringify(body)) != OK:
-		_response(HTTPRequest.RESULT_CANT_CONNECT,0,PackedStringArray(),PackedByteArray(),route,body,Time.get_ticks_msec())
+		_response(HTTPRequest.RESULT_CANT_CONNECT,0,PackedStringArray(),PackedByteArray(),route,body,Time.get_ticks_msec(),api)
 		return false
 	return true
 
-func _response(result: int, status: int, _headers: PackedStringArray, bytes: PackedByteArray, route: String, body: Dictionary, started: int) -> void:
-	pending[route].queue_free()
+func _response(result: int, status: int, _headers: PackedStringArray, bytes: PackedByteArray, route: String, body: Dictionary, started: int, source: HTTPRequest) -> void:
+	if pending.get(route)!=source: return
+	source.queue_free()
 	pending.erase(route)
 	if not is_inside_tree():
 		return
@@ -104,6 +110,19 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 			if inbox != reply.unread:
 				inbox = reply.unread
 				inbox_changed.emit()
+			if body.has("first_ad"):
+				var live := {}
+				for advert in reply.get("live",[]):
+					live[int(advert.id)] = int(advert.taken)
+				var changed := false
+				for m in messages:
+					if m.get("recruit")==null: continue
+					var taken: int = live.get(int(m.id),0)
+					if taken!=m.taken:
+						m.taken = taken
+						if not taken: m.recruit = null
+						changed = true
+				if changed: feed_changed.emit()
 			if not reply.messages.is_empty():
 				messages.append_array(reply.messages)
 				if messages.size()>100:

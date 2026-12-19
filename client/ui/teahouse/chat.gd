@@ -12,6 +12,7 @@ var send_button: Button
 var wide := false
 var timeline := ""
 var last_id := 0
+var ads := {}
 var editing := ""
 
 func setup(host, expanded := false) -> void:
@@ -82,11 +83,16 @@ func sync() -> void:
 	var scroll: ScrollContainer = rows.get_parent()
 	var bar := scroll.get_v_scroll_bar()
 	var follow := bar.value+bar.page>=bar.max_value-12
-	if timeline!=key or wire.messages.is_empty() or last_id==0:
+	var live := {}
+	for message in wire.messages:
+		if message.get("recruit")!=null: live[message.id] = message.taken
+	var changed := live!=ads
+	ads = live
+	if timeline!=key or wire.messages.is_empty() or last_id==0 or changed:
 		wipe(rows)
 		timeline = key
 		last_id = 0
-		follow = true
+		follow = follow or not changed
 	if wire.messages.is_empty():
 		var prompt := "还没有消息，和牌友打个招呼吧" if key else "请先选择聊天频道"
 		var h := scroll.size.y-5
@@ -120,7 +126,10 @@ func _message(m: Dictionary, w: float) -> void:
 	var recruit: bool = m.kind=="recruit"
 	var stamp: bool = m.kind=="sticker"
 	if recruit:
-		text = "招募已结束" if not m.recruit else "招募 · "+m.title
+		text = "招募已结束"
+		if m.recruit:
+			var mode := "扩展" if m.modded else "普通"
+			text = "招募 · %s　%d / 4　%s房" % [m.title,int(m.taken),mode]
 	var can_join: bool = recruit and m.recruit!=null and hub.room.is_empty()
 	var text_w := w-name_w-18-(126 if can_join else 0)
 	var lines := font.get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,text_w,pt,Art.WRAP)

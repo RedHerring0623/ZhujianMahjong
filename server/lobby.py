@@ -26,7 +26,7 @@ def migrate(db):
                   "host_uid": "INTEGER REFERENCES users", "pin_salt": "BLOB", "pin_hash": "BLOB",
                   "characters": "INTEGER DEFAULT 0", "bot_level": "INTEGER DEFAULT 0",
                   "hand": "INTEGER DEFAULT 0"},
-        "seats": {"ready": "INTEGER DEFAULT 0", "again": "INTEGER DEFAULT 0"},
+        "seats": {"ready": "INTEGER DEFAULT 0", "again": "INTEGER DEFAULT 0", "ready_rev": "INTEGER DEFAULT 0"},
         "sessions": {"seen": "INTEGER DEFAULT 0"},
         "users": {"avatar": "INTEGER NOT NULL DEFAULT 0"},
     }
@@ -61,8 +61,15 @@ def password_hash(password, salt):
 
 
 def active(db, uid):
-    return db.execute("""SELECT rooms.*, seats.seat FROM seats JOIN rooms USING(code)
+    return db.execute("""SELECT rooms.*, seats.seat, seats.ready_rev FROM seats JOIN rooms USING(code)
         WHERE uid=? AND active=1""", (uid,)).fetchone()
+
+
+def summary(db, uid):
+    # Frequent polls never need the referee checkpoint.
+    return db.execute("""SELECT code,title,seat,status,rev,private,managed,characters,bot_level,
+        pin_hash IS NOT NULL AS locked,views IS NOT NULL AS has_game,modset
+        FROM seats JOIN rooms USING(code) WHERE uid=? AND active=1""", (uid,)).fetchone()
 
 
 def members(db, code):
@@ -88,7 +95,7 @@ def room_info(db, room):
     return {"code": room["code"], "title": room["title"] or host["name"]+"的牌局",
             "host_seat": host["seat"], "host": host["name"], "members": players,
             "seat": room["seat"], "status": room["status"], "rev": room["rev"],
-            "locked": room["pin_hash"] is not None, "private": bool(room["private"]),
+            "locked": bool(room["locked"]), "private": bool(room["private"]),
             "managed": bool(room["managed"]), "characters": bool(room["characters"]),
             "bot_level": room["bot_level"], "can_end_match":
                 room["status"] == "playing" and room["seat"] == host["seat"]}
@@ -152,7 +159,7 @@ def configure(db, uid, code, body):
         digest = password_hash(pin, salt) if pin else None
     chars, level = rules(body, bool(old["characters"]), old["bot_level"])
     if (chars, level) != (old["characters"], old["bot_level"]):
-        db.execute("UPDATE seats SET ready=0 WHERE code=?", (code,))
+        db.execute("UPDATE seats SET ready=0,ready_rev=? WHERE code=?", (old["rev"]+1, code))
     db.execute("""UPDATE rooms SET title=?,private=?,pin_salt=?,pin_hash=?,characters=?,bot_level=?
                   WHERE code=?""", (title, private, salt, digest, chars, level, code))
 
@@ -220,6 +227,8 @@ def enter(db, uid, route, body, modset):
         raise Rejected("房间已满")
     db.execute("INSERT INTO seats(code,seat,uid) VALUES(?,?,?)", (code, min(free), uid))
     db.execute("UPDATE rooms SET rev=rev+1 WHERE code=?", (code,))
+    db.execute("""UPDATE seats SET ready_rev=(SELECT rev FROM rooms WHERE code=?)
+                  WHERE uid=? AND code=?""", (code, uid, code))
     db.execute("DELETE FROM challenges WHERE target=?", (uid,))
     if len(free) == 1:
         db.execute("DELETE FROM challenges WHERE code=?", (code,))
@@ -236,7 +245,8 @@ def close(db, code):
 def reset(db, code):
     db.execute("""UPDATE rooms SET status='waiting',state=NULL,views=NULL,hand=0,rev=rev+1 WHERE code=?""",
                (code,))
-    db.execute("UPDATE seats SET ready=0,again=0 WHERE code=?", (code,))
+    db.execute("""UPDATE seats SET ready=0,again=0,ready_rev=(SELECT rev FROM rooms WHERE code=?)
+                  WHERE code=?""", (code, code))
 
 
 def finish_choice(db, uid, route, code):
@@ -275,7 +285,10 @@ def manage(db, uid, room, route, body):
             return
         db.execute("UPDATE rooms SET host_uid=?,rev=rev+1 WHERE code=?", (successor["uid"], code))
         return
-    if type(body.get("rev")) is not int or body["rev"] != room["rev"]:
+    # Concurrent ready clicks are independent. A setting change or the player's
+    # own newer click makes an older decision invalid.
+    minimum = room["ready_rev"] if route=="ready" else room["rev"]
+    if type(body.get("rev")) is not int or not minimum <= body["rev"] <= room["rev"]:
         raise Rejected("房间已更新，请重试", 409)
     if uid != host["uid"] and route != "ready":
         raise Rejected("仅房主可以管理房间", 403)
@@ -287,7 +300,8 @@ def manage(db, uid, room, route, body):
     if route == "ready":
         if not room["managed"] or uid == host["uid"] or type(body.get("ready")) is not bool:
             raise Rejected("准备操作无效")
-        db.execute("UPDATE seats SET ready=? WHERE code=? AND uid=?", (body["ready"], code, uid))
+        db.execute("UPDATE seats SET ready=?,ready_rev=? WHERE code=? AND uid=?",
+                   (body["ready"], room["rev"]+1, code, uid))
     elif route == "settings" and room["managed"]:
         configure(db, uid, code, body)
     elif route == "add_bot":
@@ -305,7 +319,7 @@ def manage(db, uid, room, route, body):
             raise Rejected("请选择有效座位")
         if route == "transfer":
             db.execute("UPDATE rooms SET host_uid=? WHERE code=?", (target["uid"], code))
-            db.execute("UPDATE seats SET ready=0 WHERE code=? AND uid=?", (code, uid))
+            db.execute("UPDATE seats SET ready=0,ready_rev=? WHERE code=? AND uid=?", (room["rev"]+1, code, uid))
         else:
             db.execute("DELETE FROM seats WHERE code=? AND seat=?", (code, seat))
             if route == "kick":
@@ -325,4 +339,6 @@ def start_options(room, players, host, body):
         raise Rejected("请在房间设置中修改玩法", 409)
     if any(not p["is_bot"] and p["uid"] != host["uid"] and not p["ready"] for p in players):
         raise Rejected("请等待其他玩家准备")
+    if any(not p["online"] for p in players if not p["is_bot"] and p["uid"]!=host["uid"]):
+        raise Rejected("还有玩家离线，请等待重连或调整座位")
     return expected

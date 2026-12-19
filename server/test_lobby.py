@@ -136,6 +136,34 @@ class PublicRooms(LobbyCase):
         room = self.act(0, "end_match", room)
         self.assertFalse(room["members"][3]["ready"])
 
+    def test_parallel_ready_and_poll_cache(self):
+        self.accounts(4)
+        r = self.post(0,"create")["room"]
+        for i in (1,2,3):
+            r = self.post(i,"join",code=r["code"])["room"]
+        def ready(i):
+            return self.act(i,"ready",r,ready=True)
+
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(ready,(1,2,3)))
+        with self.rejected():
+            ready(1)
+        before = self.post(0,"state")["room"]
+        self.assertTrue(all(p["ready"] for p in before["members"]))
+        r = self.act(0,"settings",before,characters=True)
+        with self.rejected():
+            self.act(2,"ready",before,ready=True)
+        for i in (1,2,3):
+            r = ready(i)
+        game = self.act(0,"start",r)
+        known = [r["code"], 0, game["rev"]]
+        brief = self.post(0,"state",known_game=known)["room"]
+        self.assertTrue(brief["same_game"])
+        self.assertNotIn("game",brief)
+        self.assertIn("game",self.post(1,"state",known_game=known)["room"])
+        self.act(0,"move",game,action={"op":"character","value":1})
+        self.assertIn("game",self.post(0,"state",known_game=known)["room"])
+
     def test_presence_and_old_room(self):
         self.accounts(2)
         self.assertEqual(self.post(0, "pulse")["online"], 2)

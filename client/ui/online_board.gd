@@ -69,6 +69,7 @@ func _ready() -> void:
 
 func update_room(value: Dictionary) -> void:
 	if not g.is_empty() and room.rev == value.rev:
+		if room.members!=value.members: queue_redraw()
 		room = value
 		if g.stage=="finished":
 			_update_rematch()
@@ -349,6 +350,8 @@ func _update_hover() -> void:
 func _seat_title(owner: int) -> String:
 	var wind: String = Tiles.WINDS[posmod(owner-int(g.dealer),4)]
 	var nickname: String = room.members[owner].name
+	if not room.members[owner].get("online",true):
+		nickname = "离线·"+nickname
 	if room.members[owner].get("is_bot",false) and int(room.game.get("bot_levels",[0,0,0,0])[owner])==Round.Difficulty.HARD:
 		nickname = nickname.replace("人机","困难")
 	if Phone.active:

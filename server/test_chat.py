@@ -57,12 +57,16 @@ class Chat(LobbyCase):
         message = self.post(2,"feed",channel="world")["messages"][0]
         self.assertEqual(message["recruit"], self.code)
         r = self.post(1,"join",code=self.code)["room"]
+        self.assertEqual(self.post(2,"feed",channel="world",first_ad=message["id"],
+                                  after=message["id"])["live"],[{"id":message["id"],"taken":2}])
         with self.rejected():
             self.post(1,"recruit",channel="world",code=self.code,nonce="invite_2")
         for _ in range(2):
             r = self.act(0,"add_bot",r)
         message = self.post(2,"feed",channel="world")["messages"][0]
         self.assertIsNone(message["recruit"])
+        self.assertEqual(self.post(2,"feed",channel="world",first_ad=message["id"],
+                                  after=message["id"])["live"],[])
         r = self.act(1,"ready",r,ready=True)
         r = self.act(0,"start",r)
         with self.rejected():

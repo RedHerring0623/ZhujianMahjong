@@ -2,7 +2,7 @@ extends "res://ui/menu_style.gd"
 
 const Board = preload("res://ui/online_board.gd")
 const Cards = preload("res://game/augments.gd")
-var api := HTTPRequest.new()
+var api: HTTPRequest
 var interval := Timer.new()
 var page := Control.new()
 var notice := Label.new()
@@ -48,9 +48,6 @@ func _ready() -> void:
 	notice.add_theme_color_override("font_outline_color",Ink.SHADE)
 	notice.add_theme_constant_override("outline_size",7)
 	notice.add_theme_color_override("font_color",Art.GOLD)
-	add_child(api)
-	api.timeout = 20
-	api.request_completed.connect(_response)
 	interval.wait_time = 0.8
 	interval.timeout.connect(func():
 		if not token.is_empty() and pending.is_empty(): request("state"))
@@ -198,8 +195,10 @@ func _toggle_remember(enabled: bool, checkbox: CheckBox) -> void:
 func request(route: String, payload := {}) -> void:
 	if pending == "state" and route != "state":
 		api.cancel_request()
+		api.queue_free()
 		pending = ""
 	if not pending.is_empty():
+		if route!="state" and is_instance_valid(hub): hub.hint("正在处理上一步，请稍候")
 		return
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	if not token.is_empty():
@@ -207,17 +206,31 @@ func request(route: String, payload := {}) -> void:
 		payload = payload.duplicate()
 		if data.get("lobby_api",0)==1:
 			payload.lobby_api = 1
+			var current = data.get("room")
+			if route=="state" and current!=null and current.has("game"):
+				payload.known_game = [current.code,int(current.seat),int(current.rev)]
 		if not Cards.signature.is_empty():
 			payload.modset = Cards.signature
+	api = HTTPRequest.new()
+	api.timeout = 12 if route=="state" else 30
+	add_child(api)
+	api.request_completed.connect(_completed.bind(api),CONNECT_ONE_SHOT)
 	pending = route
 	if route in ["login","register"]:
 		notice.text = "正在连接服务器…"
 	var err := api.request(endpoint+"/api/"+route,headers,HTTPClient.METHOD_POST,JSON.stringify(payload))
 	if err != OK:
+		api.queue_free()
 		pending = ""
 		notice.text = "无法连接，请检查服务器地址"
 	elif route in ["login","register"]:
 		submitted_login = {"name":payload.name.strip_edges(), "password":payload.password}
+
+func _completed(result: int, status: int, headers: PackedStringArray, bytes: PackedByteArray, source: HTTPRequest) -> void:
+	if source!=api: return
+	api.queue_free()
+	api = null
+	_response(result,status,headers,bytes)
 
 func _response(result: int, status: int, _headers: PackedStringArray, bytes: PackedByteArray) -> void:
 	var route := pending
@@ -262,12 +275,23 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 	else:
 		if route != "state" or notice.text in ["连接中断，正在尝试重连…","正在连接服务器…"]:
 			notice.text = "邀请已发送" if route == "challenge" else ""
+		if reply.get("room") is Dictionary and reply.room.get("same_game",false):
+			var old = data.get("room")
+			if old==null or not old.has("game") or old.code!=reply.room.code or old.rev!=reply.room.rev or old.seat!=reply.room.seat:
+				# A changed identity must always get a fresh private view.
+				return
+			reply.room.erase("same_game")
+			reply.room.game = old.game
 		if data != reply:
 			var previous = data.get("room")
 			data = reply
 			render()
 			if previous is Dictionary and previous.get("status") == "playing" and room_returned_to_waiting(previous.code):
-				notice.text = "扩展房已提前结束，不计账户积分。" if previous.has("modset") else "房主已提前结束对局，已完成的局已结算。"
+				var message := "扩展房已提前结束，不计账户积分。" if previous.has("modset") else "房主已提前结束对局，已完成的局已结算。"
+				if is_instance_valid(hub): hub.hint(message)
+				else: notice.text = message
+			elif route=="state" and previous is Dictionary and data.get("room")==null and is_instance_valid(hub):
+				hub.hint("房间已解散或你已离开该桌")
 		if is_instance_valid(hub) and route!="state":
 			notice.text = ""
 			hub.on_success(route)

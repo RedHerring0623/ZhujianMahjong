@@ -73,8 +73,9 @@ func sync() -> void:
 		if not r.private:
 			btn(controls,"招募牌友",Rect2(640,18,174,76),hub.wire.recruit.bind(r.code),"normal","flag").disabled = count==4
 		var start := btn(controls,"开始五局对战",Rect2(1044,18,295,76),hub.act.bind("start"),"gold","play",29 if mobile else 25)
-		start.disabled = ready!=4
-		start.tooltip_text = "四人就座且全部准备后可以开局"
+		var online: bool = r.members.all(func(p): return p.online)
+		start.disabled = ready!=4 or not online
+		start.tooltip_text = "四人就座且全部准备后可以开局" if online else "等待离线玩家重新连接"
 	else:
 		var mine: bool = people[0].ready
 		txt(controls,"等待房主开局" if mine else "确认桌上玩法后，请点击准备",Rect2(190,18,620,76),28 if mobile else 24,GOLD)

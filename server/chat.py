@@ -174,6 +174,7 @@ def dispatch(db, uid, route, body):
                       row["text"] if row["kind"] != "sticker" else "[表情]",int(time.time())))
         return {"ok":True}
     messages = []
+    live = []
     if body.get("channel"):
         scope = scope_for(db, uid, body)
         after = sequence(body, "after")
@@ -184,13 +185,22 @@ def dispatch(db, uid, route, body):
                        (uid, scope, ack))
         rows = db.execute("""SELECT m.id,m.kind,m.text,m.created,coalesce(u.name,'茶楼') AS name,
                 u.avatar,r.code AS recruit,r.title,r.pin_hash IS NOT NULL AS locked
+                ,(SELECT count(*) FROM seats WHERE code=r.code AND active) AS taken,r.characters,
+                r.modset!='' AS modded
             FROM messages m LEFT JOIN users u ON u.id=m.sender
             LEFT JOIN rooms r ON r.code=m.recruit AND r.status='waiting' AND r.private=0
             WHERE m.scope=? AND m.id>? AND NOT EXISTS (
                 SELECT 1 FROM blocks b WHERE (b.uid=? AND b.other=m.sender) OR (b.uid=m.sender AND b.other=?))
             ORDER BY m.id DESC LIMIT 100""", (scope, after, uid, uid))
         messages = [dict(r) for r in rows][::-1]
-    return {"messages":messages, "unread":unread(db, uid)}
+        if scope == WORLD and "first_ad" in body:
+            # A full room or revoked advertisement can change without a new message.
+            first = sequence(body,"first_ad")
+            live = [dict(r) for r in db.execute("""SELECT m.id,count(s.seat) AS taken FROM messages m
+                    JOIN rooms r ON r.code=m.recruit JOIN seats s ON s.code=r.code AND s.active
+                    WHERE m.id BETWEEN ? AND ? AND m.scope='world' AND r.status='waiting' AND NOT r.private
+                    GROUP BY m.id HAVING count(s.seat)<4""", (first, after))]
+    return {"messages":messages, "live":live, "unread":unread(db, uid)}
 
 
 def room_change(db, uid, route, body, before):

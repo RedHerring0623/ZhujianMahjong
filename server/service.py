@@ -111,20 +111,23 @@ def identify(db, token):
     return row[0]
 
 
-def dashboard(db, uid, modset=""):
+def dashboard(db, uid, modset="", known=None):
     user = dict(db.execute("SELECT name,points,avatar,quiet FROM users WHERE id=?", (uid,)).fetchone())
     friends = community.roster(db, uid)
     challenges = community.invitations(db, uid)
     blocked = [r[0] for r in db.execute("SELECT name FROM blocks JOIN users ON users.id=other WHERE uid=?", (uid,))]
-    room = active(db,uid)
+    room = lobby.summary(db,uid)
     info = None
     if room:
         info = lobby.room_info(db, room)
         if room["modset"]:
             info["modset"] = room["modset"]
             info["incompatible"] = modset != room["modset"]
-        if room["views"] and not info.get("incompatible"):
-            views = json.loads(room["views"])
+        visible = room["has_game"] and not info.get("incompatible")
+        if visible and known == [room["code"],room["seat"],room["rev"]]:
+            info["same_game"] = True
+        elif visible:
+            views = json.loads(db.execute("SELECT views FROM rooms WHERE code=?", (room["code"],)).fetchone()[0])
             game = views[room["seat"]]
             if game["stage"] == "play" and "seat_cards" not in game:
                 # Older saved views carry the same public picks on each owner's board.
