@@ -5,6 +5,7 @@ const Art = preload("res://ui/art.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const Phone = preload("res://ui/phone.gd")
 const Portrait = preload("res://ui/character_art.gd")
+const Motion = preload("res://ui/portrait_motion.gd")
 const PANEL := Rect2(591,305,258,132)
 
 # A busy upper river can reach into the negative space above the compass.
@@ -47,7 +48,8 @@ static func paint(canvas: CanvasItem, font: Font, brush: Font, event: Dictionary
 				var u := j/26.0
 				pts.append(middle+Vector2((u-0.5)*136,side*30*sin(u*TAU+t*2)))
 			canvas.draw_polyline(pts,Ink.JADE if side>0 else Ink.GOLD,1.8,true)
-	canvas.draw_texture_rect(Portrait.pose(event.hero),image,false)
+	Motion.paint(canvas,Portrait.pose(event.hero),image,hero.portrait,t,
+		event.skill=="predict_wait" and event.faces.size()==1)
 	Portrait.wash(canvas,Rect2(ground.position.x,ground.end.y-22,ground.size.x,22),Color(Ink.INK,0),Color(Ink.INK,0.72))
 	var count: int = event.faces.size()
 	var description: PackedStringArray = event.caption.split(" · ",true,1)

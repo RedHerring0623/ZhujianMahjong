@@ -650,6 +650,8 @@ func _refresh() -> void:
 					tile.armed = false
 			_set_hover(-1))
 		controls.add_child(item_bar)
+	if Phone.active:
+		felt.weather.reserve_edges(has_bench,item_bar!=null)
 	if busy:
 		return
 	if Decision.pending(controls,decisions,_decision):

@@ -312,6 +312,8 @@ func refresh() -> void:
 			if motion.actions_ready():
 				voice.ready_to_act(g)
 			table_controls()
+			if Phone.active:
+				felt.weather.reserve_edges(Cards.find(_cards(g),"bench")!=0,item_bar!=null)
 		_: score_controls()
 	_update_hover()
 

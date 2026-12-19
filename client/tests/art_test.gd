@@ -30,17 +30,22 @@ func _run() -> void:
 	set_meta("title_shown",true)
 	await _choose()
 	await _standard()
+	await _panels()
+	_pose_layers()
 	await _action()
 	await _scores()
 	_combined_fans()
+	await _fourfold()
 	for row in McrCalculator.catalog():
-		check(Shorts.TITLES.has(row.name)==(int(row.value)==64),"six 64-fan base hands only "+str(row.name))
+		check(Shorts.TITLES.has(row.name)==(int(row.value) in [64,48]),"48 and 64 only "+str(row.name))
+		if Shorts.TITLES.has(row.name):
+			check(Shorts.TITLES[row.name].value==int(row.value),"correct gallery tier "+str(row.name))
 	for id in Portrait.Characters.ROSTER:
 		check(Portrait.pose(id).get_size()==Vector2(640,640),"action art")
 		check(Portrait.pose(id,true).get_size()==Vector2(640,800),"victory art")
 	Scenery.restore()
 	await process_frame
-	finish("Table scenery, poses, score cards and 64-fan films")
+	finish("Table scenery, poses, score cards and 64/48-fan films")
 
 func _choose() -> void:
 	var bad := ConfigFile.new()
@@ -88,6 +93,19 @@ func _choose() -> void:
 	for i in 13:
 		await process_frame
 	await _shot("films")
+	films.tabs[2].pressed.emit()
+	check(films.titles==["一色四同顺","一色四节高"],"both 48-fan covers")
+	for i in films.tabs.size():
+		check(Phone.bounds().encloses(films.tabs[i].get_rect()),"group button fits")
+		if i:
+			check(not films.tabs[i-1].get_rect().intersects(films.tabs[i].get_rect()),"separate group buttons")
+	for tile in films.cards:
+		check(Phone.bounds().encloses(Rect2(tile.position,tile.size*tile.scale)),"48-fan cover fits")
+	if rendered and OS.get_cmdline_user_args().has("--captures"):
+		for i in 120:
+			if films.player.stream_position>=1.65 or films.ended: break
+			await process_frame
+	await _shot("films-48")
 	menu._back()
 	menu.free()
 	await process_frame
@@ -121,6 +139,59 @@ func _host() -> Control:
 	host.size = Phone.BASE
 	Phone.mount(host,func():pass,func():pass)
 	return host
+
+func _panels() -> void:
+	Scenery.save("rain",true,PREF)
+	var table = Table.instantiate()
+	table.store = Store.new(":memory:")
+	root.add_child(table)
+	table.set_process(false)
+	var layer: Scenery = table.felt.weather
+	table._start_test(Cards.Id.PANDORA)
+	check(layer.left_clear!=Phone.active and layer.right_clear,"local bench covers only the left eave on phones")
+	table._start_test(Cards.Id.CHEF)
+	check(layer.left_clear and layer.right_clear!=Phone.active,"local item bar covers only the right eave on phones")
+	table._leave_tests()
+	check(layer.left_clear and layer.right_clear and layer.is_processing(),"ordinary table restores both edges")
+	table.free()
+	var state := _fixture(3)
+	state.game.augment_pools[0] = [Cards.Id.PANDORA,Cards.Id.CHEF]
+	var host := _host()
+	var board := Board.new()
+	board.room = _room(state,1)
+	host.add_child(board)
+	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	board.set_process(false)
+	layer = board.felt.weather
+	check(layer.is_processing()!=Phone.active and board.item_bar!=null,"both edges occupied stop the mobile effect clock")
+	await _shot("panels")
+	state.game.augment_pools[0] = [Cards.Id.PANDORA]
+	board.update_room(_room(state,2))
+	check(layer.is_processing() and layer.left_clear!=Phone.active and layer.right_clear,"item bar removed in new snapshot")
+	state.game.augment_pools[0] = [Cards.Id.CHEF]
+	board.update_room(_room(state,3))
+	check(layer.left_clear and layer.right_clear!=Phone.active,"bench removed in new snapshot")
+	host.free()
+	await process_frame
+
+func _pose_layers() -> void:
+	for id in Portrait.Characters.ROSTER:
+		var key: String = Portrait.Characters.ROSTER[id].portrait
+		var rig := Cue.Motion._rig(key)
+		var first := Cue.Motion.joints(key,.22)
+		var later := Cue.Motion.joints(key,.62)
+		check(rig.body.get_surface_count()==1 and rig.layers.size()>=3,"complete cutout "+key)
+		for part in rig.layers:
+			var transform: Transform2D = first[part]
+			check(is_equal_approx(transform.determinant(),1.0),"rigid joint "+key+" "+part)
+			check(not transform.is_equal_approx(later[part]),"moving layer "+key+" "+part)
+			check(rig.layers[part].get_surface_count()==1,"triangulated layer "+key+" "+part)
+		check(first==Cue.Motion.joints(key,.22),"replaying the same moment keeps the pose "+key)
+	var strike := Cue.Motion.joints("drummer",.25)
+	check((strike.arm*Vector2(242,509)).is_equal_approx(strike.mallet*Vector2(242,509)),"hand holds the mallet")
+	check((strike.mallet*Vector2(435,590)).is_equal_approx(strike.fringe*Vector2(435,590)),"tassel follows the mallet")
+	var pull := Cue.Motion.joints("umbrella",.27)
+	check((pull.canopy*Vector2(449,365)).is_equal_approx(pull.pendant*Vector2(449,365)),"umbrella knot stays attached")
 
 func _action() -> void:
 	Scenery.save("rain",true,PREF)
@@ -300,3 +371,50 @@ func _combined_fans() -> void:
 	check(seen.size()==2 and seen.has("字一色") and seen.has("四暗刻"),"both scored 64s after one 88")
 	result.finish()
 	board.free()
+
+func _fourfold() -> void:
+	var hands := {
+		"一色四同顺":[9,9,9,9,10,10,10,10,11,11,11,11,12,12],
+		"一色四节高":[0,0,0,1,1,1,2,2,2,3,3,3,31,31],
+	}
+	for title in hands:
+		var host := _host()
+		var state := _fixture(3)
+		var g := state.game
+		g.flowers[0] = []
+		g.hands[0] = hands[title].duplicate()
+		g.drawn = g.hands[0].back()
+		check(state.move(0,{"op":"win"}),"valid hand "+title)
+		state.advance()
+		var board := Board.new()
+		board.room = _room(state,1)
+		host.add_child(board)
+		board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		board.set_process(false)
+		var result := board.settlement
+		var index := result.names.find(title)
+		check(index>=0 and result.has_feature(title) and result.amounts[title]==48,"scored 48 "+title)
+		if index>=0:
+			for other in hands:
+				if other!=title:
+					check(not result.has_feature(other),"total alone cannot trigger "+other)
+			result.advance(result.fan_starts[index]+.01)
+			var feature := result.feature
+			check(feature.visible and feature.key==title and feature.amount==48,"own settlement slot "+title)
+			if rendered:
+				check(feature.player!=null and feature.player.stream==Shorts.stream(title),"matching film "+title)
+				for i in 120:
+					await process_frame
+					result.advance(board.get_process_delta_time())
+					if feature.progress>=.72: break
+				check(feature.modulate.a>.95 and feature.player.stream_position>0 and feature.player.visible,
+					"decoded picture visible during "+title)
+				await _shot("score-"+Shorts.TITLES[title].file)
+			else:
+				check(feature.painting.visible and feature.player==null,"keep the fallback painting "+title)
+			result.advance(result.fan_starts[index]+Shorts.TIME+.01-result.elapsed)
+			check(not feature.visible and result.pop.visible,"same slot length "+title)
+			check(feature.player==null or feature.player.stream==null,"release video "+title)
+		result.finish()
+		host.free()
+		await process_frame

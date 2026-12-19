@@ -15,6 +15,8 @@ var clock := 0.0
 var tick := 0
 var preview := Rect2()
 var allow_motion := true
+var left_clear := true
+var right_clear := true
 
 static func texture_for(id: String) -> Texture2D:
 	if id == "lake" or not NAMES.has(id):
@@ -91,8 +93,17 @@ func configure(id: String, motion: bool) -> void:
 	_listen()
 	queue_redraw()
 
+func reserve_edges(bench: bool, items: bool) -> void:
+	# Bench tiles occupy the left eave. Even a collapsed item bar uses the right.
+	if left_clear == (not bench) and right_clear == (not items):
+		return
+	left_clear = not bench
+	right_clear = not items
+	_listen()
+	queue_redraw()
+
 func _listen() -> void:
-	set_process(is_visible_in_tree() and allow_motion and theme_id!="lake")
+	set_process(is_visible_in_tree() and allow_motion and theme_id!="lake" and (left_clear or right_clear))
 
 func _process(delta: float) -> void:
 	clock += delta
@@ -103,7 +114,7 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 func _draw() -> void:
-	if not allow_motion or theme_id=="lake":
+	if not allow_motion or theme_id=="lake" or not (left_clear or right_clear):
 		return
 	var area := preview if preview.has_area() else bounds().grow(-7)
 	var h := area.size.y
@@ -113,7 +124,9 @@ func _draw() -> void:
 	if theme_id=="rain":
 		# Droplets stay inside the two empty strips under the eaves.
 		for i in range(9 if small else 21):
-			var on_left := i%2==0 and not small
+			var on_left := i%2==0
+			if (on_left and not left_clear) or (not on_left and not right_clear):
+				continue
 			var base := left if on_left else right
 			var offset := 0.237+fmod(i*0.117,0.136)
 			var t := fmod(clock*(0.83+i%3*0.14)+i*0.413,1.0)
@@ -131,13 +144,14 @@ func _draw() -> void:
 				var span := Vector2(6+3*cos(t*1.1),0)
 				draw_line(point-span,point+span,Color(Ink.GOLD,0.17+0.12*sin(t)),1,true)
 	else:
-		for i in range(6 if small else 12):
-			var t := clock*0.72+i*1.64
-			var p := right+Vector2(-.289+.047*sin(t),.395+i*.009)*h
-			var span := Vector2(5+3*sin(t*1.44),0)
-			draw_line(p-span,p+span,Color(Ink.GOLD,0.21+0.17*sin(t*2.4)),1.3,true)
-		if not small:
-			for i in 5:
+		if right_clear:
+			for i in range(6 if small else 12):
+				var t := clock*0.72+i*1.64
+				var p := right+Vector2(-.289+.047*sin(t),.395+i*.009)*h
+				var span := Vector2(5+3*sin(t*1.44),0)
+				draw_line(p-span,p+span,Color(Ink.GOLD,0.21+0.17*sin(t*2.4)),1.3,true)
+		if left_clear:
+			for i in range(2 if small else 5):
 				var t := fmod(clock*.12+i*.217,1.0)
 				var p := left+Vector2(.037+.205*t,.05+.17*t+.028*sin(t*9+i))*h
 				Ink.diamond(self,p,1.8,Color(Ink.PAPER,.54*sin(t*PI)))

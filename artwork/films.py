@@ -1,4 +1,4 @@
-"""Offline 3D cutscene renderer for the 88- and 64-fan hands.
+"""Offline 3D cutscene renderer for the 88-, 64- and 48-fan hands.
 
 blender --background --factory-startup --python-exit-code 1 -P artwork/films.py -- lotus
 For a contact sheet pass --frames 1,22,42,72,102 --width 800 --samples 6.
@@ -15,6 +15,7 @@ sys.path.insert(0, str(HERE))
 from bamboo import bamboo
 from dragons import dragons
 from film_specs import FPS, frame_count
+from fourfold import fans, grove
 from heaven import orphans, winds
 from koi import garden
 from lotus import lotus
@@ -31,6 +32,8 @@ SCENES = {
     "dragons": dragons,
     "bamboo": bamboo,
     "koi": garden,
+    "fans": fans,
+    "grove": grove,
     **SHORT_SCENES,
 }
 

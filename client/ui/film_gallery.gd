@@ -16,10 +16,13 @@ const POSTERS := {
 	"十三幺":preload("res://assets/settlement/limit/orphans.webp"),
 }
 const SCREEN := Rect2(0,0,1440,900)
+const GROUPS := [88,64,48]
 var player := VideoStreamPlayer.new()
 var fallback := TextureRect.new()
 var tabs: Array[Button] = []
-var short_group := false
+var group_index := 0
+var short_group: bool:
+	get: return GROUPS[group_index] != 88
 var film_time := Limit.FILM_TIME
 var covers := {}
 var titles := POSTERS.keys()
@@ -62,22 +65,23 @@ func _ready() -> void:
 	play_all = button(self,"全部连播",_sequence)
 	Ink.primary_button(play_all)
 	var group := ButtonGroup.new()
-	for i in 2:
-		var tab := button(self,"88 番" if i==0 else "64 番",_group.bind(i==1))
+	for i in GROUPS.size():
+		var tab := button(self,"%d 番"%GROUPS[i],_group.bind(i))
 		tab.toggle_mode = true
 		tab.button_group = group
-		tab.name = "ShortFilms" if i else "LimitFilms"
+		tab.name = "Films%d"%GROUPS[i]
 		tab.add_theme_color_override("font_pressed_color",Ink.GOLD)
 		tabs.append(tab)
 	tabs[0].button_pressed = true
 	_build_strip()
 
-func _group(shorts: bool) -> void:
-	if short_group == shorts:
+func _group(index: int) -> void:
+	if group_index == index:
 		return
-	short_group = shorts
-	film_time = Shorts.TIME if shorts else Limit.FILM_TIME
-	titles = Shorts.TITLES.keys() if shorts else POSTERS.keys()
+	group_index = index
+	tabs[index].button_pressed = true
+	film_time = Shorts.TIME if short_group else Limit.FILM_TIME
+	titles = Shorts.titles_for(GROUPS[index]) if short_group else POSTERS.keys()
 	for card in cards:
 		remove_child(card)
 		card.queue_free()
@@ -111,7 +115,7 @@ func layout_phone() -> void:
 		place(pause_button,1007,606,99,49)
 		place(replay_button,1121,606,99,49)
 		place(play_all,1235,606,135,49)
-		for i in 2:
+		for i in tabs.size():
 			place(tabs[i],225+i*117,29,104,49)
 		queue_redraw()
 		return
@@ -128,13 +132,15 @@ func layout_phone() -> void:
 	place(pause_button,side.position.x,461,(side.size.x-20)/2,82)
 	place(replay_button,side.get_center().x+10,461,(side.size.x-20)/2,82)
 	place(play_all,side.position.x,561,side.size.x,85)
-	for i in 2:
-		place(tabs[i],side.position.x+i*143,138,132,72)
-	var step := safe.size.x/cards.size()
+	var tab_width := (side.size.x-12*(tabs.size()-1))/tabs.size()
+	for i in tabs.size():
+		place(tabs[i],side.position.x+i*(tab_width+12),138,tab_width,72)
+	var step := minf(264,safe.size.x/cards.size())
 	var zoom := minf(1.27,(step-20)/172)
+	var left := safe.get_center().x - step*cards.size()/2
 	for i in range(cards.size()):
 		cards[i].scale = Vector2.ONE*zoom
-		cards[i].position = Vector2(safe.position.x+(i+0.5)*step-86*zoom,791-59*zoom)
+		cards[i].position = Vector2(left+(i+0.5)*step-86*zoom,791-59*zoom)
 		if Phone.active:
 			cards[i].tooltip_text = ""
 	if Phone.active:
@@ -156,8 +162,8 @@ func _input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_ESCAPE: _close()
 		KEY_PAGEUP,KEY_PAGEDOWN:
-			tabs[int(not short_group)].button_pressed = true
-			_group(not short_group)
+			var direction := 1 if event.keycode==KEY_PAGEDOWN else -1
+			_group(posmod(group_index+direction,tabs.size()))
 		KEY_LEFT: _play(posmod(active-1,titles.size()))
 		KEY_RIGHT: _play((active+1)%titles.size())
 		KEY_SPACE: _pause()
@@ -273,7 +279,7 @@ func _draw() -> void:
 		return
 	_shade(self,Rect2(0,416,1440,312),0,0.98)
 	draw_rect(Rect2(0,728,1440,172),Color(Ink.SHADE,0.98))
-	Ink.stroke(self,Rect2(17,17,481,72))
+	Ink.stroke(self,Rect2(17,17,598,72))
 	Art.centered(self,heading,Rect2(30,25,181,56),"番型鉴赏",33,Ink.PAPER)
 	draw_line(Vector2(203,42),Vector2(203,66),Ink.GOLD,1,true)
 	Art.label(self,heading,Vector2(68,609),titles[active],66,Ink.PAPER)
@@ -301,7 +307,7 @@ func _draw_side() -> void:
 	Ink.diamond(self,point,6,Ink.PAPER)
 	var x := side.position.x
 	Art.label(self,heading,Vector2(x,96),"番型鉴赏",36,Ink.PAPER)
-	Art.centered(self,font,Rect2(x+283,140,side.size.x-283,68),"%02d / %02d" % [active+1,cards.size()],26,Ink.GOLD)
+	Art.centered(self,font,Rect2(x+148,46,side.size.x-316,72),"%02d / %02d" % [active+1,cards.size()],24,Ink.GOLD)
 	Ink.rule(self,Vector2(side.get_center().x,223),side.size.x/2,Ink.LINE)
 	Art.label(self,heading,Vector2(x,291),titles[active],56,Ink.PAPER)
 	draw_multiline_string(font,Vector2(x,350),Guide.NOTES[titles[active]],HORIZONTAL_ALIGNMENT_LEFT,side.size.x,29,3,Art.IVORY,Art.WRAP)
