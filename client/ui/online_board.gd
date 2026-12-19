@@ -284,7 +284,6 @@ func refresh() -> void:
 		"characters":
 			var previous := gallery.selected if is_instance_valid(gallery) else Round.Characters.FIRST_PICK
 			gallery = Gallery.new()
-			gallery.local = room.get("local",false)
 			gallery.selected = previous
 			gallery.chosen.connect(func(id): send("character",id))
 			controls.add_child(gallery)

@@ -13,6 +13,7 @@ var store: Store
 var room := {}
 var error := ""
 var _saved := {}
+var preferred_character := 0
 
 func _init(database: Store) -> void:
 	store = database
@@ -29,6 +30,9 @@ func load_room() -> bool:
 	var player := store.profile()
 	if player.is_empty():
 		return _fail(store.error)
+	preferred_character = store.preferred_character()
+	if not preferred_character:
+		return _fail(store.error)
 	_saved = store.progress()
 	if not store.error.is_empty():
 		return _fail(store.error)
@@ -38,8 +42,9 @@ func load_room() -> bool:
 		if state == null:
 			return false
 		lobby.resume_hand = state.game.number + int(state.stage in ["characters","draft"])
-		lobby.choosing_character = state.stage=="characters"
 		lobby.character = state.game.characters[0]
+		if state.stage=="characters" and not lobby.character:
+			lobby.character = preferred_character
 		lobby.completed = state.history.size()
 		lobby.pending_points = state.game.scores[0]
 		lobby.between = state.stage == "between"
@@ -68,10 +73,16 @@ func enter(enable_characters := false) -> bool:
 	var state := _restore()
 	if state == null:
 		return false
-	if not _saved.is_empty():
+	if _saved.is_empty():
+		state.start(NAMES,enable_characters)
+	elif state.stage!="characters":
 		_show(state,null,_saved.rev,room.members[0].points)
 		return true
-	state.start(NAMES,enable_characters)
+	# Resolve a fresh local pick (or a legacy save paused on selection) before
+	# the first checkpoint. The shared referee still assigns the other seats.
+	if state.stage=="characters" and not state.game.characters[0]:
+		if not state.move(0,{"op":"character","value":preferred_character}):
+			return _fail("无法使用当前角色，请返回主菜单重新选择。")
 	return _advance(state)
 
 func play(action: Dictionary, rev: int) -> bool:

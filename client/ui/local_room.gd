@@ -81,11 +81,19 @@ func _lobby() -> void:
 		return
 	var room := session.room
 	var saved := room.has("resume_hand")
+	var character := int(room.character) if saved else session.preferred_character
+	var role_name := label(panel,"",26 if Phone.active else 23,Ink.JADE)
+	role_name.name = "LocalCharacterName"
+	role_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	place(role_name,288,148,115,58)
+	if character:
+		role_name.text = Board.Round.Characters.ROSTER[character].name
+	role_name.visible = character!=0 and (saved or enable_characters)
 	for member in room.members:
 		var y: int = 148+member.seat*69
 		var name_label := label(panel,member.name,31 if Phone.active else 28)
 		name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		place(name_label,126,y,292,58)
+		place(name_label,126,y,155 if not member.is_bot else 292,58)
 		var status := "已就座" if member.is_bot else "本地积分  %d" % member.points
 		var detail := label(panel,status,27 if Phone.active else 23,Art.DIM if member.is_bot else Ink.GOLD)
 		detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -98,10 +106,8 @@ func _lobby() -> void:
 		note = "已完成 %d / 5 局　·　待结算 %+d 分" % [room.completed,room.pending_points]
 		scoring = "进度已保存，提前结束只结算已完成的局。"
 		caption = ("查看第 %d 局结算" if room.between else "继续第 %d 局") % room.resume_hand
-		if room.choosing_character:
-			caption = "继续选角"
-		elif room.character:
-			caption += " · "+Board.Round.Characters.ROSTER[room.character].name
+		if room.character:
+			caption += " · "+role_name.text
 	elif room.has("ended_hands"):
 		note = "本场提前结束，已结算 %d 局，共 %+d 分。" % [room.ended_hands,room.net] if room.ended_hands else "本场已结束，未完成的小局不计分。"
 	for i in range(2):
@@ -115,7 +121,10 @@ func _lobby() -> void:
 	if saved:
 		place(button(panel,"提前结束",_confirm_end),50,675,226,86)
 	else:
-		var toggle := character_switch(panel,enable_characters,func(on): enable_characters=on)
+		var toggle := character_switch(panel,enable_characters,func(on):
+			enable_characters = on
+			role_name.visible = on)
+		toggle.tooltip_text = "使用主菜单选定的角色，五局固定。可在主菜单点击头像切换。"
 		place(toggle,50,675,226,86)
 
 func _draw_panel(room: Dictionary) -> void:

@@ -1,5 +1,6 @@
 extends "res://tests/fixtures/augment_cases.gd"
 
+const Menu = preload("res://menu.tscn")
 const Room = preload("res://local_room.tscn")
 const Store = preload("res://game/local_store.gd")
 const Hex = preload("res://game/local_hex.gd")
@@ -38,33 +39,47 @@ func _join() -> void:
 	check(page.worker==null and not page.has_node("PhoneDialog"),"worker accepted selection")
 
 func _run() -> void:
+	set_meta("title_shown",true)
+	var menu = Menu.instantiate()
+	menu.store = db
+	root.add_child(menu)
+	await _capture("menu-profile")
+	check(menu.character==Round.Characters.FIRST_PICK and menu.balance.text.contains("player"),"default portrait next to the player")
+	check(not menu.character_button.get_rect().intersects(menu.history_button.get_rect()),"separate history and character controls")
+	menu.character_button.pressed.emit()
+	check(menu.overlay.cards.size()==4 and menu.overlay.confirm.disabled,"four portraits with the current character marked")
+	menu.overlay.cards[1].pressed.emit()
+	menu._back()
+	await process_frame
+	check(menu.overlay==null and db.preferred_character()==menu.character and db.progress().is_empty(),"back discards the preview")
+	menu.character_button.pressed.emit()
+	menu.overlay.cards[4].pressed.emit()
+	await _capture("gallery")
+	menu.overlay.confirm.pressed.emit()
+	await _capture("menu-selected")
+	check(menu.overlay==null and menu.character==4 and db.preferred_character()==4,"confirm updates the profile")
+	menu.free()
 	page = Room.instantiate()
 	page.store = db
 	root.add_child(page)
 	var toggle: Button = page.panel.get_node("CharacterSwitch")
-	check(not toggle.button_pressed,"off by default")
+	var role: Label = page.panel.get_node("LocalCharacterName")
+	check(not toggle.button_pressed and not role.visible,"off by default")
+	toggle.button_pressed = true
+	check(role.visible and role.text=="白砚生","enabled room previews the menu choice")
+	toggle.button_pressed = false
+	check(not role.visible,"switch off hides the role")
 	toggle.button_pressed = true
 	await _capture("lobby")
 	page._enter()
 	await _join()
 	var board: Board = page.board
-	check(board.g.stage=="characters" and board.gallery.cards.size()==4,"four portraits")
-	await _capture("gallery")
-	board.gallery.cards[1].pressed.emit()
-	board.update_room(board.room.duplicate(true))
-	check(board.gallery.selected==1 and not board.gallery.pending,"same poll retains preview")
-	page._reload()
-	check(page.session.room.choosing_character and page.session.room.resume_hand==1,"resume first choice")
-	page._enter()
-	await _join()
-	board = page.board
-	board.gallery.cards[4].pressed.emit()
-	board.gallery.confirm.pressed.emit()
-	await _join()
-	check(board.g.stage=="draft" and board.g.characters[0]==4 and board.g.ready==3,"human before bot draft")
+	check(board.gallery==null and board.g.stage=="draft" and board.g.characters[0]==4 and board.g.ready==3,"direct local draft with the selected role")
 	await _capture("draft")
 	var roster: Array = board.g.characters.duplicate()
+	check(db.set_preferred_character(1),"change preference before resuming")
 	page._reload()
+	check(page.panel.get_node("LocalCharacterName").text=="白砚生" and not page.panel.has_node("CharacterSwitch"),"resume shows the original character")
 	page._enter()
 	await _join()
 	board = page.board
@@ -72,10 +87,29 @@ func _run() -> void:
 	page.free()
 	await process_frame
 	await _lobby()
+	_online_pick()
 	await _board()
 	await _test_pack()
 	await process_frame
 	finish("Character room, tablet and desktop UI")
+
+func _online_pick() -> void:
+	var state := MatchState.new()
+	state.start(Hex.NAMES,true)
+	var board := Board.new()
+	board.room = _room(state,1)
+	board.play.connect(func(cmd): sent.append(cmd))
+	root.add_child(board)
+	check(board.gallery.current==0 and not board.gallery.confirm.disabled,"online selection remains independent")
+	board.gallery.cards[1].pressed.emit()
+	board.update_room(board.room.duplicate(true))
+	check(board.gallery.selected==1 and not board.gallery.pending,"same poll retains preview")
+	board.gallery.confirm.pressed.emit()
+	var action: Dictionary = sent.pop_back()
+	check(board.gallery.pending and action.op=="character" and action.value==1 and state.move(0,action),"submit online pick")
+	board.update_room(_room(state,2))
+	check(board.gallery.locked==1 and board.gallery.confirm.disabled,"server locks the online choice")
+	board.free()
 
 func _lobby() -> void:
 	var online := Lobby.new()

@@ -5,8 +5,12 @@ const PLAYER := "player"
 const PATH := "user://local_mahjong.sqlite3"
 const STANDARD := "standard"
 const HEX := "hex"
+# Optional profile data stays separate from the ledger and live match snapshots.
+const CHARACTER_TABLE := """CREATE TABLE IF NOT EXISTS local_characters(
+	player_id TEXT PRIMARY KEY REFERENCES players(id), character_id INTEGER NOT NULL)"""
 const SCHEMA := [
 	"CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, points INTEGER NOT NULL DEFAULT 0)",
+	CHARACTER_TABLE,
 	"""CREATE TABLE IF NOT EXISTS settlements(
 		seq INTEGER PRIMARY KEY, match_id TEXT NOT NULL UNIQUE, player_id TEXT NOT NULL REFERENCES players(id),
 		mode TEXT NOT NULL CHECK(mode IN ('standard','hex')), settled_at TEXT NOT NULL,
@@ -72,7 +76,11 @@ func _open() -> bool:
 	var version := _query("PRAGMA user_version")
 	if not version.is_empty() and error.is_empty():
 		match int(version[0].user_version):
-			1: return true
+			1:
+				# Existing version-one databases may predate the menu preference.
+				_query(CHARACTER_TABLE)
+				if error.is_empty():
+					return true
 			0:
 				_query("BEGIN IMMEDIATE")
 				for statement in SCHEMA:
@@ -98,6 +106,28 @@ func profile() -> Dictionary:
 		error = "无法读取本地玩家资料，请检查数据库。"
 		return {}
 	return rows[0]
+
+func preferred_character() -> int:
+	if not _open():
+		return 0
+	var rows := _query("SELECT character_id FROM local_characters WHERE player_id=?",[PLAYER])
+	if not error.is_empty():
+		return 0
+	if not rows.is_empty() and Round.Characters.profiles.has(rows[0].character_id):
+		return rows[0].character_id
+	return Round.Characters.FIRST_PICK
+
+func set_preferred_character(id: int) -> bool:
+	if not Round.Characters.profiles.has(id):
+		error = "该角色不可用，请重新选择。"
+		return false
+	if not _open():
+		return false
+	_query("""INSERT INTO local_characters(player_id,character_id) VALUES(?,?)
+		ON CONFLICT(player_id) DO UPDATE SET character_id=excluded.character_id""",[PLAYER,id])
+	if not error.is_empty():
+		error = "无法保存本地角色，请检查设备存储空间后重试。"
+	return error.is_empty()
 
 func records(limit: int, offset := 0) -> Array:
 	if not _open():

@@ -13,6 +13,7 @@ func check(ok: bool, message: String) -> void:
 
 func _initialize() -> void:
 	_cancel_and_resume()
+	_local_character()
 	_play_five(219)
 	_play_five(580)
 	_play_five(701,3)
@@ -32,6 +33,25 @@ func _cancel_and_resume() -> void:
 	check(not first.play({"op":"pick","value":-1},1) and db.progress().rev == 1,"invalid pick leaves checkpoint intact")
 	check(first.end_early() and db.progress().is_empty(),"cancel a draft")
 	check(not second.end_early() and db.profile().matches == 0,"stale room cannot end twice")
+
+func _local_character() -> void:
+	var db := Store.new(":memory:")
+	var session := Hex.new(db)
+	check(session.load_room() and session.enter(true),"enable characters without visiting the picker")
+	var g: Dictionary = session.room.game
+	check(g.stage=="draft" and g.ready==3 and g.characters[0]==Round.Characters.FIRST_PICK,"first checkpoint is already in draft")
+	var roster: Array = g.characters.duplicate()
+	roster.sort()
+	check(roster==[1,2,3,4] and db.progress().rev==1,"bots fill remaining roles before saving")
+	check(session.end_early() and db.set_preferred_character(4),"switch the menu preference")
+	check(session.load_room() and session.enter() and not session.room.game.has("characters"),"off ignores the preference")
+	check(session.load_room() and session.enter(true) and not session.room.game.has("characters"),"resuming cannot turn characters on")
+	check(session.end_early(),"close the disabled game")
+	var legacy := Hex.LocalState.new()
+	legacy.start(Hex.NAMES,true)
+	check(db.save_hex("old-select",0,legacy.save()),"old save awaiting a pick")
+	check(session.load_room() and session.room.character==4 and session.enter(),"continue from the old selection screen")
+	check(session.room.game.stage=="draft" and session.room.game.characters[0]==4,"legacy save goes directly to draft")
 
 # Play from the same public decisions as the board, without inspecting the wall.
 static func action_for(g: Dictionary) -> Dictionary:

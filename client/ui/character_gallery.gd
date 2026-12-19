@@ -1,6 +1,7 @@
 extends "res://ui/menu_style.gd"
 
 signal chosen(id: int)
+signal closed
 const Characters = preload("res://game/characters.gd")
 const Portrait = preload("res://ui/character_art.gd")
 const CARD := Vector2(300,460)
@@ -8,7 +9,7 @@ var selected := Characters.FIRST_PICK
 var locked := 0
 var pending := false
 var ready_count := 0
-var local := false
+var current := 0 # A saved local preference opens the gallery from the menu.
 var confirm: Button
 var cards := {}
 
@@ -17,6 +18,9 @@ func _ready() -> void:
 	name = "CharacterGallery"
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_STOP
+	if current:
+		selected = current
+		place(button(self,"返回主菜单",_close),1154,24,209,73)
 	var index := 0
 	for id in Characters.ROSTER:
 		var b := BaseButton.new()
@@ -38,6 +42,7 @@ func _ready() -> void:
 	confirm.name = "ConfirmCharacter"
 	confirm.add_theme_font_size_override("font_size",31)
 	Ink.primary_button(confirm)
+	confirm.add_theme_color_override("font_disabled_color",Ink.PAPER)
 	place(confirm,1014,739,316,80)
 	_update()
 
@@ -48,10 +53,27 @@ func _select(id: int) -> void:
 	_update()
 
 func _confirm() -> void:
-	if locked or pending: return
+	if locked or pending or selected==current: return
+	if current:
+		chosen.emit(selected)
+		return
 	pending = true
 	_update()
 	chosen.emit(selected)
+
+func layout_phone() -> void:
+	queue_redraw()
+
+func _close() -> void:
+	hide()
+	closed.emit()
+	queue_free()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if current and not Phone.active and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		if not Phone.close_dialog(get_parent()):
+			_close()
 
 func sync(view: Dictionary, retry := false) -> void:
 	locked = int(view.character)
@@ -67,8 +89,11 @@ func _update() -> void:
 		b.disabled = pending or locked!=0
 		b.position.y = 124 if id==selected else 140
 		b.queue_redraw()
-	confirm.disabled = pending or locked!=0
-	confirm.text = ("已确认 · 等待其他人" if locked else "正在确认…") if confirm.disabled else "选定"+Characters.ROSTER[selected].name
+	confirm.disabled = pending or locked!=0 or selected==current
+	if current:
+		confirm.text = "当前使用中" if selected==current else "切换为"+Characters.ROSTER[selected].name
+	else:
+		confirm.text = ("已确认 · 等待其他人" if locked else "正在确认…") if confirm.disabled else "选定"+Characters.ROSTER[selected].name
 	queue_redraw()
 
 func _paint_portrait(b: BaseButton, id: int) -> void:
@@ -102,9 +127,11 @@ func _draw() -> void:
 	draw_texture_rect(Ink.LAKE,screen,false)
 	draw_rect(screen,Color("#01171d70"))
 	Ink.rule(self,Vector2(720,49),340,Ink.LINE,131)
-	Art.centered(self,heading,Rect2(495,14,450,65),"选择角色",48,Ink.PAPER)
-	var subtitle := "五局固定　·　每局一次主动技能"
-	if not local: subtitle += "　·　已选 %d / 4"%ready_count
+	Art.centered(self,heading,Rect2(495,14,450,65),"切换角色" if current else "选择角色",48,Ink.PAPER)
+	var subtitle := "五局固定　·　每局一次主动技能　·　已选 %d / 4"%ready_count
+	if current:
+		Art.label(self,font,Vector2(78,69),"当前角色　"+Characters.ROSTER[current].name,27 if Phone.active else 23,Ink.GOLD)
+		subtitle = "在本地房间启用角色后生效，续局保留原角色"
 	Art.centered(self,font,Rect2(220,74,1000,36),subtitle,24 if Phone.active else 21,Art.IVORY)
 	var hero: Dictionary = Characters.ROSTER[selected]
 	var rules: Dictionary = Characters.RULES[selected]

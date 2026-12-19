@@ -33,6 +33,10 @@ func _run() -> void:
 	check(menu.balance.text.contains("player") and menu.balance.text.ends_with(" 0"),"new player shown")
 	var version: String = ProjectSettings.get_setting("application/config/version")
 	check(not version.is_empty() and menu.version_label.text == version and menu.version_label.is_visible_in_tree(),"menu shows the project version")
+	menu.character_button.pressed.emit()
+	menu.overlay.cards[3].pressed.emit()
+	menu.overlay.confirm.pressed.emit()
+	await process_frame
 	_press("人机对战(标准)")
 	await scene_changed
 	var table = current_scene
@@ -40,6 +44,7 @@ func _run() -> void:
 	table.set_process(false)
 	table.motion.reset()
 	var game: Round = table.game
+	check(game.characters==[0,0,0,0],"the menu preference does not enable roles in standard mode")
 	game.wildcard = 33
 	game.turn = 0
 	game.opening_draw = false
@@ -53,9 +58,11 @@ func _run() -> void:
 	_press("主菜单")
 	await scene_changed
 	check(current_scene.balance.text.ends_with(str(points)),"balance refreshed without visiting payments")
+	check(current_scene.character==3,"the main menu restores the selected portrait")
 	_press("人机对战(海克斯)")
 	await scene_changed
 	check(current_scene.scene_file_path == "res://local_room.tscn" and current_scene.session.room.members[0].points == points,"hex uses the same account")
+	check(current_scene.session.preferred_character==3,"the hex room reads the same choice")
 	_press("返回主菜单")
 	await scene_changed
 	_add_records()

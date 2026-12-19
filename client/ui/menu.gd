@@ -3,7 +3,11 @@ extends "res://ui/menu_style.gd"
 const TITLE := preload("res://assets/ink/title.png")
 const MenuEntry = preload("res://ui/menu_entry.gd")
 const Store = preload("res://game/local_store.gd")
+const Gallery = preload("res://ui/character_gallery.gd")
+const Portrait = preload("res://ui/character_art.gd")
 var store := Store.new()
+var character := Portrait.Characters.FIRST_PICK
+var character_button := BaseButton.new()
 var balance: Label
 var history_button: Button
 var catalog_button: Button
@@ -24,10 +28,21 @@ func _ready() -> void:
 	landscape.show_behind_parent = true
 	add_child(landscape)
 	_title(landscape)
-	balance = label(self,"",24,Ink.INK)
+	character_button.name = "LocalCharacter"
+	character_button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	character_button.pressed.connect(_choose_character)
+	character_button.draw.connect(_draw_character)
+	character_button.mouse_entered.connect(character_button.queue_redraw)
+	character_button.mouse_exited.connect(character_button.queue_redraw)
+	character_button.focus_entered.connect(character_button.queue_redraw)
+	character_button.focus_exited.connect(character_button.queue_redraw)
+	add_child(character_button)
+	place(character_button,66,24,332,82)
+	balance = label(character_button,"",24,Ink.INK)
+	balance.mouse_filter = MOUSE_FILTER_IGNORE
 	balance.clip_text = true
 	balance.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	place(balance,111,36,300,58)
+	place(balance,93,4,234,38)
 	history_button = button(self,"本地战绩",_history)
 	place(history_button,410,38,135,54)
 	catalog_button = button(self,"海克斯图鉴",func(): _open(preload("res://ui/augment_gallery.gd").new()))
@@ -50,7 +65,8 @@ func _ready() -> void:
 func _layout_phone() -> void:
 	menu_offset = Vector2(30-Phone.extra*0.43,-55)
 	title_art.position = Vector2(69,142)+menu_offset
-	place(balance,68+menu_offset.x,7,335,72)
+	place(character_button,26+menu_offset.x,4,375,84)
+	place(balance,96,0,274,41)
 	place(history_button,411+menu_offset.x,7,171,72)
 	place(fans_button,Phone.bounds().end.x-449,7,174,72)
 	place(catalog_button,Phone.bounds().end.x-260,7,215,72)
@@ -101,11 +117,45 @@ func _entry(caption: String, mode: MenuEntry.Mode, callback: Callable) -> void:
 
 func _profile() -> void:
 	var player := store.profile()
+	var id := store.preferred_character() if not player.is_empty() else 0
+	character_button.disabled = not id
+	if id:
+		character = id
+	character_button.accessibility_name = "切换角色，当前使用"+Portrait.Characters.ROSTER[character].name
+	character_button.queue_redraw()
 	balance.text = "本地积分暂不可用" if player.is_empty() else "%s　·　本地积分 %d" % [player.id,player.points]
 	var pt := 29 if Phone.active else 24
 	while pt > 18 and font.get_string_size(balance.text,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x > balance.size.x:
 		pt -= 1
 	balance.add_theme_font_size_override("font_size",pt)
+
+func _draw_character() -> void:
+	var b := character_button
+	var hot := b.is_hovered() or b.has_focus()
+	var side := b.size.y-8
+	var frame := Rect2(4,4,side,side)
+	Art.box(b,frame.grow(4),Ink.INK,4,Ink.GOLD if hot else Ink.LINE)
+	Portrait.avatar(b,frame,character)
+	var x := balance.position.x
+	var y := b.size.y-23
+	Art.label(b,heading,Vector2(x,y+8),Portrait.Characters.ROSTER[character].name,28 if Phone.active else 24,Ink.INK)
+	var center := Vector2(x+(107 if Phone.active else 95),y)
+	var ink := Ink.CINNABAR if hot else Color("#215b52")
+	for direction: int in [-1,1]:
+		var tip := center+Vector2(10,-4)*direction
+		var tail := tip-Vector2(20,0)*direction
+		b.draw_polyline(PackedVector2Array([tail,tip,tip-Vector2(5,5)*direction]),ink,2,true)
+	Art.label(b,font,Vector2(center.x+19,y+8),"切换角色",24 if Phone.active else 20,ink)
+
+func _choose_character() -> void:
+	var picker := Gallery.new()
+	picker.current = character
+	picker.chosen.connect(func(id: int):
+		if store.set_preferred_character(id):
+			picker._close()
+		else:
+			Phone.dialog(self,"角色未保存",store.error,[],"返回"))
+	_open(picker)
 
 func _fans() -> void:
 	var book := preload("res://ui/fan_book.gd").new()
