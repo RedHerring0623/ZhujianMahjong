@@ -11,6 +11,7 @@ const Pandora = preload("res://ui/pandora_motion.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const Augments = preload("res://game/augments.gd")
 const Portrait = preload("res://ui/character_art.gd")
+const Cue = preload("res://ui/character_cue.gd")
 
 enum Kind { IDLE, DEAL, DRAW, DISCARD, MELD, AUGMENT, TECHNIQUE }
 const DEAL_STEP := 0.078
@@ -38,8 +39,10 @@ var marker_angle := 0.0
 var wildcard := -1
 var hovered_face := -1
 var font: Font
+var brush := SystemFont.new()
 
 func _ready() -> void:
+	brush.font_names = PackedStringArray(Ink.BRUSH_FONTS)
 	marker_layer.draw.connect(_draw_marker)
 	visibility_changed.connect(func(): marker_layer.visible = visible)
 	if DisplayServer.get_name() == "headless":
@@ -173,6 +176,9 @@ func _draw() -> void:
 func _draw_technique(event: Dictionary, t: float) -> void:
 	var alpha := smoothstep(0.0,0.18,t)*(1.0-smoothstep(0.78,1.0,t))
 	self_modulate = Color(Color.WHITE,alpha)
+	if event.hero:
+		Cue.paint(self,font,brush,event,t)
+		return
 	var y := 326.0+16.0*(1.0-smoothstep(0,0.3,t))-10*smoothstep(0.78,1,t)
 	var area := Rect2(587,y,266,98)
 	if event.skill=="river_complement":
@@ -188,9 +194,6 @@ func _draw_technique(event: Dictionary, t: float) -> void:
 			Ink.diamond(self,start,4,Ink.GOLD)
 	Ink.panel(self,area,Color("#082629fc"),Ink.GOLD)
 	var left := area.position.x+14
-	if event.hero:
-		Portrait.avatar(self,Rect2(left,y+13,72,72),event.hero)
-		left+=80
 	var center := (left+area.end.x-12)/2
 	var count: int = event.faces.size()
 	Portrait.line(self,font,Rect2(left,y+6,area.end.x-left-12,38 if count else 84),event.caption,27 if count else 32,Ink.PAPER,true)

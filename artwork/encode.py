@@ -8,11 +8,11 @@ import wave
 from pathlib import Path
 
 import numpy as np
+from film_specs import FPS, SHORTS, cover_frame, frame_count
 
 HERE = Path(__file__).resolve().parent
 SAMPLE_RATE = 48000
 DURATION = 4.25
-FRAMES = 102
 MELODIES = {
     "lotus": [74, 81, 83, 86, 90, 93, 95, 98, 102],
     "winds": [67, 74, 79, 86],
@@ -209,9 +209,16 @@ def write_audio(destination, stereo):
         file.writeframes(samples.tobytes())
 
 
+def destination(name):
+    group = "shorts" if name in SHORTS else "limit"
+    folder = HERE.parent / "client/assets/settlement" / group
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / name
+
+
 def poster(name, ffmpeg, frames):
     """A lightweight gallery preview from the final camera composition."""
-    dest = HERE.parent / "client/assets/settlement/limit" / f"{name}.webp"
+    dest = destination(name).with_suffix(".webp")
     subprocess.run(
         [
             ffmpeg,
@@ -219,7 +226,7 @@ def poster(name, ffmpeg, frames):
             "error",
             "-y",
             "-i",
-            str(frames / "087.png"),
+            str(frames / f"{cover_frame(name):03d}.png"),
             "-vf",
             "scale=360:224:flags=lanczos",
             "-c:v",
@@ -237,10 +244,11 @@ def encode(name, ffmpeg, frames):
     folder.mkdir(parents=True, exist_ok=True)
     output = folder / (name + ".ogv")
     sound = folder / "score.wav"
-    for i in range(1, FRAMES + 1):
+    for i in range(1, frame_count(name) + 1):
         if not (frames / f"{i:03}.png").is_file():
             raise FileNotFoundError(f"{name}: missing frame {i}")
-    mix(name, sound)
+    if name not in SHORTS:
+        mix(name, sound)
     subprocess.run(
         [
             ffmpeg,
@@ -248,36 +256,33 @@ def encode(name, ffmpeg, frames):
             "error",
             "-y",
             "-framerate",
-            "24",
+            str(FPS),
             "-start_number",
             "1",
             "-i",
             str(frames / "%03d.png"),
-            "-i",
-            str(sound),
+            *([] if name in SHORTS else ["-i", str(sound)]),
             "-t",
-            str(DURATION),
+            str(frame_count(name) / FPS),
             "-pix_fmt",
             "yuv420p",
             "-c:v",
             "libtheora",
             "-q:v",
             "8",
-            "-c:a",
-            "libvorbis",
-            "-q:a",
-            "4",
+            *(["-an"] if name in SHORTS else ["-c:a", "libvorbis", "-q:a", "4"]),
             str(output),
         ],
         check=True,
     )
-    subprocess.run(
+    decoded = subprocess.run(
         [ffmpeg, "-v", "error", "-xerror", "-i", str(output), "-f", "null", "-"],
-        check=True,
+        stderr=subprocess.PIPE,
     )
-    shutil.copyfile(
-        output, HERE.parent / "client/assets/settlement/limit" / output.name
-    )
+    # Some libtheora errors (coefficient overflow) leave the exit code at 0.
+    if decoded.returncode or decoded.stderr:
+        raise ValueError(f"{name}: {decoded.stderr[:400].decode(errors='replace')}")
+    shutil.copyfile(output, destination(name).with_suffix(".ogv"))
     poster(name, ffmpeg, frames)
     print(name, output.stat().st_size, "bytes")
 
@@ -297,12 +302,12 @@ def find_ffmpeg():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("name", choices=[*MELODIES, "win", "menu", "drum"])
+    parser.add_argument("name", choices=[*MELODIES, *SHORTS, "win", "menu", "drum"])
     parser.add_argument("--ffmpeg")
     parser.add_argument(
         "--frames-dir",
         type=Path,
-        help="Folder with 001.png through 102.png rendered from the edited Blender project",
+        help="Folder with 001.png through 054.png (64 fan) or 102.png (88 fan)",
     )
     parser.add_argument("--poster-only", action="store_true")
     opt = parser.parse_args()

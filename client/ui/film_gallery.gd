@@ -3,6 +3,7 @@ extends "res://ui/menu_style.gd"
 signal closed
 
 const Limit = preload("res://ui/limit_opening.gd")
+const Shorts = preload("res://ui/short_film.gd")
 const Guide = preload("res://game/fan_guide.gd")
 # Only one player is active. The strip uses stills baked from the same camera.
 const POSTERS := {
@@ -16,6 +17,11 @@ const POSTERS := {
 }
 const SCREEN := Rect2(0,0,1440,900)
 var player := VideoStreamPlayer.new()
+var fallback := TextureRect.new()
+var tabs: Array[Button] = []
+var short_group := false
+var film_time := Limit.FILM_TIME
+var covers := {}
 var titles := POSTERS.keys()
 var cards: Array[Button] = []
 var active := 0
@@ -37,6 +43,11 @@ func _ready() -> void:
 	base.show_behind_parent = true
 	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(base)
+	fallback.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fallback.show_behind_parent = true
+	fallback.hide()
+	add_child(fallback)
 	player.expand = true
 	player.size = SCREEN.size
 	player.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -45,16 +56,39 @@ func _ready() -> void:
 	add_child(player)
 	back = button(self,"返回菜单",_close)
 	back.tooltip_text = "返回菜单  Esc"
-	place(back,1258,31,137,48)
 	pause_button = button(self,"暂停",_pause)
 	pause_button.tooltip_text = "暂停或继续播放  空格"
-	place(pause_button,1007,606,99,49)
 	replay_button = button(self,"重播",_replay)
-	place(replay_button,1121,606,99,49)
 	play_all = button(self,"全部连播",_sequence)
-	place(play_all,1235,606,135,49)
 	Ink.primary_button(play_all)
+	var group := ButtonGroup.new()
+	for i in 2:
+		var tab := button(self,"88 番" if i==0 else "64 番",_group.bind(i==1))
+		tab.toggle_mode = true
+		tab.button_group = group
+		tab.name = "ShortFilms" if i else "LimitFilms"
+		tab.add_theme_color_override("font_pressed_color",Ink.GOLD)
+		tabs.append(tab)
+	tabs[0].button_pressed = true
+	_build_strip()
+
+func _group(shorts: bool) -> void:
+	if short_group == shorts:
+		return
+	short_group = shorts
+	film_time = Shorts.TIME if shorts else Limit.FILM_TIME
+	titles = Shorts.TITLES.keys() if shorts else POSTERS.keys()
+	for card in cards:
+		remove_child(card)
+		card.queue_free()
+	cards.clear()
+	_build_strip()
+
+func _build_strip() -> void:
+	covers.clear()
 	for i in range(titles.size()):
+		var title: String = titles[i]
+		covers[title] = Shorts.poster(title) if short_group else POSTERS[title]
 		var b := Button.new()
 		b.accessibility_name = titles[i]
 		b.tooltip_text = titles[i]+"　"+Guide.NOTES[titles[i]]
@@ -66,29 +100,45 @@ func _ready() -> void:
 		cards.append(b)
 		add_child(b)
 		place(b,70+188*i,722,172,118)
-	if Phone.active:
-		layout_phone()
+	layout_phone()
 	_play(0)
 
 func layout_phone() -> void:
+	if not Phone.active and not short_group:
+		player.position = Vector2.ZERO
+		player.size = SCREEN.size
+		place(back,1258,31,137,48)
+		place(pause_button,1007,606,99,49)
+		place(replay_button,1121,606,99,49)
+		place(play_all,1235,606,135,49)
+		for i in 2:
+			place(tabs[i],225+i*117,29,104,49)
+		queue_redraw()
+		return
 	base.position = Phone.screen.position
 	base.size = Phone.screen.size
 	var safe := Phone.bounds().grow(-38)
 	var w := minf(1030,safe.size.x-474)
 	player.size = Vector2(w,w*900/1440)
 	player.position = Vector2(safe.position.x,348-player.size.y/2)
+	fallback.position = player.position
+	fallback.size = player.size
 	side = Rect2(safe.position.x+w+34,42,safe.size.x-w-34,617)
 	place(back,side.end.x-166,42,166,80)
 	place(pause_button,side.position.x,461,(side.size.x-20)/2,82)
 	place(replay_button,side.get_center().x+10,461,(side.size.x-20)/2,82)
 	place(play_all,side.position.x,561,side.size.x,85)
+	for i in 2:
+		place(tabs[i],side.position.x+i*143,138,132,72)
 	var step := safe.size.x/cards.size()
 	var zoom := minf(1.27,(step-20)/172)
 	for i in range(cards.size()):
 		cards[i].scale = Vector2.ONE*zoom
 		cards[i].position = Vector2(safe.position.x+(i+0.5)*step-86*zoom,791-59*zoom)
-		cards[i].tooltip_text = ""
-	back.tooltip_text = ""
+		if Phone.active:
+			cards[i].tooltip_text = ""
+	if Phone.active:
+		back.tooltip_text = ""
 	queue_redraw()
 
 func _input(event: InputEvent) -> void:
@@ -105,6 +155,9 @@ func _input(event: InputEvent) -> void:
 		return
 	match event.keycode:
 		KEY_ESCAPE: _close()
+		KEY_PAGEUP,KEY_PAGEDOWN:
+			tabs[int(not short_group)].button_pressed = true
+			_group(not short_group)
 		KEY_LEFT: _play(posmod(active-1,titles.size()))
 		KEY_RIGHT: _play((active+1)%titles.size())
 		KEY_SPACE: _pause()
@@ -117,9 +170,24 @@ func _play(index: int, continuous := false) -> void:
 	sequence = continuous
 	player.stop()
 	player.paused = false
-	player.stream = Limit.FILMS[titles[active]]
+	var title: String = titles[active]
+	player.stream = Shorts.stream(title) if short_group else Limit.FILMS[title]
+	player.visible = player.stream != null
+	fallback.hide()
+	if player.stream == null:
+		_unavailable()
+		return
 	player.play()
 	set_process(true)
+	_sync_controls()
+
+func _unavailable() -> void:
+	player.hide()
+	fallback.texture = covers[titles[active]]
+	fallback.show()
+	ended = true
+	sequence = false
+	set_process(false)
 	_sync_controls()
 
 func _sequence() -> void:
@@ -172,7 +240,9 @@ func _close() -> void:
 func _process(_delta: float) -> void:
 	# Theora can hold the last frame while its audio buffer drains. Use the
 	# same film boundary as the in-game settlement for uninterrupted playback.
-	if player.stream_position >= Limit.FILM_TIME:
+	if not player.is_playing() and not player.paused and not ended:
+		_unavailable()
+	elif player.stream_position >= film_time:
 		_finished()
 	queue_redraw()
 
@@ -182,7 +252,7 @@ func _paint_card(b: Button, i: int) -> void:
 	var selected := active == i
 	var color := Ink.GOLD if selected else (Ink.PAPER if focus else Ink.LINE)
 	b.draw_rect(area,Ink.SHADE)
-	b.draw_texture_rect(POSTERS[titles[i]],Rect2(0,0,172,107),false,Color.WHITE if selected or focus else Color(0.72,0.78,0.81))
+	b.draw_texture_rect(covers[titles[i]],Rect2(0,0,172,107),false,Color.WHITE if selected or focus else Color(0.72,0.78,0.81))
 	_shade(b,Rect2(0,51,172,62),0.0,1.0)
 	b.draw_rect(area,color,false,2.4 if selected else 1.2)
 	if selected:
@@ -198,38 +268,40 @@ func _shade(canvas: CanvasItem, r: Rect2, start: float, end: float) -> void:
 	canvas.draw_polygon(PackedVector2Array([r.position,Vector2(r.end.x,r.position.y),r.end,Vector2(r.position.x,r.end.y)]),PackedColorArray([a,a,b,b]))
 
 func _draw() -> void:
-	if Phone.active:
-		_draw_phone()
+	if Phone.active or short_group:
+		_draw_side()
 		return
 	_shade(self,Rect2(0,416,1440,312),0,0.98)
 	draw_rect(Rect2(0,728,1440,172),Color(Ink.SHADE,0.98))
-	Ink.stroke(self,Rect2(17,17,365,72))
+	Ink.stroke(self,Rect2(17,17,481,72))
 	Art.centered(self,heading,Rect2(30,25,181,56),"番型鉴赏",33,Ink.PAPER)
 	draw_line(Vector2(203,42),Vector2(203,66),Ink.GOLD,1,true)
-	Art.centered(self,font,Rect2(204,28,117,51),"88 番",22,Ink.GOLD)
 	Art.label(self,heading,Vector2(68,609),titles[active],66,Ink.PAPER)
 	Art.label(self,font,Vector2(73,651),Guide.NOTES[titles[active]],23,Color("#e1e9d8"))
 	var start := Vector2(70,686)
 	var length := 1300.0
-	var progress := 1.0 if ended else clampf(player.stream_position/Limit.FILM_TIME,0,1)
+	var progress := 1.0 if ended else clampf(player.stream_position/film_time,0,1)
 	var point := start + Vector2.RIGHT * (length*progress)
 	draw_line(start,start+Vector2.RIGHT*length,Ink.LINE,1.3)
 	draw_line(start,point,Ink.GOLD,2)
 	Ink.diamond(self,point,4.8,Ink.PAPER)
-	Art.centered(self,font,Rect2(0,851,1440,36),"←  →  切换番型　　　空格  "+pause_button.text+"　　　Esc  返回菜单",17,Art.DIM)
+	Art.centered(self,font,Rect2(0,851,1440,36),"←  →  切换番型　　　PgUp / PgDn  切组　　　空格  "+pause_button.text+"　　　Esc  返回菜单",17,Art.DIM)
 
-func _draw_phone() -> void:
+func _draw_side() -> void:
 	var frame := player.get_rect()
 	draw_rect(frame.grow(3),Ink.LINE,false,2)
+	if fallback.visible:
+		Ink.stroke(self,Rect2(frame.get_center().x-238,frame.end.y-85,476,63))
+		Art.centered(self,font,Rect2(frame.get_center().x-226,frame.end.y-82,452,56),"短片不可用，当前为封面",24,Ink.PAPER)
 	var start := Vector2(frame.position.x,689)
-	var amount := 1.0 if ended else clampf(player.stream_position/Limit.FILM_TIME,0,1)
+	var amount := 1.0 if ended else clampf(player.stream_position/film_time,0,1)
 	var point := start+Vector2.RIGHT*frame.size.x*amount
 	draw_line(start,start+Vector2.RIGHT*frame.size.x,Ink.LINE,2)
 	draw_line(start,point,Ink.GOLD,3)
 	Ink.diamond(self,point,6,Ink.PAPER)
 	var x := side.position.x
 	Art.label(self,heading,Vector2(x,96),"番型鉴赏",36,Ink.PAPER)
-	Art.label(self,font,Vector2(x,188),"88 番   ·   %02d / %02d" % [active+1,cards.size()],27,Ink.GOLD)
-	Ink.rule(self,Vector2(side.get_center().x,214),side.size.x/2,Ink.LINE)
+	Art.centered(self,font,Rect2(x+283,140,side.size.x-283,68),"%02d / %02d" % [active+1,cards.size()],26,Ink.GOLD)
+	Ink.rule(self,Vector2(side.get_center().x,223),side.size.x/2,Ink.LINE)
 	Art.label(self,heading,Vector2(x,291),titles[active],56,Ink.PAPER)
 	draw_multiline_string(font,Vector2(x,350),Guide.NOTES[titles[active]],HORIZONTAL_ALIGNMENT_LEFT,side.size.x,29,3,Art.IVORY,Art.WRAP)

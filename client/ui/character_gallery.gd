@@ -123,7 +123,10 @@ func _paint_portrait(b: BaseButton, id: int) -> void:
 	var hot := (b.is_hovered() or b.has_focus()) and not b.disabled
 	b.draw_rect(box.grow(5),Color("#031416ad"))
 	b.draw_rect(box,ink.darkened(0.57))
-	b.draw_texture_rect(Portrait.portrait(id),Rect2(0,0,300,400),false,Color.WHITE if chosen_now or hot else Color("#f0ede2"))
+	if chosen_now:
+		Portrait.active_card(b,id)
+	else:
+		b.draw_texture_rect(Portrait.portrait(id),Rect2(0,0,300,400),false,Color.WHITE if hot else Color("#f0ede2"))
 	var rim := Ink.GOLD if chosen_now else (Ink.PAPER if hot else Ink.LINE)
 	b.draw_rect(box.grow(2),rim,false,4 if chosen_now else 1.5,true)
 	if chosen_now:
@@ -131,11 +134,11 @@ func _paint_portrait(b: BaseButton, id: int) -> void:
 		Ink.diamond(b,Vector2(150,462),9,Ink.GOLD)
 		Ink.diamond(b,Vector2(150,462),4,Ink.INK)
 	var job: String = hero.trade
-	var banner := Rect2(245,0,39,job.length()*29+27)
+	var banner := Rect2(16 if chosen_now else 245,0,39,job.length()*29+27)
 	b.draw_rect(banner,ink)
 	b.draw_rect(banner.grow(-4),Color(Ink.PAPER,0.52),false,1)
 	for j in job.length():
-		Art.centered(b,heading,Rect2(245,12+j*29,39,30),job[j],24,Ink.PAPER)
+		Art.centered(b,heading,Rect2(banner.position.x,12+j*29,39,30),job[j],24,Ink.PAPER)
 	b.draw_line(Vector2(0,400),Vector2(300,400),rim,2)
 	Art.centered(b,heading,Rect2(9,401,152,56),hero.name,37,Ink.PAPER)
 	Ink.diamond(b,Vector2(163,430),4,Ink.GOLD)

@@ -4,17 +4,18 @@
 
 ## 在 Blender 里修改
 
-用 Blender 5.3.1 打开 [Blender素材](../Blender素材/) 里的 `.blend` 文件即可编辑。[jade.blend](../Blender素材/jade.blend) 是青玉牌图集，七部动画的文件名对应下方的片名。复制动画工程时请带上同名的 `.wav`，以便视频序列编辑器找到配乐。
+用 Blender 5.3.1 打开 [Blender素材](../Blender素材/) 里的 `.blend` 文件即可编辑。[jade.blend](../Blender素材/jade.blend) 是青玉牌图集，十三部动画的文件名对应下方的片名。复制七部 88 番工程时请带上同名的 `.wav`，以便视频序列编辑器找到配乐。六部 64 番工程只有画面，可单独打开。
 
 若要从代码重新生成工程，在仓库根目录运行下面的命令。最后的片名可只保留需要编辑的一个。
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 -P artwork/bake.py -- jade lotus winds dragons bamboo pillars koi orphans
+blender --background --factory-startup --python-exit-code 1 -P artwork/bake.py -- teacups twins seal passes banners lanterns
 ```
 
 脚本写入 `build/films/edit/`，不会覆盖 `Blender素材/` 下的手工修改。
 
-七个镜头各有 102 帧，按每秒 24 帧制作。打开时停在第 87 帧，按 Shift + 左方向键回到开头，按空格播放。镜头、灯光、物件和材质参数已写入原生动画曲线，锦鲤的游动使用绝对形态键。外部贴图和配乐已打包，打开工程不用运行脚本。实体视图便于编辑，按 F12 检查最终光影。
+所有镜头每秒 24 帧，打开时停在封面帧。88 番有 102 帧，封面取第 87 帧。64 番有 54 帧，封面取第 46 帧。按 Shift + 左方向键回到开头，按空格播放。镜头、灯光、物件和材质参数已写入原生动画曲线，锦鲤游动和风旗起伏使用绝对形态键。打开工程不用运行脚本。实体视图便于编辑，按 F12 检查最终光影。
 
 1. 修改后用 Ctrl + F12 渲染动画。以 `lotus.blend` 为例，默认写到工程旁的 `renders/lotus/001.png` 至 `102.png`。请保留 1440 × 900 画幅和片长，留出画面下部给番名与当局手牌。
 2. 在仓库根目录运行下面两条命令，把帧目录换成实际位置。编码会合成原配乐并更新游戏短片及第 87 帧封面。建议在「番型鉴赏」里检查一次。
@@ -60,15 +61,40 @@ godot --headless --path client --import
 | `pillars` | 四杠 | [palace.py](palace.py) |
 | `koi` | 连七对 | [koi.py](koi.py) |
 | `orphans` | 十三幺 | [heaven.py](heaven.py) |
+| `teacups` | 四暗刻 · 四只盖碗依次合盖 | [shorts.py](shorts.py) |
+| `twins` | 一色双龙会 · 两龙围双珠 | [shorts.py](shorts.py) |
+| `seal` | 字一色 · 朱印落纸 | [shorts.py](shorts.py) |
+| `passes` | 清幺九 · 云海中两座界碑 | [shorts.py](shorts.py) |
+| `banners` | 小四喜 · 三面风旗和一对北风穗 | [silk.py](silk.py) |
+| `lanterns` | 小三元 · 中、發主灯和一对白灯 | [silk.py](silk.py) |
 
-编码脚本检查全部 102 张 PNG，合成 48 kHz 立体声，编码后做一遍完整解码，再写入 `client/assets/settlement/limit/`。原始帧、中间音频、预览均留在被 Git 忽略的 `build/films/`。
+[film_specs.py](film_specs.py) 统一定义帧数和封面帧，[inscriptions.py](inscriptions.py) 保存新镜头的字形笔画。编码脚本检查所有帧，编码后完整解码，验证通过才写入客户端。88 番沿用原流程，放在 `client/assets/settlement/limit/` 下。64 番导出为纯 Theora 视频，放在 `client/assets/settlement/shorts/` 下。原始帧和预览留在被 Git 忽略的 `build/films/`。
+
+以《四暗刻》为例，预览和重制正片可分别运行下列命令。重新编码手工修改的 Blender 工程时，给编码命令补上 `--frames-dir "Blender素材/renders/teacups"`。该目录应有 `001.png` 到 `054.png`。本批短片使用 `imageio-ffmpeg` 提供的 FFmpeg 7.1 编码。
+
+```sh
+blender --background --factory-startup --python-exit-code 1 -P artwork/films.py -- teacups --frames 1,13,28,46,54 --width 768 --samples 6
+blender --background --factory-startup --python-exit-code 1 -P artwork/films.py -- teacups --samples 22
+python artwork/encode.py teacups
+godot --headless --path client --import
+```
 
 普通胡牌的翻面和金光在引擎内完成，音效用 `python artwork/encode.py win` 重新合成，时长与 [win_sweep.gd](../client/ui/win_sweep.gd) 一致。
 
 运行 `python artwork/encode.py menu` 可以重新合成题字落印和选卡两段短音。题字只在游戏第一次进入主菜单时播放。发牌沿用牌落桌的采样，随可见手牌的落点播放，海克斯提示从选卡音降调得到。
 
-编码时还会从第 87 帧生成鉴赏页的 WebP 封面。只更新封面可运行 `python artwork/encode.py lotus --poster-only`。
+编码时还会生成鉴赏页的 WebP 封面。只更新封面可运行 `python artwork/encode.py lotus --poster-only`。
 
-在有显示设备的机器上运行 `godot --path client --fixed-fps 12 --script res://tests/film_test.gd` 可在引擎内连播七部，核对帧内容、尺寸、暂停、重播和退出行为。`--headless` 只检查控制逻辑，跳过实际解码画面对比。
+在有显示设备的机器上运行 `godot --path client --fixed-fps 12 --script res://tests/film_test.gd` 可在引擎内分组连播十三部，核对帧内容、尺寸、暂停、重播和退出行为。`--headless` 只检查控制逻辑，跳过实际解码画面对比。
 
-正片为 1440 × 900、24 帧/秒、4.25 秒。画面上部留给主角，番名和本局手牌由 [limit_opening.gd](../client/ui/limit_opening.gd) 在播放时叠加，底部约 40% 的区域需留有余地。片长与脚本的 `FILM_TIME` 保持一致。
+画幅统一为 1440 × 900。88 番全屏播放 4.25 秒，画面上部留给主角，番名和本局手牌由 [limit_opening.gd](../client/ui/limit_opening.gd) 在播放时叠加，底部约 40% 的区域需留有余地。64 番占用 [short_film.gd](../client/ui/short_film.gd) 定义的 2.25 秒，由 [fan_cinematic.gd](../client/ui/fan_cinematic.gd) 在手牌下方等比播放，文字在画面外。
+
+## 桌景与角色
+
+原画、生成说明和贴图导出参数见 [牌桌与角色提示词](牌桌与角色提示词.md)。在根目录运行下列命令可检查桌景设置、技能、四家得分和多高番结算。后两条命令在 `build/art-qa/` 下保存桌面和横屏模拟截图。
+
+```sh
+godot --headless --path client --script res://tests/art_test.gd
+godot --path client --fixed-fps 30 --resolution 1440x900 --script res://tests/art_test.gd -- --captures
+godot --path client --fixed-fps 30 --resolution 1600x720 --script res://tests/art_test.gd -- --captures --phone
+```

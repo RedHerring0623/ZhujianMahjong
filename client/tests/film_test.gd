@@ -26,7 +26,7 @@ func _run() -> void:
 	root.add_child(menu)
 	var entry: Button = menu.get_child(-1)
 	check(entry.text == "番型鉴赏" and entry.visible and not entry.disabled,"gallery accessible during the opening stroke")
-	var landscape := menu.get_child(0)
+	var landscape: Node = menu.title_art.get_parent()
 	if DisplayServer.get_name() != "headless":
 		check(menu.stamp == 0.0,"first entrance starts before the seal")
 		check(landscape.find_children("*","AudioStreamPlayer",true,false).size() == 1,"one title cue")
@@ -44,10 +44,40 @@ func _run() -> void:
 	gallery.play_all.pressed.emit()
 	gallery.play_all.pressed.emit()
 	check(not gallery.sequence and gallery.active == 0,"cancel continuous playback without changing film")
+	await _playlist(gallery)
+	_key(gallery,KEY_PAGEDOWN)
+	check(gallery.cards.size()==6 and gallery.short_group and gallery.film_time==2.25,"switch to six short films")
+	check(gallery.titles[0]=="四暗刻" and gallery.active==0 and not gallery.ended,"new group starts from its own first cover")
+	_key(gallery,KEY_LEFT)
+	check(gallery.active==5,"short films wrap within their group")
+	_key(gallery,KEY_SPACE)
+	check(gallery.player.paused,"pause a short film")
+	gallery.replay_button.pressed.emit()
+	check(not gallery.player.paused and gallery.player.is_playing(),"restart while paused")
+	await _playlist(gallery)
+	gallery.tabs[0].pressed.emit()
+	check(gallery.cards.size()==7 and gallery.player.stream==Limit.FILMS["九莲宝灯"],"return to the long films")
+	_key(gallery,KEY_ESCAPE)
+	check(entry.visible and gallery.player.stream == null,"leaving stops the film and restores the menu")
+	await process_frame
+	check(not is_instance_valid(gallery),"gallery freed")
+	check(landscape.find_children("*","AudioStreamPlayer",true,false).is_empty(),"opening music stops on entering the gallery")
+	menu.free()
+	var returned := Menu.instantiate()
+	returned.store = returned.Store.new(":memory:")
+	root.add_child(returned)
+	check(returned.stamp == 1.0 and returned.find_children("*","AudioStreamPlayer",true,false).is_empty(),"no title replay on reentry")
+	returned.free()
+	await process_frame
+	print("Film gallery: ",failures," failures.")
+	quit(1 if failures else 0)
+
+func _playlist(gallery: Gallery) -> void:
 	gallery.play_all.pressed.emit()
 	for i in range(gallery.cards.size()):
 		var title: String = gallery.titles[i]
-		check(gallery.active == i and gallery.player.stream == Limit.FILMS[title],"film selection "+title)
+		var film: VideoStream = gallery.Shorts.stream(title) if gallery.short_group else Limit.FILMS[title]
+		check(gallery.active == i and film!=null and gallery.player.stream == film,"film selection "+title)
 		check(gallery.Guide.NOTES.has(title),"fan note "+title)
 		if DisplayServer.get_name() == "headless":
 			gallery._finished()
@@ -76,18 +106,4 @@ func _run() -> void:
 		if elapsed >= 6: break
 	check(gallery.ended and not gallery.sequence,"playlist finishes once")
 	gallery.replay_button.pressed.emit()
-	check(not gallery.ended and gallery.active == 6 and gallery.player.is_playing(),"replay current film")
-	_key(gallery,KEY_ESCAPE)
-	check(entry.visible and gallery.player.stream == null,"leaving stops the film and restores the menu")
-	await process_frame
-	check(not is_instance_valid(gallery),"gallery freed")
-	check(landscape.find_children("*","AudioStreamPlayer",true,false).is_empty(),"opening music stops on entering the gallery")
-	menu.free()
-	var returned := Menu.instantiate()
-	returned.store = returned.Store.new(":memory:")
-	root.add_child(returned)
-	check(returned.stamp == 1.0 and returned.find_children("*","AudioStreamPlayer",true,false).is_empty(),"no title replay on reentry")
-	returned.free()
-	await process_frame
-	print("Film gallery: ",failures," failures.")
-	quit(1 if failures else 0)
+	check(not gallery.ended and gallery.active == gallery.cards.size()-1 and gallery.player.is_playing(),"replay current film")

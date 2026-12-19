@@ -4,13 +4,17 @@ const Art = preload("res://ui/art.gd")
 const Tiles = preload("res://game/tiles.gd")
 const Ink = preload("res://ui/ink.gd")
 const Phone = preload("res://ui/phone.gd")
+const Scenery = preload("res://ui/table_scenery.gd")
 const COMPASS = preload("res://assets/ink/compass.png")
-const TABLE := Rect2(36,86,1368,577)
+const TABLE := Scenery.TABLE
 const CENTER := Vector2(720,374)
 const SCREEN := Rect2(0,0,1440,900)
 const DIRECTIONS := [Vector2.DOWN,Vector2.RIGHT,Vector2.UP,Vector2.LEFT]
 var calligraphy := SystemFont.new()
 var table_light := GradientTexture2D.new()
+var layer: Node2D
+var weather: Scenery
+var playing := false
 
 func _init() -> void:
 	calligraphy.font_names = PackedStringArray(Ink.BRUSH_FONTS)
@@ -21,9 +25,30 @@ func _init() -> void:
 	table_light.fill_from = Vector2(0.5,0.46)
 	table_light.fill_to = Vector2(1.0,0.46)
 
+func mount(board: Control) -> void:
+	# Both the still and weather precede everything painted in the board's
+	# own draw pass, including the discard marker and all public information.
+	layer = Node2D.new()
+	layer.name = "TableBackground"
+	layer.show_behind_parent = true
+	layer.draw.connect(_backdrop)
+	board.add_child(layer)
+	weather = Scenery.new()
+	layer.add_child(weather)
+
+func update_scene(at_table: bool, effects: bool) -> void:
+	playing = at_table
+	weather.visible = at_table and effects
+	layer.queue_redraw()
+
+func _backdrop() -> void:
+	surround(layer)
+	if playing:
+		surface(layer)
+
 static func surround(canvas: CanvasItem) -> void:
 	canvas.draw_rect(Phone.screen,Ink.SHADE)
-	canvas.draw_texture_rect(Ink.LAKE,Phone.screen,false,Color(0.46,0.59,0.70,0.29))
+	canvas.draw_texture_rect(Scenery.background(),Phone.screen,false,Color(0.46,0.59,0.70,0.29))
 	if Phone.active:
 		canvas.draw_rect(Rect2(Phone.screen.position,Vector2(Phone.screen.size.x,92-Phone.screen.position.y)),Color("#081d20bf"))
 		return
@@ -47,14 +72,10 @@ static func masthead(canvas: CanvasItem, heading: Font) -> void:
 	canvas.draw_line(Vector2(267,27),Vector2(267,55),Ink.LINE,1,true)
 	Ink.diamond(canvas,Vector2(267,41),3.5,Ink.GOLD)
 
-func paint(canvas: CanvasItem, font: Font, wall: int, dealer: int, turn: int) -> void:
-	surface(canvas)
-	_draw_compass(canvas,font,wall,dealer,turn)
-
 func surface(canvas: CanvasItem) -> void:
-	var area := Rect2(21-Phone.extra,93,1398+Phone.extra*2,534) if Phone.active else TABLE
+	var area := Scenery.bounds()
 	Ink.panel(canvas,area,Ink.INK,Color("#a88f5b"))
-	canvas.draw_texture_rect(Ink.LAKE,area.grow(-7),false)
+	Scenery.paint(canvas,Scenery.background(),area.grow(-7))
 	canvas.draw_texture_rect(table_light,area.grow(-7),false,Color(0.6,1.0,1.0,0.57))
 
 # Keep even a long network nickname clear of the adjacent river and badge.
@@ -107,7 +128,7 @@ static func prompts(canvas: CanvasItem, font: Font, last: String, hint: String, 
 	Ink.diamond(canvas,Vector2(edge-width+27,615),4.0,tint)
 	Art.centered(canvas,font,Rect2(edge-width+18,588,width-35,54),hint,19,tint)
 
-func _draw_compass(canvas: CanvasItem, font: Font, wall: int, dealer: int, turn: int) -> void:
+func compass(canvas: CanvasItem, font: Font, wall: int, dealer: int, turn: int) -> void:
 	for i in range(4):
 		var angle := float(i)*PI/2
 		canvas.draw_arc(CENTER,94,angle+0.11,angle+PI/2-0.11,30,Color(Ink.GOLD,0.22),1,true)

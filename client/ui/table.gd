@@ -59,6 +59,7 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC"])
 	heading.font_names = PackedStringArray(Ink.BRUSH_FONTS)
+	felt.mount(self)
 	add_child(motion.marker_layer)
 	add_child(controls)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -507,8 +508,14 @@ func _open_fans() -> void:
 	book.closed.connect(func():
 		if rules_open and not book.back_to_rules:
 			_toggle_rules()
-		book = null)
+		book = null
+		_sync_settlement())
 	add_child(book)
+	_sync_settlement()
+
+func _sync_settlement() -> void:
+	if settlement != null:
+		settlement.visible = not fans_open and not choosing_augment and not rules_open and game.phase == Round.Phase.FINISHED
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.pressed and not event.echo and event.keycode==KEY_F1 and not has_node("PhoneDialog"):
@@ -547,10 +554,10 @@ func _refresh() -> void:
 	decisions = {} if busy else Round.Decisions.view(game,0)
 	decisions.merge({"hand":game.hands[0],"locks":game.locked_tiles,"meld_discard":game.meld_discard,
 		"pair":game.double_draws,"wildcard":game.wildcard})
-	if settlement != null:
-		settlement.visible = not choosing_augment and not rules_open and game.phase == Round.Phase.FINISHED
+	_sync_settlement()
 	local_claims = [] if busy else game.claims(0)
 	motion.visible = not choosing_augment and not rules_open and win_options.is_empty()
+	felt.update_scene(settlement==null,motion.visible and (not Phone.active or local_claims.is_empty()))
 	queue_redraw()
 	if choosing_augment:
 		var panel := AugmentPanel.new()
@@ -902,7 +909,6 @@ func _draw() -> void:
 			draw_rect(Phone.screen,Color("#102b25"))
 			_draw_rules_overlay()
 		return
-	Felt.surround(self)
 	Felt.masthead(self,heading)
 	if Phone.active:
 		Felt.phone_header(self,font,"%s风圈 · 第 %d 局 · %s坐庄" % [Tiles.WINDS[game.round_wind()],game.number,SEATS[game.dealer]],game.wildcard,game.scoring_wildcard(0)<0)
@@ -912,10 +918,8 @@ func _draw() -> void:
 			Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
 			Art.label(self, font, Vector2(560, 50), ("已封印 · " if game.scoring_wildcard(0)<0 else "本局癞子 · ") + Tiles.title(game.wildcard), 19, Art.GOLD)
 		Art.label(self, font, Vector2(874, 51), "%s风圈 · 第 %02d 局  /  %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 267, HORIZONTAL_ALIGNMENT_RIGHT)
-	if motion.actions_ready() and tray.inline_active():
-		felt.surface(self)
-	else:
-		felt.paint(self,font,motion.shown.wall,game.dealer,-1 if game.phase == Round.Phase.FINISHED else motion.active_seat())
+	if not (motion.actions_ready() and tray.inline_active()):
+		felt.compass(self,font,motion.shown.wall,game.dealer,-1 if game.phase == Round.Phase.FINISHED else motion.active_seat())
 	for seat in range(1,4):
 		_draw_opponent(seat,Layout.seat_pos(seat))
 	motion.paint_tiles(self,game.phase == Round.Phase.CARRY)

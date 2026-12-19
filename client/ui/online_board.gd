@@ -32,6 +32,7 @@ var voice := preload("res://ui/table_voice.gd").new()
 const Felt = preload("res://ui/table_felt.gd")
 var felt := Felt.new()
 const Settlement = preload("res://ui/settlement.gd")
+const CharacterScore = preload("res://ui/character_score.gd")
 var settlement: Settlement
 var settled_round := -1
 var draft_panel: CardPanel
@@ -48,6 +49,7 @@ func _ready() -> void:
 	super()
 	add_child(voice)
 	add_child(motion.marker_layer)
+	felt.mount(self)
 	for owner in range(4):
 		var badge := AugmentBadge.new()
 		badge.font = font
@@ -131,7 +133,12 @@ func _open_fans() -> void:
 		book.return_text = "返回换卡"
 	elif g.stage!="play":
 		book.return_text = "返回结算"
-	book.closed.connect(func(): book = null)
+	if is_instance_valid(settlement):
+		settlement.hide()
+	book.closed.connect(func():
+		book = null
+		if is_instance_valid(settlement):
+			settlement.show())
 	# The leave / end-match controls are siblings of this board.
 	var host := get_parent() if get_parent() is Control else self
 	host.add_child(book)
@@ -289,6 +296,7 @@ func refresh() -> void:
 	motion.present(room.game)
 	g = motion.shown
 	_update_badges()
+	felt.update_scene(g.stage=="play",not picking_win and (not Phone.active or g.get("claims",[]).is_empty()))
 	queue_redraw()
 	match g.stage:
 		"characters":
@@ -381,7 +389,6 @@ func _update_badges() -> void:
 
 func _draw() -> void:
 	if g.is_empty() or g.stage=="characters": return
-	Felt.surround(self)
 	if not Phone.active or not _own_skill():
 		Felt.masthead(self,heading)
 	var room_name := "人机海克斯" if room.get("local",false) else "房间 %s" % room.code
@@ -396,10 +403,8 @@ func _draw() -> void:
 	if not Phone.active:
 		Art.face(self,Rect2(1132,17,32,43),g.wildcard)
 		Art.label(self,font,Vector2(1179,51),("封印 · " if g.get("scoring_joker",g.wildcard)<0 else "癞子 · ")+Tiles.title(g.wildcard),20,Art.IVORY)
-	if motion.actions_ready() and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE:
-		felt.surface(self)
-	else:
-		felt.paint(self,font,g.wall,_relative(g.dealer),motion.active_seat())
+	if not (motion.actions_ready() and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE):
+		felt.compass(self,font,g.wall,_relative(g.dealer),motion.active_seat())
 	for abs_seat in range(4):
 		var rel := posmod(abs_seat-int(g.seat),4)
 		var title := _seat_title(abs_seat)
@@ -868,7 +873,9 @@ func _show_settlement() -> void:
 	result.opening_scores = data.opening_scores
 	result.winning_score = data.score
 	if result.winner >= 0:
-		result.hands[result.winner] = last.hand
+		# JSON numbers are floats. Both the film and the hand breakdown erase
+		# one physical copy of the winning tile by its integer face.
+		result.hands[result.winner] = Array(PackedInt32Array(last.hand))
 		result.melds[result.winner] = data.melds
 		if data.has("rivers"):
 			result.rivers = data.rivers
@@ -893,6 +900,7 @@ func _show_settlement() -> void:
 	settlement.seat_titles = range(4).map(_player_title)
 	settlement.font = font
 	settlement.heading = heading
+	settlement.visible = not is_instance_valid(book)
 	add_child(settlement)
 	var next := button(settlement,"跳过动画",func():
 		if settlement.finished():
@@ -989,8 +997,8 @@ func score_controls() -> void:
 	var pool_titles := PackedStringArray()
 	for card in g.get("cards",[]):
 		pool_titles.append(Cards.CARDS[int(card)].title)
-	if Phone.active:
-		_phone_score(title,final_hand,pool_titles)
+	if Phone.active or g.has("characters"):
+		_column_score(title,final_hand,pool_titles)
 		return
 	place(label(controls,title,40),95,120,820,66)
 	place(label(controls,"已选海克斯　" + " · ".join(pool_titles),18,Art.GOLD),100,178,1230,32)
@@ -1016,14 +1024,26 @@ func score_controls() -> void:
 				tile_button(i,g.carry[i],Rect2(95+i*62,724,56,78),toggle.bind(i,5),true)
 		place(_next_hand(),1040,655,275,55)
 
-func _phone_score(title: String, final_hand: bool, pool_titles: PackedStringArray) -> void:
+func _column_score(title: String, final_hand: bool, pool_titles: PackedStringArray) -> void:
 	var safe := Phone.bounds().grow(-65)
 	var x := safe.position.x
 	var width := safe.size.x
 	place(label(controls,title,43),x,108,355,61)
-	place(label(controls,"已选海克斯　"+" · ".join(pool_titles),25,Art.GOLD),x+397,116,width-397,49)
+	var pool := label(controls,"已选海克斯　"+" · ".join(pool_titles),25 if Phone.active else 22,Art.GOLD)
+	pool.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	place(pool,x+397,116,width-397,49)
 	var column := (width+18)/4
+	var top := 368 if final_hand else 323
+	var portraits := g.has("characters")
 	for i in range(4):
+		if portraits:
+			var score := CharacterScore.new()
+			var balance := _balance_text(i) if final_hand and not room.members[i].get("is_bot",false) else ""
+			score.setup(g,i,_player_title(i),balance,font,heading)
+			controls.add_child(score)
+			place(score,x+column*i,203,column-18,292 if final_hand else 257)
+			top = int(score.get_rect().end.y)+12
+			continue
 		var panel := Control.new()
 		controls.add_child(panel)
 		place(panel,x+column*i,181,column-18,165 if final_hand else 123)
@@ -1037,29 +1057,35 @@ func _phone_score(title: String, final_hand: bool, pool_titles: PackedStringArra
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	controls.add_child(scroll)
-	var top := 368 if final_hand else 323
-	place(scroll,x,top,width,(728 if final_hand else 623)-top)
+	var next_y := 636
+	if portraits and not final_hand and g.carry.is_empty():
+		next_y = 735
+	var bottom := (745 if portraits else 728) if final_hand else next_y-13
+	place(scroll,x,top,width,bottom-top)
 	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation",8)
+	rows.add_theme_constant_override("separation",3 if portraits and Phone.active else 8)
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(rows)
 	for i in range(g.history.size()+1):
 		var summary: bool = i==g.history.size()
-		var line := label(rows,_last_payment() if summary else _history_line(i),26,Art.DIM if summary else Art.IVORY)
+		var line := label(rows,_last_payment() if summary else _history_line(i),26 if Phone.active else 21,Art.DIM if summary else Art.IVORY)
 		# Ellipsis plus autowrap has a minimum height of one pixel in a VBox.
 		line.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if portraits and g.history.size()>1:
+		# Keep the last hand and its payment readable below the taller portraits.
+		scroll.ensure_control_visible.call_deferred(rows.get_child(-1))
 	if final_hand:
 		var leave_button := _leave_button()
 		place(leave_button,safe.end.x-267,759,267,84)
 		Ink.primary_button(leave_button)
 	elif g.confirmed:
-		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready,30),x,664,width,64)
+		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready,30),x,next_y+28,width,64)
 	else:
 		if not g.carry.is_empty():
 			place(label(controls,Cards.title_for(_cards(g),"carry","留牌")+" · 选五张带入下局，或直接跳过　%d / 5" % selected.size(),26),x,642,width-304,68)
 			for i in range(g.carry.size()):
 				tile_button(i,g.carry[i],Layout.hand_slot(i,g.carry.size()),toggle.bind(i,5),true)
 		var next := _next_hand()
-		place(next,safe.end.x-267,636,267,78)
+		place(next,safe.end.x-267,next_y,267,78)
 		Ink.primary_button(next)

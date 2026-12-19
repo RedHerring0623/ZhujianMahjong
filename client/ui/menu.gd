@@ -12,6 +12,7 @@ var character := Portrait.Characters.FIRST_PICK
 var character_button := BaseButton.new()
 var balance: Label
 var history_button: Button
+var scenery_button: Button
 var catalog_button: Button
 var fans_button: Button
 var version_label: Label
@@ -48,6 +49,8 @@ func _ready() -> void:
 	place(balance,93,4,234,38)
 	history_button = button(self,"本地战绩",_history)
 	place(history_button,410,38,135,54)
+	scenery_button = button(self,"牌桌场景",func(): _open(preload("res://ui/table_picker.gd").new()))
+	place(scenery_button,559,38,135,54)
 	catalog_button = button(self,"海克斯图鉴",func(): _open(preload("res://ui/augment_gallery.gd").new()))
 	fans_button = button(self,"番型表",_fans)
 	place(fans_button,1063,38,138,54)
@@ -71,6 +74,7 @@ func _layout_phone() -> void:
 	place(character_button,26+menu_offset.x,4,375,84)
 	place(balance,96,0,274,41)
 	place(history_button,411+menu_offset.x,7,171,72)
+	place(scenery_button,597+menu_offset.x,7,171,72)
 	place(fans_button,Phone.bounds().end.x-449,7,174,72)
 	place(catalog_button,Phone.bounds().end.x-260,7,215,72)
 	place(version_label,Phone.bounds().end.x-245,836,200,44)
