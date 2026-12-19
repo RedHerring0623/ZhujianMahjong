@@ -150,6 +150,11 @@ class OnlineMatch(ServiceCase):
             self.assertTrue(ballot["members"][i]["again"])
         for i in (2, 3):
             self.assertIsNone(self.api(i,"leave",code=key)["room"])
+        record = self.api(0,"history")
+        self.assertEqual(len(record["games"]),1)
+        self.assertEqual(record["games"][0]["delta"],views[0]["scores"][0])
+        self.assertEqual(len(record["recent"]),3)
+        self.assertEqual(set(record["games"][0]["hands"][0]), {"winner","delta"})
         kept = self.api(0,"state")["room"]
         self.assertEqual((kept["status"],kept["code"],len(kept["members"])),("waiting",key,2))
         self.assertNotIn("game", kept)

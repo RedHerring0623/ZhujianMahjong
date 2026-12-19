@@ -11,6 +11,7 @@ from contextlib import contextmanager
 
 from engine import Engine
 import lobby
+import community
 from lobby import Rejected, active, field, members, password_hash, require_modset, room_host
 
 DATA = Path(os.getenv("MAHJONG_DATA", Path(__file__).resolve().parent / "data"))
@@ -51,6 +52,7 @@ def initialize():
             target INTEGER REFERENCES users, PRIMARY KEY(code,target));
         """)
         lobby.migrate(db)
+        community.migrate(db)
     password = os.getenv("MAHJONG_ADMIN_PASSWORD")
     if password:
         return password
@@ -82,6 +84,7 @@ def credentials(db, route, body):
         uid = db.execute("INSERT INTO users(name,salt,password) VALUES(?,?,?)",
                          (name,salt,password_hash(password,salt))).lastrowid
         db.execute("UPDATE invites SET used_by=? WHERE code=?",(uid,code))
+        db.execute("UPDATE users SET avatar=? WHERE id=?", ((uid-1)%12,uid))
     else:
         user = db.execute("SELECT * FROM users WHERE name=?", (name,)).fetchone()
         digest = password_hash(password, user["salt"] if user else bytes(16))
@@ -106,12 +109,10 @@ def identify(db, token):
 
 
 def dashboard(db, uid, modset=""):
-    user = dict(db.execute("SELECT name,points,avatar FROM users WHERE id=?", (uid,)).fetchone())
-    friends = [dict(row) for row in db.execute("""SELECT name,points,accepted,sender=? AS outgoing
-        FROM friends JOIN users ON id=CASE WHEN sender=? THEN target ELSE sender END
-        WHERE sender=? OR target=? ORDER BY name""",(uid,uid,uid,uid))]
-    challenges = [dict(row) for row in db.execute("""SELECT name,code FROM challenges JOIN rooms USING(code)
-        JOIN users ON users.id=challenges.sender WHERE target=? AND rooms.status='waiting'""",(uid,))]
+    user = dict(db.execute("SELECT name,points,avatar,quiet FROM users WHERE id=?", (uid,)).fetchone())
+    friends = community.roster(db, uid)
+    challenges = community.invitations(db, uid)
+    blocked = [r[0] for r in db.execute("SELECT name FROM blocks JOIN users ON users.id=other WHERE uid=?", (uid,))]
     room = active(db,uid)
     info = None
     if room:
@@ -126,7 +127,7 @@ def dashboard(db, uid, modset=""):
                 # Older saved views carry the same public picks on each owner's board.
                 game["seat_cards"] = [v["cards"] if "cards" in v else [v["card"]] for v in views]
             info["game"] = game
-    return {"user":user,"friends":friends,"challenges":challenges,"room":info,
+    return {"user":user,"friends":friends,"challenges":challenges,"room":info,"blocked":blocked,
             "lobby_api":1,"augment_api":1,"character_api":1,"bot_level_api":1}
 
 
@@ -147,6 +148,8 @@ def room_action(db, uid, route, body):
     if route in ("create", "join", "quick"):
         if room:
             raise Rejected("请先退出当前房间")
+        if route == "join" and "invitation" in body:
+            community.check_invitation(db, uid, body)
         lobby.enter(db, uid, route, body, requested_modset(body) if route == "create" else "")
         return
     if not room or body.get("code") != room["code"]:
@@ -173,6 +176,7 @@ def room_action(db, uid, route, body):
             db.executemany("UPDATE users SET points=points+? WHERE id=?",
                            [(sum(hand["delta"][p["seat"]] for hand in history), p["uid"])
                             for p in players if not p["is_bot"]])
+        community.save_result(db, room, players, history, True)
         lobby.reset(db, code)
         return
     require_modset(room["modset"],body)
@@ -227,34 +231,8 @@ def room_action(db, uid, route, body):
     db.execute("UPDATE rooms SET state=?, views=?, rev=rev+1,status=?,hand=? WHERE code=?",
                (result["state"],json.dumps(result["views"],ensure_ascii=False),"finished" if finished else "playing",
                 result["views"][0]["number"],code))
+    if finished:
+        community.save_result(db, room, players, result["views"][0]["history"], False)
     if finished and not room["modset"]:
         db.executemany("UPDATE users SET points=points+? WHERE id=?",
                        [(result["scores"][p["seat"]],p["uid"]) for p in players if not p["is_bot"]])
-
-
-def social(db, uid, route, body):
-    name = field(body,"name",20)
-    other = db.execute("SELECT id FROM users WHERE name=?",(name,)).fetchone()
-    if not other or other[0]==uid:
-        raise Rejected("请选择其他已注册用户")
-    target = other[0]
-    link = db.execute("SELECT * FROM friends WHERE (sender=? AND target=?) OR (sender=? AND target=?)",
-                      (uid,target,target,uid)).fetchone()
-    if route == "friend":
-        if not link:
-            db.execute("INSERT INTO friends(sender,target) VALUES(?,?)",(uid,target))
-        elif link["sender"]==target and not link["accepted"]:
-            db.execute("UPDATE friends SET accepted=1 WHERE sender=? AND target=?",(target,uid))
-        else:
-            raise Rejected("已添加或正在等待对方接受")
-    elif route == "decline":
-        db.execute("DELETE FROM friends WHERE sender=? AND target=? AND accepted=0",(target,uid))
-    else:
-        room = active(db,uid)
-        if not link or not link["accepted"] or not room or room["status"]!="waiting" or room["code"]!=body.get("code"):
-            raise Rejected("请在等候中的房间邀请好友")
-        if active(db,target):
-            raise Rejected("好友已在其他牌桌")
-        if len(members(db,room["code"]))==4:
-            raise Rejected("房间已满")
-        db.execute("INSERT OR REPLACE INTO challenges VALUES(?,?,?)",(room["code"],uid,target))

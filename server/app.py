@@ -10,6 +10,7 @@ from urllib.parse import parse_qs
 
 import service as s
 import lobby
+import community
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -101,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw)
             if not isinstance(body,dict):
                 raise s.Rejected("请求格式无效")
-            with s.database(route not in ("state","lobby")) as db:
+            with s.database(route not in ("state","lobby") and route not in community.PROFILE_ROUTES) as db:
                 if route in ("register","login"):
                     data = s.credentials(db,route,body)
                 else:
@@ -109,16 +110,18 @@ class Handler(BaseHTTPRequestHandler):
                     uid = s.identify(db,token)
                     if route == "lobby":
                         data = {"rooms":lobby.directory(db,uid,body.get("modset",""))}
+                    elif route in community.PROFILE_ROUTES:
+                        data = community.read(db,uid,route,body)
                     elif route == "pulse":
                         db.execute("UPDATE sessions SET seen=? WHERE token=?", (int(time.time()),s.token_key(token)))
-                        data = {"online":db.execute("SELECT count(DISTINCT uid) FROM sessions WHERE seen>=? AND expires>?",
+                        data = {"now":int(time.time()), "online":db.execute("SELECT count(DISTINCT uid) FROM sessions WHERE seen>=? AND expires>?",
                                 (int(time.time())-lobby.ONLINE_WINDOW,int(time.time()))).fetchone()[0]}
                     elif route == "logout":
                         db.execute("DELETE FROM sessions WHERE token=?",(s.token_key(token),))
                         data = {}
                     else:
-                        if route in ("friend","decline","challenge"):
-                            s.social(db,uid,route,body)
+                        if route in community.ROUTES:
+                            community.update(db,uid,route,body)
                         elif route in lobby.ROOM_ROUTES or route in ("start","move","end_match"):
                             s.room_action(db,uid,route,body)
                         elif route!="state":
