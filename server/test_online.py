@@ -24,7 +24,7 @@ class QuietHandler(app.Handler):
         pass
 
 
-class OnlineMatch(unittest.TestCase):
+class ServiceCase(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -44,12 +44,20 @@ class OnlineMatch(unittest.TestCase):
         self.addCleanup(self.http.shutdown)
         self.addCleanup(service.engine.close)
 
-    def api(self, seat, path, **data):
-        headers = {"Content-Type":"application/json","Authorization":"Bearer "+self.tokens.get(seat,"")}
+    def api(self, account, path, **data):
+        headers = {"Content-Type":"application/json","Authorization":"Bearer "+self.tokens.get(account,"")}
         req = Request(self.url+"/api/"+path,data=json.dumps(data).encode(),headers=headers)
         with urlopen(req,timeout=75) as result:
             return json.load(result)
 
+    @contextmanager
+    def rejected(self):
+        with self.assertRaises(HTTPError) as caught:
+            yield
+        caught.exception.close()
+
+
+class OnlineMatch(ServiceCase):
     @unittest.skipUnless(sys.platform == "win32", "Windows Credential Manager")
     def test_remember_login(self):
         with service.database(True) as db:
@@ -62,12 +70,6 @@ class OnlineMatch(unittest.TestCase):
                 subprocess.run([*cmd, step, invite], check=True, timeout=30)
         finally:
             subprocess.run([*cmd, "cleanup"], check=True, timeout=15)
-
-    @contextmanager
-    def rejected(self):
-        with self.assertRaises(HTTPError) as caught:
-            yield
-        caught.exception.close()
 
     def test_full_match(self):
         with self.rejected():
@@ -142,6 +144,19 @@ class OnlineMatch(unittest.TestCase):
             points = sum(hand["delta"][i] for hand in views[i]["history"])
             self.assertEqual(points,state["user"]["points"])
             self.assertEqual(points,views[i]["scores"][i])
+        for i in (0, 1):
+            ballot = self.api(i,"rematch",code=key,rev=room["rev"])["room"]
+            self.assertEqual(ballot["status"], "finished")
+            self.assertTrue(ballot["members"][i]["again"])
+        for i in (2, 3):
+            self.assertIsNone(self.api(i,"leave",code=key)["room"])
+        kept = self.api(0,"state")["room"]
+        self.assertEqual((kept["status"],kept["code"],len(kept["members"])),("waiting",key,2))
+        self.assertNotIn("game", kept)
+        with self.rejected():
+            self.api(1,"rematch",code=key,rev=room["rev"])
+        for i in (0,1):
+            self.assertEqual(self.api(i,"state")["user"]["points"],views[i]["scores"][i])
             self.assertIsNone(self.api(i,"leave",code=key)["room"])
         self.assertEqual(sum(views[0]["scores"]),0)
         print(f"Four accounts, five hands, {step} actions, scores {views[0]['scores']}")

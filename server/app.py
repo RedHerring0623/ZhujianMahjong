@@ -5,9 +5,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import secrets
+import time
 from urllib.parse import parse_qs
 
 import service as s
+import lobby
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -89,10 +91,7 @@ class Handler(BaseHTTPRequestHandler):
                         s.issue_invite(db)
                     elif self.path == "/admin/close":
                         code = form.get("code",[""])[0]
-                        updated = db.execute("UPDATE rooms SET status='closed' WHERE code=? AND status IN ('waiting','playing')",(code,))
-                        if updated.rowcount:
-                            db.execute("UPDATE seats SET active=0 WHERE code=?",(code,))
-                            db.execute("DELETE FROM challenges WHERE code=?",(code,))
+                        lobby.close(db, code)
                     else:
                         raise s.Rejected("页面不存在",404)
                 return self.send_body(303,"","text/plain",[("Location","/admin")])
@@ -102,19 +101,25 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw)
             if not isinstance(body,dict):
                 raise s.Rejected("请求格式无效")
-            with s.database(route!="state") as db:
+            with s.database(route not in ("state","lobby")) as db:
                 if route in ("register","login"):
                     data = s.credentials(db,route,body)
                 else:
                     token = self.headers.get("Authorization","").removeprefix("Bearer ")
                     uid = s.identify(db,token)
-                    if route == "logout":
+                    if route == "lobby":
+                        data = {"rooms":lobby.directory(db,uid,body.get("modset",""))}
+                    elif route == "pulse":
+                        db.execute("UPDATE sessions SET seen=? WHERE token=?", (int(time.time()),s.token_key(token)))
+                        data = {"online":db.execute("SELECT count(DISTINCT uid) FROM sessions WHERE seen>=? AND expires>?",
+                                (int(time.time())-lobby.ONLINE_WINDOW,int(time.time()))).fetchone()[0]}
+                    elif route == "logout":
                         db.execute("DELETE FROM sessions WHERE token=?",(s.token_key(token),))
                         data = {}
                     else:
                         if route in ("friend","decline","challenge"):
                             s.social(db,uid,route,body)
-                        elif route in ("create","join","add_bot","start","move","leave","end_match"):
+                        elif route in lobby.ROOM_ROUTES or route in ("start","move","end_match"):
                             s.room_action(db,uid,route,body)
                         elif route!="state":
                             raise s.Rejected("接口不存在",404)
