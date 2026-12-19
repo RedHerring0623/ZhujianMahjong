@@ -309,9 +309,13 @@ func edit() -> void:
 	_settings(room)
 
 func _settings(current: Dictionary) -> void:
-	var p := popup("settings","创建房间" if current.is_empty() else "房间设置",Vector2(790,845))
+	var p := popup("settings","",Vector2(823,880),false)
+	var silk := preload("res://assets/teahouse/scroll.webp")
+	picture(p,silk,Rect2(Vector2.ZERO,p.size)).stretch_mode = TextureRect.STRETCH_SCALE
+	txt(p,"创建房间" if current.is_empty() else "房间设置",Rect2(79,56,553,78),44,GOLD,LEFT,true)
+	btn(p,"",Rect2(668,67,80,72),close,"normal","close").accessibility_name = "关闭设置"
 	form = Form.new()
-	position_at(p,form,Rect2(Vector2.ZERO,p.size))
+	position_at(p,form,Rect2(24,36,p.size.x-48,787))
 	form.mouse_filter = MOUSE_FILTER_IGNORE
 	form.setup(self,current)
 
@@ -423,20 +427,27 @@ func letter(value: Dictionary) -> void:
 
 func show_letter(value: Dictionary, full: bool) -> void:
 	last_invite = value
-	var p := popup("invite","竹间邀帖",Vector2(589,414))
+	var p := popup("invite","",Vector2(644,454),false)
+	var paper := preload("res://assets/teahouse/letter.webp")
+	picture(p,paper,Rect2(Vector2.ZERO,p.size)).stretch_mode = TextureRect.STRETCH_SCALE
+	txt(p,"竹间邀帖",Rect2(52,22,334,87),50,Ink.INK,LEFT,true)
+	var fold := btn(p,"",Rect2(541,20,73,72),close,"normal","close")
+	fold.accessibility_name = "收起邀请"
+
 	if not full:
 		layer.color = Color.TRANSPARENT
 		layer.mouse_filter = MOUSE_FILTER_IGNORE
-		p.position = Vector2(Phone.bounds().end.x-629,126)-layer.position
-	# Keep the stamp clear of the controls; the invitation never interrupts a game.
-	picture(p,Scenery.portrait(int(value.avatar)),Rect2(42,128,91,91))
-	txt(p,value.name+" 邀你入座",Rect2(151,115,398,58),27)
-	txt(p,value.title+"　%d / 4" % value.taken,Rect2(151,176,398,46),23,GOLD)
+		p.position = Vector2(Phone.bounds().end.x-680,132)-layer.position
+	var seal := Color("#963927")
+	picture(p,Scenery.portrait(int(value.avatar)),Rect2(53,131,103,103))
+	txt(p,value.name+" 邀你入座",Rect2(178,135,420,53),28,Ink.INK)
+	txt(p,value.title+"　%d / 4" % value.taken,Rect2(178,192,418,47),25,seal)
 	var detail := ("扩展 · 不计分" if value.modded else "五局海克斯")+("　需密码" if value.locked else "")
-	txt(p,detail,Rect2(41,233,349,53),23,FAINT)
-	countdown = txt(p,"",Rect2(393,233,148,53),24,GOLD,RIGHT)
-	btn(p,"婉拒",Rect2(38,302,234,77),request.bind("dismiss",{"code":value.code,"invitation":value.invitation}))
-	btn(p,"接受邀请",Rect2(294,302,258,77),join.bind(value.code,bool(value.locked),value.invitation),"gold","letter")
+	txt(p,detail,Rect2(57,251,367,52),25,Ink.INK)
+	countdown = txt(p,"",Rect2(444,251,129,52),24,seal,RIGHT)
+	btn(p,"婉拒",Rect2(65,324,209,77),request.bind("dismiss",{"code":value.code,"invitation":value.invitation}))
+	btn(p,"接受邀请",Rect2(297,324,286,77),join.bind(value.code,bool(value.locked),value.invitation),"selected","letter",26)
+	animate_open(p)
 	Ink.cue(self,Ink.CHOICE_CUE,-13)
 
 func _process(_delta: float) -> void:

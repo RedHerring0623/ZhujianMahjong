@@ -20,7 +20,7 @@ func setup(host, existing: Dictionary) -> void:
 	var x := 234.0
 	var right := size.x-44
 	var w := right-x
-	var step := 97.0
+	var step := 89.0
 	var y := 112.0
 	var h := 74 if mobile else 64
 	var offset := (h-52)/2.0
@@ -47,14 +47,14 @@ func setup(host, existing: Dictionary) -> void:
 			password.placeholder_text = "将移除密码" if clear_pin else "留空沿用密码")
 	_select("characters",["关闭","开启"],Rect2(x,y+step*4,w,h))
 	_select("bot_level",["一般","困难"],Rect2(x,y+step*5,w,h))
-	error = txt(self,"",Rect2(49,675,size.x-98,52),23 if mobile else 19,FAINT,MIDDLE)
+	error = txt(self,"",Rect2(49,633,size.x-98,52),23 if mobile else 19,FAINT,MIDDLE)
 	if edit:
 		error.text = "修改角色模式或人机难度后，其他玩家需要重新准备"
 	elif unavailable:
 		error.text = "五局海克斯　·　安装匹配的扩展包后可创建扩展房"
 	else:
 		error.text = "五局海克斯　·　前三局各选一张海克斯"
-	confirm = btn(self,"保存设置" if edit else "创建房间",Rect2(size.x*0.5-212,733,424,76),_save,"gold","ready" if edit else "plus",29)
+	confirm = btn(self,"保存设置" if edit else "创建房间",Rect2(size.x*0.5-212,693,424,76),_save,"gold","ready" if edit else "plus",29)
 
 func _select(key: String, choices: Array, rect: Rect2, freeze := false, unavailable := false) -> void:
 	var pair := []

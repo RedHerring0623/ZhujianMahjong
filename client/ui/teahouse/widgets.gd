@@ -68,6 +68,12 @@ func picture(parent: Control, texture: Texture2D, rect: Rect2, tint := Color.WHI
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	image.mouse_filter = MOUSE_FILTER_IGNORE
 	image.modulate = tint
+	if texture is AtlasTexture and texture.atlas==Scenery.AVATARS:
+		var rounded := ShaderMaterial.new()
+		rounded.shader = preload("res://ui/teahouse/portrait.gdshader")
+		rounded.set_shader_parameter("centre",texture.region.get_center()/Scenery.AVATARS.get_size())
+		rounded.set_shader_parameter("span",texture.region.size/Scenery.AVATARS.get_size())
+		image.material = rounded
 	position_at(parent,image,rect)
 	return image
 

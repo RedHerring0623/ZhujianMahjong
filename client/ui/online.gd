@@ -97,16 +97,18 @@ func _process(_delta: float) -> void:
 	var target: Control = page
 	if is_instance_valid(hub) and is_instance_valid(hub.layer):
 		target = hub.layer
+		page.position.y = 0
 	elif is_instance_valid(board):
 		return
-	var shift := 0.0
+	var origin := Phone.screen.position.y if target!=page else 0.0
+	var shift := origin
 	var keyboard := DisplayServer.virtual_keyboard_get_height()
 	var field := get_viewport().gui_get_focus_owner()
 	if keyboard > 0 and field is LineEdit:
 		var to_pixels := get_viewport().get_screen_transform()*field.get_global_transform_with_canvas()
 		var bottom := (to_pixels*Vector2(0,field.size.y+26)).y
 		var top := DisplayServer.window_get_size().y-keyboard
-		shift = minf(0,target.position.y+(top-bottom)/to_pixels.y.y)
+		shift = minf(origin,target.position.y+(top-bottom)/to_pixels.y.y)
 	if absf(shift-target.position.y)>0.5:
 		target.position.y = shift
 		queue_redraw()

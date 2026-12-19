@@ -25,8 +25,9 @@ static func portrait(index: int) -> AtlasTexture:
 	var icon := AtlasTexture.new()
 	icon.atlas = AVATARS
 	index = clampi(index,0,PORTRAITS.size()-1)
-	var cell := AVATARS.get_size()/Vector2(4,3)
-	icon.region = Rect2(Vector2(index%4,floori(index/4.0))*cell,cell).grow(-4)
+	var x := [183,541,899,1260]
+	var y := [187,540,894]
+	icon.region = Rect2(x[index%4]-171,y[floori(index/4.0)]-171,342,342)
 	icon.filter_clip = true
 	return icon
 
