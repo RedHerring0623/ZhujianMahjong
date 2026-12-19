@@ -31,6 +31,7 @@ CLIENT_CHECKS = {
     "local_hex_test.gd": "Offline five-hand matches: 0 failures.",
     "local_room_test.gd": "Offline room UI: 0 failures.",
     "local_history_test.gd": "Menu and local history: 0 failures.",
+    "character_voice_test.gd": "Character voice: 0 failures.",
 }
 
 

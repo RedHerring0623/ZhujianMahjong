@@ -4,8 +4,10 @@ const TITLE := preload("res://assets/ink/title.png")
 const MenuEntry = preload("res://ui/menu_entry.gd")
 const Store = preload("res://game/local_store.gd")
 const Gallery = preload("res://ui/character_gallery.gd")
+const Voice = preload("res://ui/character_voice.gd")
 const Portrait = preload("res://ui/character_art.gd")
 var store := Store.new()
+var voice := Voice.new()
 var character := Portrait.Characters.FIRST_PICK
 var character_button := BaseButton.new()
 var balance: Label
@@ -28,6 +30,7 @@ func _ready() -> void:
 	landscape.show_behind_parent = true
 	add_child(landscape)
 	_title(landscape)
+	add_child(voice)
 	character_button.name = "LocalCharacter"
 	character_button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	character_button.pressed.connect(_choose_character)
@@ -150,10 +153,14 @@ func _draw_character() -> void:
 func _choose_character() -> void:
 	var picker := Gallery.new()
 	picker.current = character
+	picker.preview.connect(voice.preview)
+	picker.closed.connect(voice.stop)
 	picker.chosen.connect(func(id: int):
 		if store.set_preferred_character(id):
 			picker._close()
+			voice.say(id,"confirm")
 		else:
+			voice.stop()
 			Phone.dialog(self,"角色未保存",store.error,[],"返回"))
 	_open(picker)
 
@@ -171,6 +178,7 @@ func _gallery() -> void:
 	_open(preload("res://ui/film_gallery.gd").new())
 
 func _open(viewer: Control) -> void:
+	voice.stop()
 	for child in get_children():
 		if child is CanvasItem:
 			child.hide()

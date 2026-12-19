@@ -28,6 +28,7 @@ var gallery: Gallery
 const ACTIONS := {"pass_lock":"过胡锁手","pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
 const Motion = preload("res://ui/table_playback.gd")
 var motion := Motion.new()
+var voice := preload("res://ui/table_voice.gd").new()
 const Felt = preload("res://ui/table_felt.gd")
 var felt := Felt.new()
 const Settlement = preload("res://ui/settlement.gd")
@@ -45,6 +46,7 @@ var claim_index := -1
 
 func _ready() -> void:
 	super()
+	add_child(voice)
 	add_child(motion.marker_layer)
 	for owner in range(4):
 		var badge := AugmentBadge.new()
@@ -72,6 +74,7 @@ func update_room(value: Dictionary) -> void:
 	var bench_changed: bool = room.game.get("bench",[]) != value.game.get("bench",[])
 	var previous: Dictionary = room.game
 	room = value
+	voice.update({} if first else previous,room.game)
 	if room.game.stage=="characters" and is_instance_valid(gallery) and gallery.is_inside_tree():
 		g = room.game
 		gallery.sync(g)
@@ -102,6 +105,7 @@ func update_room(value: Dictionary) -> void:
 	if motion.actions_ready() and same_decision and room.game.stage == "play":
 		g = room.game
 		motion.present(g)
+		voice.ready_to_act(g)
 		_update_badges()
 		return
 	_reset_controls()
@@ -164,7 +168,12 @@ func cancel_action() -> bool:
 func _process(delta: float) -> void:
 	if is_instance_valid(settlement):
 		settlement.advance(delta)
-	if not get_viewport().gui_is_dragging() and motion.advance(delta):
+	if get_viewport().gui_is_dragging():
+		return
+	if not motion.actions_ready() and motion.elapsed==0 and delta>0:
+		var step: Dictionary = motion.queue[0]
+		voice.step(step,is_visible_in_tree() and delta<step.duration,motion.queue.size()==1 and room.game.has("settlement"))
+	if motion.advance(delta):
 		_reset_controls()
 
 func _relative(seat: int) -> int:
@@ -264,6 +273,7 @@ func _enqueue_event(event: Dictionary, previous: Dictionary) -> void:
 			motion.show_technique(id,frame.techniques[owner].kind,event.caption,event.before if seat==0 else [],event.after if seat==0 else [],public_faces)
 		_: return
 	motion.attach_frame(frame)
+	motion.queue.back().owner = owner
 
 func send(op: String, value := -1, extra := -1, tiles := []) -> void:
 	play.emit({"op":op,"value":value,"extra":extra,"tiles":tiles})
@@ -285,11 +295,15 @@ func refresh() -> void:
 			var previous := gallery.selected if is_instance_valid(gallery) else Round.Characters.FIRST_PICK
 			gallery = Gallery.new()
 			gallery.selected = previous
+			gallery.preview.connect(voice.preview)
 			gallery.chosen.connect(func(id): send("character",id))
 			controls.add_child(gallery)
 			gallery.sync(g)
 		"draft": draft_controls()
-		"play": table_controls()
+		"play":
+			if motion.actions_ready():
+				voice.ready_to_act(g)
+			table_controls()
 		_: score_controls()
 	_update_hover()
 
@@ -838,6 +852,7 @@ func win_picker() -> void:
 	picker.selection_changed.connect(func(ok): confirm.disabled=not ok)
 
 func _show_settlement() -> void:
+	voice.result(g)
 	var last: Dictionary = g.history.back()
 	var data: Dictionary = g.settlement
 	var result := Round.new()
@@ -968,6 +983,8 @@ func score_controls() -> void:
 		return
 	_guide_button()
 	var final_hand: bool = g.stage=="finished"
+	if final_hand:
+		voice.final_scores(g)
 	var title := "%d 局总决算" % g.get("total_hands",3) if final_hand else "第 %d 局结算" % g.number
 	var pool_titles := PackedStringArray()
 	for card in g.get("cards",[]):

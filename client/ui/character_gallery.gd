@@ -1,8 +1,10 @@
 extends "res://ui/menu_style.gd"
 
 signal chosen(id: int)
+signal preview(id: int)
 signal closed
 const Characters = preload("res://game/characters.gd")
+const Voice = preload("res://ui/character_voice.gd")
 const Portrait = preload("res://ui/character_art.gd")
 const CARD := Vector2(300,460)
 var selected := Characters.FIRST_PICK
@@ -35,6 +37,10 @@ func _ready() -> void:
 		b.mouse_exited.connect(b.queue_redraw)
 		b.focus_entered.connect(b.queue_redraw)
 		b.focus_exited.connect(b.queue_redraw)
+		if Voice.BANKS.has(id):
+			b.accessibility_name += "，点击试听"
+			b.tooltip_text = "点击立绘试听角色语音"
+			b.draw.connect(_draw_preview_tag.bind(b))
 		add_child(b)
 		cards[id] = b
 		index+=1
@@ -46,11 +52,24 @@ func _ready() -> void:
 	place(confirm,1014,739,316,80)
 	_update()
 
+func _draw_preview_tag(b: BaseButton) -> void:
+	if b.disabled:
+		return
+	var tag := Rect2(12,b.size.y-113,110,40)
+	Art.box(b,tag,Color("#082629ed"),4,Color(Ink.GOLD,0.8))
+	var p := tag.position+Vector2(23,20)
+	b.draw_colored_polygon(PackedVector2Array([p+Vector2(-9,-5),p+Vector2(-4,-5),p+Vector2(3,-11),
+		p+Vector2(3,11),p+Vector2(-4,5),p+Vector2(-9,5)]),Ink.GOLD)
+	for radius in [9,15]:
+		b.draw_arc(p,radius,-0.7,0.7,12,Ink.GOLD,2.0,true)
+	Art.centered(b,font,Rect2(tag.position+Vector2(43,0),Vector2(61,40)),"试听",23,Ink.PAPER)
+
 func _select(id: int) -> void:
 	if locked or pending: return
 	if selected!=id: Ink.cue(self,Ink.CHOICE_CUE)
 	selected = id
 	_update()
+	preview.emit(id)
 
 func _confirm() -> void:
 	if locked or pending or selected==current: return

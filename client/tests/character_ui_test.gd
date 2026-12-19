@@ -49,8 +49,13 @@ func _run() -> void:
 	menu.character_button.pressed.emit()
 	check(menu.overlay.cards.size()==4 and menu.overlay.confirm.disabled,"four portraits with the current character marked")
 	menu.overlay.cards[1].pressed.emit()
+	check(menu.voice.player.stream.resource_path.ends_with("QL01.mp3"),"portrait plays the character preview")
+	await _capture("voice-preview")
+	menu.overlay.cards[1].pressed.emit()
+	check(menu.voice.player.stream.resource_path.ends_with("QL01.mp3"),"tap again replays the same preview")
 	menu._back()
 	await process_frame
+	check(not menu.voice.player.playing,"cancel stops the preview")
 	check(menu.overlay==null and db.preferred_character()==menu.character and db.progress().is_empty(),"back discards the preview")
 	menu.character_button.pressed.emit()
 	menu.overlay.cards[4].pressed.emit()
@@ -58,6 +63,12 @@ func _run() -> void:
 	menu.overlay.confirm.pressed.emit()
 	await _capture("menu-selected")
 	check(menu.overlay==null and menu.character==4 and db.preferred_character()==4,"confirm updates the profile")
+	check(not menu.voice.player.playing,"no borrowed voice for an unrecorded role")
+	menu.character_button.pressed.emit()
+	menu.overlay.cards[1].pressed.emit()
+	menu.overlay.confirm.pressed.emit()
+	check(menu.overlay==null and menu.voice.player.stream.resource_path.ends_with("QL02.mp3"),"confirmation survives closing the picker")
+	db.set_preferred_character(4)
 	menu.free()
 	page = Room.instantiate()
 	page.store = db
@@ -90,7 +101,8 @@ func _run() -> void:
 	_online_pick()
 	await _board()
 	await _test_pack()
-	await process_frame
+	# The dummy mixer releases stopped MP3 playbacks on its next audio ticks.
+	await create_timer(0.25).timeout
 	finish("Character room, tablet and desktop UI")
 
 func _online_pick() -> void:
@@ -105,9 +117,11 @@ func _online_pick() -> void:
 	board.update_room(board.room.duplicate(true))
 	check(board.gallery.selected==1 and not board.gallery.pending,"same poll retains preview")
 	board.gallery.confirm.pressed.emit()
+	check(board.voice.player.stream.resource_path.ends_with("QL01.mp3"),"submission alone does not announce a choice")
 	var action: Dictionary = sent.pop_back()
 	check(board.gallery.pending and action.op=="character" and action.value==1 and state.move(0,action),"submit online pick")
 	board.update_room(_room(state,2))
+	check(board.voice.player.stream.resource_path.ends_with("QL02.mp3"),"server confirmation introduces the character")
 	check(board.gallery.locked==1 and board.gallery.confirm.disabled,"server locks the online choice")
 	board.free()
 
@@ -241,6 +255,8 @@ func _board() -> void:
 			if board.motion.kind()==board.motion.Kind.TECHNIQUE:
 				check(board.motion.queue.front().skill==state.game.technique_for(0).kind,"motion uses the public ability")
 				board._process(0.3)
+				if id==1:
+					check(board.voice.player.stream.resource_path.ends_with("QL16.mp3"),"weave plays on its visible step")
 				await _capture("replay" if id==1 else "replay%d"%id)
 			board._process(5.0)
 		check(board.g.techniques[0].used and not board.controls.get_node("Skill0").can_play,"spent after playback")
