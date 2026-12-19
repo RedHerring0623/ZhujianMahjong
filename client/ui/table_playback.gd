@@ -136,6 +136,7 @@ func caption() -> String:
 		Kind.DISCARD: return "出牌中"
 		Kind.MELD: return queue[0].caption
 		Kind.AUGMENT: return "海克斯生效"
+		Kind.TECHNIQUE: return queue[0].caption
 	return ""
 
 func advance(delta: float) -> bool:

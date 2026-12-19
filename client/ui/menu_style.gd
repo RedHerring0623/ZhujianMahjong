@@ -59,3 +59,23 @@ func label(parent: Control, caption: String, pt := 22, ink := Color("#eee6d2")) 
 func place(node: Control, x: float, y: float, w: float, h: float) -> void:
 	node.position = Vector2(x,y)
 	node.size = Vector2(w,h)
+
+func character_switch(parent: Control, enabled: bool, changed: Callable) -> Button:
+	var b := Button.new()
+	b.name = "CharacterSwitch"
+	b.text = "启用角色"
+	b.toggle_mode = true
+	b.button_pressed = enabled
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(219,80 if Phone.active else 52)
+	b.add_theme_font_size_override("font_size",26 if Phone.active else 23)
+	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	b.tooltip_text = "先选角色再选海克斯，五局固定，每局可用一次主动技能。"
+	b.draw.connect(func():
+		var center := b.size-Vector2(51,b.size.y/2)
+		var on := b.button_pressed
+		Art.box(b,Rect2(center-Vector2(33,17),Vector2(66,34)),Ink.JADE if on else Ink.SHADE,17,Ink.JADE if on else Art.LINE)
+		b.draw_circle(center+Vector2(15 if on else -15,0),12,Ink.INK if on else Art.DIM,true,-1,true))
+	b.toggled.connect(changed)
+	parent.add_child(b)
+	return b

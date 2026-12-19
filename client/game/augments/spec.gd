@@ -15,6 +15,7 @@ const SOURCE_EVENTS := ["on_other_discard","on_other_meld","on_other_flower","on
 	"on_chow","on_pung","on_discard_claimed","on_win"]
 const FLOWER_EVENTS := ["on_flower","on_other_flower","on_table_flower"]
 const MELDS := ["chow","pung","kong","added","concealed"]
+const TECHNIQUES := ["river_complement","show_chow","guard_face","predict_wait"]
 const DIVISION_KEYS := ["fan_any","fan_all","chosen_flush"]
 const TRIGGERS := ["if","every","limit","per_tile","max","scope","distinct"]
 const TILE_EVENTS := ["after_draw","on_discard","on_other_discard","on_chow","on_pung","on_kong",
@@ -54,6 +55,7 @@ const ACTIONS := {
 	"inspect":[["before_discard"],["name"],[]],
 	"reduce_wait":[["on_item"],["target","value"],[]],
 	"risk":[["before_discard"],["mode"],["count","limit"]],
+	"technique":[["before_discard"],["kind","name"],["draws","value","bonus_name"]],
 	"collect_lines":[["on_discard"],["lines","value","max"],["same_suit"]],
 	"clear_counter":[["on_round_end"],["name"],["if"]],
 	"clear_bonus":[["on_round_end"],[],["if"]],
@@ -69,7 +71,7 @@ const ACTIONS := {
 # These capabilities each control a single shared area or phase for their owner.
 const UNIQUE := ["carry","reforge","exchange","bench","final_exchange","reorder","double_draw",
 	"guided_draw","majority_draw","self_draw_only","choose_wildcard","recommend","reveal","chow_from",
-	"choose_tail","withdraw_listen","winning_draw","risk","inspect","reduce_wait","seal_wildcard","pass_lock","redraft","extra_reroll"]
+	"choose_tail","withdraw_listen","winning_draw","risk","inspect","reduce_wait","seal_wildcard","pass_lock","redraft","extra_reroll","technique"]
 const PREDICATES := ["wall_lt","wall_gte","round_gte","draw_gte","dealer","listening",
 	"self_draw","supplement","tile_suit","tile_rank","is_wildcard","winner","draw_game",
 	"flower_gte","meld_kind","kong_draw","rob_kong","counter_gte","counter_lt","own_item",
@@ -207,7 +209,9 @@ static func _validate(e: Variant) -> String:
 			"suit":
 				if not integer(e.suit,0,2): return "suit 需为 0～2"
 			"kind":
-				if e.action == "prepare":
+				if e.action == "technique":
+					if e.kind not in TECHNIQUES: return "未知的出牌技能"
+				elif e.action == "prepare":
 					if e.kind not in ["choose","sequence","resuit","wildcard","make_pair","make_pung","copy","shift","within"]: return "调整类型无效"
 				elif not e.kind is String or not Item.TARGETS.has(e.kind): return "道具种类无效"
 			"modes":
@@ -247,8 +251,8 @@ static func _validate(e: Variant) -> String:
 				if not _valid_lines(e.lines): return "连线需由不同的 1～9 点数组成，整条线不能重复"
 			"from":
 				if e.from not in ["across","any","dealer"]: return "吃牌方位需为 across、any 或 dealer"
-			"name":
-				if not Catalog.valid_text(e.name,6): return "道具或计数名称需为 1～6 个字符"
+			"name","bonus_name":
+				if not Catalog.valid_text(e[key],6): return "名称需为 1～6 个字符"
 			"cost":
 				if not _counter_values(e.cost): return "消耗需为名称到正整数的映射"
 			"distinct":
@@ -289,6 +293,11 @@ static func _validate(e: Variant) -> String:
 			return "自选花色连对须无条件，最多四对"
 	if e.action == "risk" and ((e.mode=="probe")!=e.has("count") or (e.mode!="reveal" and e.has("limit"))):
 		return "仅逐张查验须填 count，仅全部提示可设置横放上限"
+	if e.action == "technique":
+		if (e.kind in ["show_chow","guard_face"]) != e.has("draws"):
+			return "只有亮搭和预留保护必须指定主动摸牌次数"
+		if (e.kind in ["show_chow","predict_wait"]) != e.has("value") or (e.has("bonus_name") and not e.has("value")):
+			return "只有亮搭和押听张需要指定加番，可另填奖励名称"
 	if e.action == "item":
 		if (e.kind=="choice") != e.has("modes") or (e.kind!="choice" and (e.has("drawn_only") or e.has("unique_target"))):
 			return "可选操作只用于 choice 道具且须指定 modes"
@@ -364,7 +373,7 @@ static func compile_rules(effects: Variant) -> Dictionary:
 		if action in UNIQUE:
 			tags.append(action)
 			conflicts.append(action)
-		if effect.on in ["on_chow","on_pung"] or action == "chow_from":
+		if effect.on in ["on_chow","on_pung"] or action == "chow_from" or (action=="technique" and effect.kind=="show_chow"):
 			tags.append("needs_claim")
 		match action:
 			"pick":

@@ -9,7 +9,9 @@ func process_command(cmd: Dictionary) -> Dictionary:
 		ruleset = cmd.get("modset","")
 		if not ruleset.is_empty() and (ruleset != Cards.signature or not Cards.errors.is_empty()):
 			return {"error":"服务端扩展包已变更或加载失败，请核对版本。"}
-		start(cmd.names)
+		if not cmd.get("characters",false) is bool:
+			return {"error":"角色模式设置无效"}
+		start(cmd.names,cmd.get("characters",false))
 	else:
 		if not restore(cmd.state):
 			return {"error":restore_error if not restore_error.is_empty() else "牌局存档无法读取"}

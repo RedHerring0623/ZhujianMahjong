@@ -1,0 +1,127 @@
+extends "res://ui/menu_style.gd"
+
+signal chosen(id: int)
+const Characters = preload("res://game/characters.gd")
+const Portrait = preload("res://ui/character_art.gd")
+const CARD := Vector2(300,460)
+var selected := Characters.FIRST_PICK
+var locked := 0
+var pending := false
+var ready_count := 0
+var local := false
+var confirm: Button
+var cards := {}
+
+func _ready() -> void:
+	super()
+	name = "CharacterGallery"
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_STOP
+	var index := 0
+	for id in Characters.ROSTER:
+		var b := BaseButton.new()
+		b.name = "Character%d"%id
+		b.accessibility_name = Characters.ROSTER[id].name
+		b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+		b.size = CARD
+		b.position = Vector2(78+328*index,140)
+		b.draw.connect(_paint_portrait.bind(b,id))
+		b.pressed.connect(_select.bind(id))
+		b.mouse_entered.connect(b.queue_redraw)
+		b.mouse_exited.connect(b.queue_redraw)
+		b.focus_entered.connect(b.queue_redraw)
+		b.focus_exited.connect(b.queue_redraw)
+		add_child(b)
+		cards[id] = b
+		index+=1
+	confirm = button(self,"",_confirm)
+	confirm.name = "ConfirmCharacter"
+	confirm.add_theme_font_size_override("font_size",31)
+	Ink.primary_button(confirm)
+	place(confirm,1014,739,316,80)
+	_update()
+
+func _select(id: int) -> void:
+	if locked or pending: return
+	if selected!=id: Ink.cue(self,Ink.CHOICE_CUE)
+	selected = id
+	_update()
+
+func _confirm() -> void:
+	if locked or pending: return
+	pending = true
+	_update()
+	chosen.emit(selected)
+
+func sync(view: Dictionary, retry := false) -> void:
+	locked = int(view.character)
+	ready_count = int(view.ready)
+	if locked: selected = locked
+	if locked or retry: pending = false
+	_update()
+
+func _update() -> void:
+	if not is_node_ready() and confirm==null: return
+	for id in cards:
+		var b: BaseButton = cards[id]
+		b.disabled = pending or locked!=0
+		b.position.y = 124 if id==selected else 140
+		b.queue_redraw()
+	confirm.disabled = pending or locked!=0
+	confirm.text = ("已确认 · 等待其他人" if locked else "正在确认…") if confirm.disabled else "选定"+Characters.ROSTER[selected].name
+	queue_redraw()
+
+func _paint_portrait(b: BaseButton, id: int) -> void:
+	var hero: Dictionary = Characters.ROSTER[id]
+	var ink := Color(hero.color)
+	var box := Rect2(Vector2.ZERO,CARD)
+	var chosen_now := id==selected
+	var hot := (b.is_hovered() or b.has_focus()) and not b.disabled
+	b.draw_rect(box.grow(5),Color("#031416ad"))
+	b.draw_rect(box,ink.darkened(0.57))
+	b.draw_texture_rect(Portrait.portrait(id),Rect2(0,0,300,400),false,Color.WHITE if chosen_now or hot else Color("#f0ede2"))
+	var rim := Ink.GOLD if chosen_now else (Ink.PAPER if hot else Ink.LINE)
+	b.draw_rect(box.grow(2),rim,false,4 if chosen_now else 1.5,true)
+	if chosen_now:
+		b.draw_rect(box.grow(-5),Color(Ink.GOLD,0.9),false,1.2,true)
+		Ink.diamond(b,Vector2(150,462),9,Ink.GOLD)
+		Ink.diamond(b,Vector2(150,462),4,Ink.INK)
+	var job: String = hero.trade
+	var banner := Rect2(245,0,39,job.length()*29+27)
+	b.draw_rect(banner,ink)
+	b.draw_rect(banner.grow(-4),Color(Ink.PAPER,0.52),false,1)
+	for j in job.length():
+		Art.centered(b,heading,Rect2(245,12+j*29,39,30),job[j],24,Ink.PAPER)
+	b.draw_line(Vector2(0,400),Vector2(300,400),rim,2)
+	Art.centered(b,heading,Rect2(9,401,152,56),hero.name,37,Ink.PAPER)
+	Ink.diamond(b,Vector2(163,430),4,Ink.GOLD)
+	Art.centered(b,font,Rect2(172,401,118,56),Characters.RULES[id].name,26,Ink.GOLD)
+
+func _draw() -> void:
+	var screen := Phone.screen if Phone.active else Rect2(Vector2.ZERO,Phone.BASE)
+	draw_texture_rect(Ink.LAKE,screen,false)
+	draw_rect(screen,Color("#01171d70"))
+	Ink.rule(self,Vector2(720,49),340,Ink.LINE,131)
+	Art.centered(self,heading,Rect2(495,14,450,65),"选择角色",48,Ink.PAPER)
+	var subtitle := "五局固定　·　每局一次主动技能"
+	if not local: subtitle += "　·　已选 %d / 4"%ready_count
+	Art.centered(self,font,Rect2(220,74,1000,36),subtitle,24 if Phone.active else 21,Art.IVORY)
+	var hero: Dictionary = Characters.ROSTER[selected]
+	var rules: Dictionary = Characters.RULES[selected]
+	Ink.panel(self,Rect2(77,627,1286,218),Color("#09272af7"),Ink.LINE)
+	var pt := 26 if Phone.active else 23
+	Portrait.line(self,heading,Rect2(106,641,875,45),"“"+hero.quote+"”",29,Ink.PAPER)
+	for j in 2:
+		var y := 692+44*j
+		var badge := Rect2(107,y,139,36)
+		var tint := Ink.GOLD if not j else Ink.JADE
+		Art.box(self,badge,Color(tint,0.08),3,Color(tint,0.45))
+		Portrait.line(self,font,badge,("主动 · "+rules.name) if not j else ("被动 · "+hero.passive),22,tint,true)
+		Portrait.line(self,font,Rect2(264,y,706,36),hero.active if not j else hero.effect,pt,Art.IVORY)
+	Portrait.line(self,font,Rect2(107,782,874,42),"示例　"+hero.example,pt-1,Art.DIM)
+	draw_line(Vector2(990,651),Vector2(990,821),Color(Ink.LINE,0.65))
+	var tiles: Array = hero.sample
+	for i in tiles.size():
+		var x := 1144+(i-(tiles.size()-1)*0.5)*62+(18 if i>=2 else -18)
+		Art.face(self,Rect2(x,647,56,76),tiles[i])
+	Art.centered(self,font,Rect2(1154 if tiles.size()==4 else 1185,649,36,72),"→",26,Ink.GOLD)

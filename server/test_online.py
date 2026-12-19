@@ -333,6 +333,99 @@ class OnlineMatch(unittest.TestCase):
             row = db.execute("SELECT modset,rev,state FROM rooms WHERE code='123456'").fetchone()
         self.assertEqual(tuple(row),("",7,"old"))
 
+    def test_character_selection(self):
+        for seat in range(2):
+            with service.database(True) as db:
+                invite = service.issue_invite(db)
+            self.tokens[seat] = self.api(seat,"register",name=f"选角{seat}",password="test-password",invite=invite)["token"]
+        room = self.api(0,"create")["room"]
+        key = room["code"]
+        room = self.api(1,"join",code=key)["room"]
+        for _ in range(2):
+            room = self.api(0,"add_bot",code=key,rev=room["rev"])["room"]
+        with self.rejected():
+            self.api(1,"start",code=key,rev=room["rev"],characters=True)
+        with self.rejected():
+            self.api(0,"start",code=key,rev=room["rev"],characters="yes")
+        result = self.api(0,"start",code=key,rev=room["rev"],characters=True)
+        self.assertEqual(result["character_api"],1)
+        first = result["room"]["rev"]
+        self.assertEqual(result["room"]["game"]["stage"],"characters")
+        with self.rejected():
+            self.api(0,"move",code=key,rev=first,action={"op":"character","value":0})
+        command = {"op":"character","value":4}
+        room = self.api(0,"move",code=key,rev=first,action=command)["room"]
+        self.assertEqual(room["game"]["character"],4)
+        service.engine.close()
+        waiting = self.api(1,"state")["room"]["game"]
+        self.assertEqual((waiting["character"],waiting["ready"],waiting["events"]),(0,1,[]))
+        self.assertNotIn("characters",waiting)
+        with self.rejected():
+            self.api(0,"move",code=key,rev=first,action=command)
+        # Independent choices can legitimately refer to the same revision.
+        room = self.api(1,"move",code=key,rev=first,action=command)["room"]
+        self.assertEqual(room["game"]["characters"][:2],[4,4])
+        self.assertEqual(room["game"]["stage"],"draft")
+        self.assertEqual(room["game"]["ready"],2)
+        self.assertEqual(self.api(0,"state")["room"]["game"]["characters"],room["game"]["characters"])
+        with self.rejected():
+            self.api(1,"end_match",code=key,rev=room["rev"])
+        room = self.api(0,"end_match",code=key,rev=room["rev"])["room"]
+        self.assertNotIn("game",room)
+        self.assertEqual(self.api(1,"state")["user"]["points"],0)
+        room = self.api(0,"start",code=key,rev=room["rev"])["room"]
+        self.assertEqual(room["game"]["stage"],"draft")
+        self.assertNotIn("characters",room["game"])
+
+    def test_character_game(self):
+        with service.database(True) as db:
+            invite = service.issue_invite(db)
+        self.tokens[0] = self.api(0,"register",name="试技",password="test-password",invite=invite)["token"]
+        room = self.api(0,"create")["room"]
+        key = room["code"]
+        for _ in range(3):
+            room = self.api(0,"add_bot",code=key,rev=room["rev"])["room"]
+        room = self.api(0,"start",code=key,rev=room["rev"],characters=True)["room"]
+        room = self.api(0,"move",code=key,rev=room["rev"],action={"op":"character","value":3})["room"]
+        roster = room["game"]["characters"]
+        self.assertEqual(sorted(roster),[1,2,3,4])
+        used = set()
+        for _ in range(600):
+            game = room["game"]
+            self.assertEqual(game["characters"],roster)
+            for event in game["events"]:
+                frame = event["board"]
+                for other in frame["techniques"][1:]:
+                    self.assertNotIn("truth",other)
+                if event["kind"]=="technique" and event["owner"]!=0:
+                    self.assertEqual((event["before"],event["after"]),([],[]))
+            if game["stage"]=="finished":
+                break
+            if game["stage"]=="draft":
+                action = {"op":"pick","value":game["offers"][0]}
+            elif game["stage"]=="between":
+                action = {"op":"next"}
+            elif game.get("technique",{}).get("groups"):
+                self.assertNotIn(game["number"],used)
+                used.add(game["number"])
+                choice = game["technique"]["groups"][0]
+                face,extra = choice["choices"][0]
+                action = {"op":"technique","tiles":choice["tiles"],"value":face,"extra":extra}
+            else:
+                action = legal_move(game)
+            rev = room["rev"]
+            room = self.api(0,"move",code=key,rev=rev,action=action)["room"]
+            if action["op"]=="technique":
+                with self.rejected():
+                    self.api(0,"move",code=key,rev=rev,action=action)
+                service.engine.close()
+                self.assertEqual(self.api(0,"state")["room"],room)
+        self.assertTrue(used)
+        self.assertEqual(game["stage"],"finished")
+        self.assertEqual(len(game["history"]),5)
+        self.assertTrue(all(h["characters"]==roster for h in game["history"]))
+        self.assertEqual(self.api(0,"state")["user"]["points"],game["scores"][0])
+
     def test_bot_room(self):
         for i in range(2):
             with service.database(True) as db:

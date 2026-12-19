@@ -7,6 +7,8 @@ signal guided_draw_selected(seat: int, pool: int, available: int, held_pace: boo
 signal meld_formed(seat: int, meld: Dictionary)
 signal tiles_discarded(seat: int, tiles: Array)
 signal augment_triggered(seat: int, id: int, caption: String, old_tiles: Array, new_tiles: Array)
+signal technique_used(seat: int, caption: String, before: Array, after: Array)
+signal technique_resolved(seat: int, caption: String, faces: Array)
 
 const Tiles = preload("res://game/tiles.gd")
 const Scoring = preload("res://game/scoring.gd")
@@ -17,6 +19,8 @@ const Draw = preload("res://game/augments/draw.gd")
 const Actions = preload("res://game/augments/actions.gd")
 const Edits = preload("res://game/augments/edits.gd")
 const Decisions = preload("res://game/augments/decisions.gd")
+const Technique = preload("res://game/augments/technique.gd")
+const Characters = preload("res://game/characters.gd")
 enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGAZE, SUIT, PREPARE, SUPPLEMENT, PLEDGE }
 enum ScoreMode { BEST, OPTIONS, CHECK }
 const BOT_MIN_FAN := 8
@@ -66,6 +70,7 @@ var pending_carry: Array = []
 var effect_seat := 0
 var effect_card := Augments.Id.NONE
 var augment_pools := [[], [], [], []]
+var characters := [0,0,0,0]
 var meld_discard := false
 var carry_pool: Array = []
 var multiplayer_names: Array = []
@@ -82,6 +87,14 @@ func ability(seat: int, action: String) -> int:
 
 func has_ability(seat: int, action: String) -> bool:
 	return ability(seat,action) != Augments.Id.NONE
+
+func technique_for(seat: int) -> Dictionary:
+	if characters[seat]:
+		return character_profile(seat).traits.technique
+	return Augments.trait_for(ability(seat,"technique"),"technique")
+
+func character_profile(seat: int) -> Dictionary:
+	return Characters.profiles.get(characters[seat],{})
 
 func cards_for(seat: int) -> Array:
 	if not augment_pools[seat].is_empty():
@@ -282,6 +295,7 @@ func _draw(seat: int, supplement := false) -> void:
 		return
 	if not supplement:
 		powers[seat].active_draws += 1
+		Technique.refresh(self,seat)
 		if Draw.before_draw(self,seat):
 			return
 	_perform_draw(seat, supplement)
@@ -351,6 +365,8 @@ func may_claim_win(seat: int) -> bool:
 
 func _score(seat: int, extra := -1, mode := ScoreMode.BEST) -> Dictionary:
 	if extra >= 0 and not may_claim_win(seat):
+		return {}
+	if extra>=0 and phase==Phase.CLAIM and not rob_kong and powers[turn].get("protected_discard",-1)==extra:
 		return {}
 	if extra >= 0 or double_draws.is_empty():
 		var hand: Array = hands[seat] if extra < 0 else hands[seat] + [extra]
@@ -562,6 +578,7 @@ func _offer_discards(tiles: Array, declare: bool, guard := 0) -> void:
 	if declare:
 		powers[turn].listening = true
 		powers[turn].bench.fill(-1)
+	var protected_face := Technique.discard(self,tiles)
 	Effects.discard(self,tiles,declare)
 	meld_discard = false
 	powers[turn].dance_can_self_draw = false
@@ -572,11 +589,17 @@ func _offer_discards(tiles: Array, declare: bool, guard := 0) -> void:
 	last_play = seat_name(turn) + "打出" + "、".join(tiles.map(Tiles.title))
 	if guard:
 		last_play += "（横放%s）" % Tiles.title(tiles[0])
+	if protected_face>=0:
+		var prefix := "仅首张" if tiles.count(protected_face)>1 else ""
+		last_play += "（%s%s免点胡）" % [prefix,Tiles.title(protected_face)]
 	offered = tiles[0] if not guard else (tiles[1] if tiles.size()==2 else -1)
 	drawn = -1
 	rob_kong = false
 	phase = Phase.CLAIM
 	tiles_discarded.emit(turn, tiles)
+	if protected_face>=0:
+		var caption: String = Characters.ROSTER.get(characters[turn],{}).get("passive",technique_for(turn).name)
+		technique_resolved.emit(turn,caption+" · 免点胡",[protected_face])
 
 func can_see_hand(viewer: int, owner: int) -> bool:
 	return viewer == owner or has_ability(viewer,"reveal") or has_ability(owner,"reveal")
@@ -637,6 +660,7 @@ func _settle_passes(choices: Dictionary) -> void:
 		var card := ability(seat,"pass_lock")
 		p.lock_until = p.active_draws+Augments.trait_for(card,"pass_lock").draws
 		p.bench.fill(-1)
+		Technique.refresh(self,seat)
 		augment_triggered.emit(seat,card,Augments.CARDS[card].title+" · 过胡锁手",[],[])
 
 func _meld_claims(seat: int, hand: Array, face: int) -> Array:
@@ -647,9 +671,11 @@ func _meld_claims(seat: int, hand: Array, face: int) -> Array:
 		options.append({"kind": "kong"})
 	if hand.count(face) >= 2:
 		options.append({"kind": "pung"})
-	if Actions.may_chow(self,seat):
+	var ordinary := Actions.may_chow(self,seat)
+	if ordinary or powers[seat].has("technique"):
 		for first in Tiles.chow_starts(hand, face):
-			options.append({"kind": "chow", "first": first})
+			if ordinary or Technique.matches_chow(self,seat,face,first):
+				options.append({"kind": "chow", "first": first})
 	return options
 
 func own_kongs() -> Array:
@@ -742,6 +768,7 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 				_on_meld(turn, meld)
 				break
 		_remove_tile(turn, offered)
+		Technique.refresh(self,turn)
 		last_play = seat_name(turn) + "补杠" + Tiles.title(offered)
 		_draw(turn, true)
 	elif claimant == -1:
@@ -773,8 +800,12 @@ func resolve(choices: Dictionary, win_indices: Dictionary = {}) -> void:
 
 func _on_meld(seat: int, meld: Dictionary) -> void:
 	meld_discard = true
-	Effects.meld(self,seat,meld)
+	var reward := Effects.meld(self,seat,meld)
+	Technique.refresh(self,seat)
 	meld_formed.emit(seat, meld)
+	if reward:
+		var e := technique_for(seat)
+		technique_resolved.emit(seat,"%s · +%d 番"%[e.get("bonus_name",e.name),e.value],[])
 
 func convert_to_wildcard(face: int, bench_slot := -1) -> bool:
 	return Actions.convert_to_wildcard(self,face,bench_slot)
@@ -813,6 +844,11 @@ func _finish_win(seat: int, payer: int, score: Dictionary) -> void:
 	winning_tile = drawn if payer == -1 else offered
 	phase = Phase.FINISHED
 	winning_score = score
+	# A winning prediction can be revealed only after the win is committed.
+	# An unrelated winning tile leaves both the choice and the decoy private.
+	if powers[seat].get("technique",{}).has("truth") and Technique.bonus(self,seat,winning_tile)>0:
+		var e := technique_for(seat)
+		technique_resolved.emit(seat,"%s · +%d 番"%[e.get("bonus_name",e.name),e.value],[winning_tile])
 	var fan: int = score.fan
 	var method := "自摸" if payer == -1 else ("抢杠胡" if rob_kong else "点胡")
 	result = "%s · %d 番" % [method, fan]
@@ -835,9 +871,12 @@ func hand_result() -> Dictionary:
 	var delta := []
 	for seat in range(4):
 		delta.append(scores[seat] - opening_scores[seat])
-	return {"winner":winner,"result":result,"delta":delta,"payment":payment,
+	var record := {"winner":winner,"result":result,"delta":delta,"payment":payment,
 		"details":winning_score.get("details",{}),"tile":winning_tile,
 		"hand":[] if winner < 0 else hands[winner].duplicate()}
+	if not characters.has(0):
+		record.characters = characters.duplicate()
+	return record
 
 func _contains_tiles(pool: Array, selected: Array) -> bool:
 	var remaining := pool.duplicate()
@@ -896,6 +935,7 @@ func _replace_hand_tile(seat: int, index: int, after: int) -> void:
 					break
 				right -= 1
 	hand[index] = after
+	Technique.refresh(self,seat)
 
 func _remove_tile(seat: int, face: int, use_lock := true) -> void:
 	hands[seat].erase(face)
@@ -963,6 +1003,22 @@ func bot_kongs() -> Array:
 		return options.filter(func(option): return _bot_wants_suit(plan,option.tile))
 	return options
 
+func bot_accepts_win(seat: int, payer: int, fan: int) -> bool:
+	if fan<1: return false
+	if fan>=BOT_MIN_FAN or (payer<0 and pass_locked(seat)): return true
+	if number!=5 or not characters[seat]: return false
+	var projected: int = scores[seat]+24+fan*(3 if payer<0 else 1)
+	for other in 4:
+		if other==seat: continue
+		var loss := 8+(fan if payer<0 or payer==other else 0)
+		if projected<=scores[other]-loss: return false
+	return true
+
+func bot_self_win() -> bool:
+	if number!=5 or not characters[turn]:
+		return can_self_win(1 if pass_locked(turn) else BOT_MIN_FAN)
+	return can_self_win() and bot_accepts_win(turn,-1,_score(turn).fan)
+
 func bot_claim(seat: int) -> Dictionary:
 	var options := claims(seat)
 	if options.is_empty():
@@ -974,7 +1030,7 @@ func bot_claim(seat: int) -> Dictionary:
 		var face: int = option.get("tile",offered)
 		if option.kind == "win":
 			var fan: int = _score(seat,face).fan
-			if fan < BOT_MIN_FAN:
+			if not bot_accepts_win(seat,turn,fan):
 				continue
 			if fan > best_fan:
 				best = option
@@ -982,6 +1038,10 @@ func bot_claim(seat: int) -> Dictionary:
 			continue
 		if option.kind=="pass_lock":
 			if best_fan<0 and wall.size()>=4: best = option
+			continue
+		if option.kind=="chow" and Technique.matches_chow(self,seat,face,option.first):
+			if PRIORITY[best.get("kind","pass")]<=PRIORITY.chow:
+				best = option
 			continue
 		if plan.pattern == BotPattern.SEVEN_PAIRS or (plan.pattern == BotPattern.ALL_PUNGS and option.kind == "chow"):
 			continue

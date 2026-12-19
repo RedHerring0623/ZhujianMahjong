@@ -15,6 +15,7 @@ var blocker := Control.new()
 var thinking: Label
 var worker: Thread
 var elapsed := 0.0
+var enable_characters := false
 
 func _ready() -> void:
 	super()
@@ -97,6 +98,10 @@ func _lobby() -> void:
 		note = "已完成 %d / 5 局　·　待结算 %+d 分" % [room.completed,room.pending_points]
 		scoring = "进度已保存，提前结束只结算已完成的局。"
 		caption = ("查看第 %d 局结算" if room.between else "继续第 %d 局") % room.resume_hand
+		if room.choosing_character:
+			caption = "继续选角"
+		elif room.character:
+			caption += " · "+Board.Round.Characters.ROSTER[room.character].name
 	elif room.has("ended_hands"):
 		note = "本场提前结束，已结算 %d 局，共 %+d 分。" % [room.ended_hands,room.net] if room.ended_hands else "本场已结束，未完成的小局不计分。"
 	for i in range(2):
@@ -106,9 +111,12 @@ func _lobby() -> void:
 	var start := button(panel,caption,_enter)
 	start.add_theme_font_size_override("font_size",32)
 	Ink.primary_button(start)
-	place(start,301 if saved else 50,675,417 if saved else 668,86)
+	place(start,301,675,417,86)
 	if saved:
 		place(button(panel,"提前结束",_confirm_end),50,675,226,86)
+	else:
+		var toggle := character_switch(panel,enable_characters,func(on): enable_characters=on)
+		place(toggle,50,675,226,86)
 
 func _draw_panel(room: Dictionary) -> void:
 	Ink.panel(panel,Rect2(Vector2.ZERO,PANEL_SIZE))
@@ -133,7 +141,7 @@ func _draw_panel(room: Dictionary) -> void:
 			panel.draw_line(Vector2(x+57,477),Vector2(x+81,477),Ink.LINE,2,true)
 
 func _enter() -> void:
-	_run(session.enter)
+	_run(session.enter.bind(enable_characters))
 
 func _play(action: Dictionary) -> void:
 	if not has_node("PhoneDialog"):

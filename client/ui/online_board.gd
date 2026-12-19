@@ -21,6 +21,10 @@ const Stargaze = preload("res://ui/stargaze.gd")
 const AugmentBadge = preload("res://ui/augment_badge.gd")
 var badges: Array[AugmentBadge] = []
 const CardPanel = preload("res://ui/augment_panel.gd")
+const Gallery = preload("res://ui/character_gallery.gd")
+const SkillBadge = preload("res://ui/technique_badge.gd")
+const SkillPicker = preload("res://ui/technique_picker.gd")
+var gallery: Gallery
 const ACTIONS := {"pass_lock":"过胡锁手","pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
 const Motion = preload("res://ui/table_playback.gd")
 var motion := Motion.new()
@@ -68,6 +72,10 @@ func update_room(value: Dictionary) -> void:
 	var bench_changed: bool = room.game.get("bench",[]) != value.game.get("bench",[])
 	var previous: Dictionary = room.game
 	room = value
+	if room.game.stage=="characters" and is_instance_valid(gallery) and gallery.is_inside_tree():
+		g = room.game
+		gallery.sync(g)
+		return
 	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree() and room.game.stage == "draft" and draft_panel.hand_number == int(room.game.number) and draft_panel.update_offers(room.game.offers,room.game.get("rerolls",[])):
 		g = room.game
 		draft_panel.extra_slots = Array(PackedInt32Array(g.get("extra_slots",[])))
@@ -76,7 +84,7 @@ func update_room(value: Dictionary) -> void:
 		return
 	if is_instance_valid(settlement) and (room.game.stage == "draft" or settled_round != int(room.game.number)):
 		_close_settlement()
-	if room.game.stage == "draft" or (not first and g.number != room.game.number):
+	if room.game.stage in ["characters","draft"] or (not first and g.number != room.game.number):
 		motion.reset()
 	var was_busy := not motion.actions_ready()
 	if not first:
@@ -111,7 +119,9 @@ func _open_fans() -> void:
 	book = FanBook.new()
 	book.track(local_fans,room.game.get("history",[]),int(room.game.seat),room.get("local",false))
 	book.return_text = "返回牌桌"
-	if g.stage=="draft":
+	if g.stage=="characters":
+		book.return_text = "返回选角"
+	elif g.stage=="draft":
 		book.return_text = "返回选卡"
 	elif g.has("trade") and not is_instance_valid(settlement):
 		book.return_text = "返回换卡"
@@ -132,6 +142,9 @@ func cancel_action() -> bool:
 		book._close()
 		return true
 	if Phone.close_dialog(self):
+		return true
+	if controls.has_node("TechniquePicker"):
+		controls.get_node("TechniquePicker").close()
 		return true
 	if controls.has_node("AugmentDecision"):
 		return controls.get_node("AugmentDecision").cancel()
@@ -245,6 +258,10 @@ func _enqueue_event(event: Dictionary, previous: Dictionary) -> void:
 		"augment":
 			var caption := str(event.caption) if seat == 0 else str(room.members[owner].name)+" · "+str(event.caption)
 			motion.show_augment(int(event.id),caption,event.before if seat == 0 else [],event.after if seat == 0 else [])
+		"technique":
+			var id := int(frame.characters[owner]) if frame.has("characters") else 0
+			var public_faces: Array = event.get("faces",frame.techniques[owner].faces)
+			motion.show_technique(id,frame.techniques[owner].kind,event.caption,event.before if seat==0 else [],event.after if seat==0 else [],public_faces)
 		_: return
 	motion.attach_frame(frame)
 
@@ -264,6 +281,14 @@ func refresh() -> void:
 	_update_badges()
 	queue_redraw()
 	match g.stage:
+		"characters":
+			var previous := gallery.selected if is_instance_valid(gallery) else Round.Characters.FIRST_PICK
+			gallery = Gallery.new()
+			gallery.local = room.get("local",false)
+			gallery.selected = previous
+			gallery.chosen.connect(func(id): send("character",id))
+			controls.add_child(gallery)
+			gallery.sync(g)
 		"draft": draft_controls()
 		"play": table_controls()
 		_: score_controls()
@@ -342,9 +367,10 @@ func _update_badges() -> void:
 			place(badge,pos.x-width/2-37,pos.y-16,32,32)
 
 func _draw() -> void:
-	if g.is_empty(): return
+	if g.is_empty() or g.stage=="characters": return
 	Felt.surround(self)
-	Felt.masthead(self,heading)
+	if not Phone.active or not _own_skill():
+		Felt.masthead(self,heading)
 	var room_name := "人机海克斯" if room.get("local",false) else "房间 %s" % room.code
 	if room.has("modset"):
 		room_name = "扩展房 %s" % room.code
@@ -388,6 +414,9 @@ func hint() -> String:
 	if g.get("listening",false): return "已听牌 · 可自摸或跳过" if g.get("win",false) else "已听牌 · 等待胡牌"
 	if g.phase == Round.Phase.CLAIM: return "等待其他玩家应牌"
 	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
+	if g.get("technique",{}).get("kind")=="river_complement" and motion.hovered_face>=0:
+		var targets := Round.Technique.river_targets(g.rivers,int(g.seat),motion.hovered_face,int(g.wildcard))
+		if not targets.is_empty(): return "若留在河尾，下巡可织"+SkillPicker.names(targets)
 	if g.has("claim_notice") or g.has("risk"): return Decision.discard_hint(g)
 	match int(g.phase):
 		Round.Phase.SUIT: return "请选择季节" if not g.get("suits",[]).is_empty() and g.suits[0]>=34 else "请选择起手花色"
@@ -404,6 +433,8 @@ func hint() -> String:
 
 # A fresh state poll after a move is authoritative, including when a request failed.
 func retry_unconfirmed_pick() -> void:
+	if is_instance_valid(gallery) and gallery.is_inside_tree() and gallery.pending:
+		gallery.sync(room.game,true)
 	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree():
 		if draft_panel.submitted:
 			refresh()
@@ -420,6 +451,10 @@ func draft_controls() -> void:
 	panel.extra_slots = Array(PackedInt32Array(g.get("extra_slots",[])))
 	panel.ready_count = g.ready
 	panel.hand_number = g.number
+	if g.has("characters"):
+		panel.characters = Array(PackedInt32Array(g.characters))
+		panel.player_seat = int(g.seat)
+		panel.players = room.members.map(func(member): return member.name)
 	for card in g.get("cards",[]):
 		panel.owned_titles.append(Cards.CARDS[int(card)].title)
 	panel.font = font
@@ -513,10 +548,28 @@ func _guide_button() -> void:
 	if Phone.active:
 		place(guide,1028+Phone.extra,9,125,72)
 	else:
-		place(guide,772,17,120,47)
+		place(guide,965 if _own_skill() else 772,17,120,47)
+
+func _own_skill() -> bool:
+	return g.has("techniques") and not g.techniques[int(g.seat)].is_empty()
+
+func _skill_buttons() -> void:
+	for seat in g.get("techniques",[]).size():
+		if g.techniques[seat].is_empty(): continue
+		var badge := SkillBadge.new()
+		badge.setup(g,seat,font,motion.actions_ready(),Cards.find(_cards(g),"bench")!=0)
+		badge.pressed.connect(_inspect_skill.bind(seat,badge.hero))
+		controls.add_child(badge)
+
+func _inspect_skill(seat: int, id: int) -> void:
+	if not motion.actions_ready() or controls.has_node("TechniquePicker"): return
+	var reason := "轮到自己出牌时可用"
+	if g.get("listening",false): reason="已报听或锁手，无法发动主动技能"
+	SkillPicker.open(controls,g.techniques[seat],g.get("technique",{}),id,seat==int(g.seat),play.emit,reason)
 
 func table_controls() -> void:
 	_guide_button()
+	if not picking_win: _skill_buttons()
 	if Cards.find(_cards(g),"bench") != 0:
 		_make_bench()
 	if not motion.actions_ready():
@@ -823,7 +876,7 @@ func _show_settlement() -> void:
 	settlement = Settlement.new()
 	settlement.game = result
 	settlement.viewer_seat = int(g.seat)
-	settlement.seat_titles = room.members.map(func(member): return member.name)
+	settlement.seat_titles = range(4).map(_player_title)
 	settlement.font = font
 	settlement.heading = heading
 	add_child(settlement)
@@ -895,6 +948,17 @@ func _balance_text(seat: int) -> String:
 func _leave_button() -> Button:
 	return button(controls,"返回房间" if room.get("local",false) else "返回大厅",func(): leave.emit())
 
+func _player_title(index: int) -> String:
+	var nickname: String = room.members[index].name
+	if not g.has("characters"): return nickname
+	var prefix: String = Round.Characters.ROSTER[int(g.characters[index])].name+" · "
+	var title := prefix+nickname
+	# The narrowest card has room for 264 px at the phone font size.
+	while nickname.length()>1 and font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,28).x>264:
+		nickname = nickname.left(nickname.length()-1)
+		title = prefix+nickname+"…"
+	return title
+
 func score_controls() -> void:
 	if g.has("settlement") and settled_round != int(g.number):
 		_show_settlement()
@@ -916,7 +980,7 @@ func score_controls() -> void:
 	place(label(controls,"已选海克斯　" + " · ".join(pool_titles),18,Art.GOLD),100,178,1230,32)
 	for i in range(4):
 		var x := 100+326*i
-		place(label(controls,room.members[i].name,25),x,210,294,45)
+		place(label(controls,_player_title(i),25),x,210,294,45)
 		place(label(controls,"%+d 分" % g.scores[i],36,Art.GOLD),x,267,294,55)
 		if final_hand and not room.members[i].get("is_bot", false):
 			place(label(controls,_balance_text(i),19,Art.DIM),x,329,294,36)
@@ -948,7 +1012,7 @@ func _phone_score(title: String, final_hand: bool, pool_titles: PackedStringArra
 		controls.add_child(panel)
 		place(panel,x+column*i,181,column-18,165 if final_hand else 123)
 		panel.draw.connect(func(): Ink.panel(panel,Rect2(Vector2.ZERO,panel.size),Ink.INK,Ink.LINE))
-		var nickname := label(panel,room.members[i].name,26)
+		var nickname := label(panel,_player_title(i),26)
 		nickname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		place(nickname,26,10,column-64,41)
 		place(label(panel,"%+d 分" % g.scores[i],36,Art.GOLD),26,51,column-64,57)

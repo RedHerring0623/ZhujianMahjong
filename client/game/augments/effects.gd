@@ -445,6 +445,8 @@ static func claim_notice(g, seat: int, card: int) -> String:
 	return ""
 
 static func dangerous(g, seat: int, face: int) -> bool:
+	if g.Technique.protected_face(g,seat)==face and (g.double_draws.is_empty() or g.hands[seat].count(face)<2):
+		return false
 	for other in 4:
 		if seat!=other and g.may_claim_win(other) and Scoring.completes(g.hands[other],g.melds[other],g.scoring_wildcard(other),face,false):
 			return true
@@ -576,10 +578,11 @@ static func discard(g, tiles: Array, declared: bool) -> void:
 		if wait > 0:
 			g._set_item_wait(g.turn,card,maxi(0,wait-tiles.size()))
 
-static func meld(g, seat: int, data: Dictionary) -> void:
+static func meld(g, seat: int, data: Dictionary) -> bool:
 	var face: int = g.offered if data.kind == "chow" else data.tiles[0]
 	var info := {"tile":face,"meld_kind":data.kind,"source":g.turn}
-	if data.kind == "chow" and posmod(seat-g.turn,4) != 1:
+	var special: bool = data.kind=="chow" and g.Technique.complete_chow(g,seat,face,data.tiles[0])
+	if data.kind == "chow" and not special and posmod(seat-g.turn,4) != 1:
 		var card: int = g.ability(seat,"chow_from")
 		if card: consume(g.powers[seat],card,Cards.trait_for(card,"chow_from"))
 	if data.kind=="pung":
@@ -588,6 +591,7 @@ static func meld(g, seat: int, data: Dictionary) -> void:
 	emit(g,seat,"on_meld",info)
 	emit(g,seat,"on_"+data.kind if data.kind in ["chow","pung"] else "on_kong",info)
 	others(g,seat,"on_other_meld",{"meld_kind":data.kind})
+	return special
 
 static func finish(g) -> void:
 	for seat in range(4):
@@ -602,7 +606,7 @@ static func needs_divisions(g, seat: int) -> bool:
 	return false
 
 static func score(g, seat: int, result: Dictionary, hand: Array, win: int, self_draw: bool, wall: int) -> void:
-	if g.cards_for(seat).is_empty(): return
+	if g.cards_for(seat).is_empty() and not g.powers[seat].has("technique"): return
 	var jokers := hand.count(g.wildcard)
 	for group in g.melds[seat]:
 		jokers += group.tiles.count(g.wildcard)
@@ -666,6 +670,10 @@ static func _score_one(g, seat: int, result: Dictionary, hand: Array, info: Dict
 							if face/9 == e.suit: amount += e.value
 		if amount > 0:
 			_apply(result,title,amount,1)
+	var reward: int = g.Technique.bonus(g,seat,info.tile)
+	if reward>0:
+		var skill: Dictionary = g.technique_for(seat)
+		_apply(result,skill.get("bonus_name",skill.name),reward,1)
 	for multiplier in multipliers:
 		_apply(result,"%s ×%d" % multiplier,0,multiplier[1])
 

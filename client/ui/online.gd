@@ -17,6 +17,7 @@ var submitted_login := {}
 var invite := ""
 var friend_name := ""
 var room_code := ""
+var characters_for_room := ""
 var data := {}
 var registering := false
 var board: Board
@@ -71,7 +72,7 @@ func _layout_phone() -> void:
 
 func _place_phone_notice(room) -> void:
 	# The bottom of an active table is occupied by the hand or carry-over tiles.
-	if room != null and room.has("game") and room.game.stage != "draft":
+	if room != null and room.has("game") and room.game.stage not in ["characters","draft"]:
 		notice.max_lines_visible = 2
 		notice.add_theme_font_size_override("font_size",24)
 		place(notice,854,7,165+Phone.extra,76)
@@ -387,6 +388,7 @@ func render() -> void:
 	var right := _phone_column(2) if Phone.active else column(763,155,592,680)
 	label(left,"%s   ·   %d 积分" % [data.user.name,data.user.points],29,Art.GOLD)
 	if room == null:
+		characters_for_room = ""
 		var create := button(left,"创建房间",func(): request("create"))
 		if Phone.active: Ink.primary_button(create)
 		if not Cards.signature.is_empty() and data.get("augment_api",0) == Cards.Packs.API:
@@ -420,7 +422,13 @@ func render() -> void:
 		if room.get("host_seat", room.members[0].seat) == room.seat:
 			if room.members.size() < 4:
 				button(left,"添加人机",func(): request("add_bot",{"code":room.code,"rev":int(room.rev)}))
-			var start := button(left,"开始五局对战",func(): request("start",{"code":room.code,"rev":int(room.rev)}))
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation",16)
+			left.add_child(row)
+			if data.get("character_api",0)==1:
+				character_switch(row,characters_for_room==room.code,func(on): characters_for_room=room.code if on else "")
+			var start := button(row,"开始五局对战",func(): request("start",{"code":room.code,"rev":int(room.rev),"characters":characters_for_room==room.code}))
+			start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			start.disabled = room.members.size()!=4
 			if Phone.active and not start.disabled: Ink.primary_button(start)
 		else:

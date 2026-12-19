@@ -187,6 +187,21 @@ def menu_cues():
         write_audio(folder / (name + ".wav"), voice)
 
 
+def drum_cue():
+    """A single short stroke with a skin attack and a resonant wooden shell."""
+    t = np.arange(round(SAMPLE_RATE * 0.52)) / SAMPLE_RATE
+    noise = np.random.default_rng(502).standard_normal(len(t))
+    attack = np.convolve(noise, np.hanning(12) / 6, "same") * np.exp(-115 * t)
+    phase = math.tau * (113 * t + 1.32 * (1 - np.exp(-56 * t)))
+    body = sum(
+        level * np.sin(partial * phase) * np.exp(-decay * t)
+        for partial, level, decay in [(1, 1, 11), (1.59, 0.51, 14), (2.14, 0.34, 21), (3.6, 0.18, 30)]
+    )
+    stroke = (body + 1.1 * attack) * (1 - np.exp(-t * 1600))
+    stroke *= np.minimum(1, (0.52 - t) / 0.09)
+    write_audio(HERE.parent / "client/assets/audio/drum.wav", np.column_stack((stroke, stroke)))
+
+
 def write_audio(destination, stereo):
     samples = (stereo * (10500 / np.max(abs(stereo)))).astype("<i2")
     with wave.open(str(destination), "wb") as file:
@@ -282,7 +297,7 @@ def find_ffmpeg():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("name", choices=[*MELODIES, "win", "menu"])
+    parser.add_argument("name", choices=[*MELODIES, "win", "menu", "drum"])
     parser.add_argument("--ffmpeg")
     parser.add_argument(
         "--frames-dir",
@@ -296,6 +311,8 @@ if __name__ == "__main__":
         win_chime()
     elif opt.name == "menu":
         menu_cues()
+    elif opt.name == "drum":
+        drum_cue()
     elif opt.poster_only:
         poster(opt.name, opt.ffmpeg or find_ffmpeg(), frames)
     else:

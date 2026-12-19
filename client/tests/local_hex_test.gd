@@ -15,6 +15,7 @@ func _initialize() -> void:
 	_cancel_and_resume()
 	_play_five(219)
 	_play_five(580)
+	_play_five(701,3)
 	print("Offline five-hand matches: %d failures." % failures)
 	quit(1 if failures else 0)
 
@@ -75,21 +76,28 @@ static func action_for(g: Dictionary) -> Dictionary:
 			return {"op":"supplement","value":0}
 	return {}
 
-func _play_five(seed_value: int) -> void:
+func _play_five(seed_value: int, role := 0) -> void:
 	var db := Store.new(":memory:")
 	var state := Hex.LocalState.new()
 	state.game.multiplayer_names = Hex.NAMES
 	state.game.rng.seed = seed_value
-	state.draft()
+	if role:
+		state.stage = "characters"
+		check(state.move(0,{"op":"character","value":role}),"choose human character")
+	else:
+		state.draft()
 	state.run_bots(Hex.BOTS)
+	var roster := state.game.characters.duplicate()
 	check(db.save_hex("fixture",0,state.save()),"seed a repeatable first deal")
 	var session := Hex.new(db)
 	check(session.load_room() and session.enter(),"load saved choice")
 	var picks := []
 	var saw_bots := false
+	var used := []
 	var resumed := false
 	for step in range(600):
 		var g: Dictionary = session.room.game
+		if role: check(g.characters==roster and roster[0]==role,"same roster after every checkpoint")
 		if g.stage == "finished":
 			break
 		check(db.profile().points == 0 and db.profile().matches == 0,"no credit before the fifth finish")
@@ -120,6 +128,11 @@ func _play_five(seed_value: int) -> void:
 				check(session.room.game == saved,"restore all decisions without replaying past moves")
 				resumed = true
 		var action := action_for(g)
+		if role and not g.get("technique",{}).get("groups",[]).is_empty():
+			var row: Dictionary = g.technique.groups[0]
+			check(g.number not in used,"local checkpoint spends one activation")
+			action = {"op":"technique","value":row.choices[0][0],"extra":row.choices[0][1],"tiles":row.tiles}
+			used.append(g.number)
 		var rev: int = session.room.rev
 		if action.is_empty() or not session.play(action,rev):
 			check(false,"seed %d step %d blocked on %s: %s" % [seed_value,step,action,session.error])
@@ -133,7 +146,9 @@ func _play_five(seed_value: int) -> void:
 	check(not session.end_early(),"finished match cannot be settled again")
 	check(session.load_room() and not session.room.has("resume_hand"),"fresh room after finish")
 	var row: Dictionary = db.records(1)[0]
+	if role: check(used.size()>=2,"uses reset after a hand")
 	for i in range(5):
+		if role: check(PackedInt32Array(row.history[i].characters)==PackedInt32Array(roster),"local history keeps roster")
 		check(row.history[i].cards[0].size() == mini(3,i+1),"historical card pools are frozen")
 		check(PackedInt32Array(row.history[i].delta) == PackedInt32Array(final.history[i].delta),"save every transfer")
 	print("Offline seed ",seed_value," → ",final.scores)

@@ -27,6 +27,9 @@ static func view(g, seat: int) -> Dictionary:
 			if g.listening(seat):
 				return {"withdraw":true} if can_withdraw(g,seat) else {}
 			var result := {}
+			var technique: Dictionary = g.Technique.context(g,seat)
+			if not technique.is_empty():
+				result.technique = technique
 			for card in g.cards_for(seat):
 				var notice := Effects.claim_notice(g,seat,card)
 				if not notice.is_empty() and (not result.has("claim_notice") or Cards.has(card,"self_draw_only")):
@@ -73,6 +76,7 @@ static func risk(g, seat: int) -> Dictionary:
 	var p: Dictionary = g.powers[seat]
 	var result := {"card":card,"warning":false,"checked":[],"danger":[],"remaining":0,"guard":0,
 		"inspect":paid,"charges":0,"inspected":p.inspected.duplicate()}
+	var legal := playable(g,seat)
 	if paid:
 		result.charges = Effects.counter(p,paid,Cards.trait_for(paid,"inspect").name)
 	if e.get("mode")=="probe":
@@ -80,10 +84,15 @@ static func risk(g, seat: int) -> Dictionary:
 		result.remaining = e.count-p.probes.size()
 	if e.get("mode")=="reveal":
 		result.guard = e.get("limit",0)-Effects.spent(p,card,e)
+		var reserved: int = g.Technique.protected_face(g,seat)
+		if reserved>=0:
+			result.protected_face = reserved
+			if legal.count(reserved)>legal.size()-(1 if g.double_draws.is_empty() else 2):
+				result.guard = 0
 	for face in p.inspected:
 		if face not in result.checked: result.checked.append(face)
 	var seen := {}
-	for tile in playable(g,seat):
+	for tile in legal:
 		if seen.has(tile) or (not card and not result.checked.has(tile)):
 			continue
 		seen[tile] = true
@@ -119,6 +128,8 @@ static func _guard(g, seat: int, tiles: Array, declare: bool) -> bool:
 	if not e.has("limit") or Effects.spent(g.powers[seat],card,e)>=e.limit:
 		return false
 	if tiles.size()!=(1 if g.double_draws.is_empty() else 2) or not g._contains_tiles(playable(g,seat),tiles):
+		return false
+	if tiles.has(g.Technique.protected_face(g,seat)):
 		return false
 	if not Effects.dangerous(g,seat,tiles[0]):
 		return false
@@ -172,10 +183,13 @@ static func act(g, seat: int, op: String, value := -1, extra := -1, tiles := [],
 					Effects.consume(g.powers[seat],id,Cards.trait_for(id,"withdraw_listen"))
 					g.powers[seat].listening = false
 					g.powers[seat].listen_draw = -1
+					g.Technique.refresh(g,seat)
 					g.augment_triggered.emit(seat,id,Cards.CARDS[id].title+" · 撤听",[],[])
 					return true
 				return false
 			match op:
+				"technique":
+					return g.Technique.act(g,seat,value,extra,tiles)
 				"item":
 					return Edits.apply(g,seat,card,false,value,tiles,extra)
 				"probe":

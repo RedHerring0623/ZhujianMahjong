@@ -7,6 +7,7 @@ const ListenPicker = preload("res://ui/listen_picker.gd")
 var waiting_self_win := false
 const ItemBar = preload("res://ui/item_bar.gd")
 const Decision = preload("res://ui/augment_decision.gd")
+const SkillPicker = preload("res://ui/technique_picker.gd")
 var decisions := {}
 var item_bar: ItemBar
 const Round = preload("res://game/round.gd")
@@ -82,6 +83,9 @@ func _layout_phone() -> void:
 		_refresh()
 
 func _back() -> void:
+	if controls.has_node("TechniquePicker"):
+		controls.get_node("TechniquePicker").close()
+		return
 	if fans_open:
 		book._close(rules_open)
 		return
@@ -147,6 +151,17 @@ func _connect_round(round_state: Round) -> void:
 	round_state.tiles_drawn.connect(_on_draw)
 	round_state.meld_formed.connect(_on_meld)
 	round_state.augment_triggered.connect(_on_augment)
+	round_state.technique_used.connect(_on_technique)
+	round_state.technique_resolved.connect(_on_resolution)
+
+func _on_resolution(seat: int, caption: String, faces: Array) -> void:
+	motion.show_technique(0,game.technique_for(seat).kind,caption,[],[],faces)
+	_capture_frame()
+
+func _on_technique(seat: int, caption: String, before: Array, after: Array) -> void:
+	var status := Round.Technique.status(game,seat,0)
+	motion.show_technique(0,status.kind,caption,before if seat==0 else [],after if seat==0 else [],status.faces)
+	_capture_frame()
 
 func _on_augment(seat: int, id: int, caption: String, before: Array, after: Array) -> void:
 	motion.show_augment(id, caption if seat == 0 else SEATS[seat] + " · " + caption,
@@ -366,7 +381,19 @@ func _open_listen(choices: Array) -> void:
 	picker.start(view,choices,_right_draws(),font,_play_listen_tiles.bind(true))
 	_set_hover(-1)
 
+func _skill() -> void:
+	SkillPicker.open(controls,Round.Technique.status(game,0,0),decisions.get("technique",{}),0,true,_decision)
+
 func _decision(cmd: Dictionary) -> void:
+	if cmd.op=="technique" and not cmd.tiles.is_empty():
+		var record := _record_discard.bind(_discard_sources(cmd.tiles),false)
+		game.tiles_discarded.connect(record,CONNECT_ONE_SHOT)
+		if Round.Decisions.act(game,0,cmd.op,cmd.value,cmd.extra,cmd.tiles):
+			pair_selection.clear()
+			_refresh()
+		else:
+			game.tiles_discarded.disconnect(record)
+		return
 	if cmd.op=="guard":
 		_play_listen_tiles(cmd.tiles,cmd.get("value",0)==1,true)
 		return
@@ -377,7 +404,17 @@ func _decision(cmd: Dictionary) -> void:
 		pair_selection.clear()
 		_refresh()
 
-func _play_listen_tiles(tiles: Array, declare: bool, guard := false) -> void:
+# Record at the discard signal, before any passive response goes on the queue.
+func _record_discard(seat: int, tiles: Array, sources: Array, locked: bool) -> void:
+	var n: int = game.rivers[seat].size()
+	var companion := {}
+	var visible_hand := game.can_see_hand(0,seat)
+	if tiles.size()==2:
+		companion = {"tile":tiles[1],"source":sources[1],"target":Layout.river_slot(seat,n-1,n),"from_player":visible_hand,"locked":false}
+	motion.discard(tiles[0],sources[0],Layout.river_slot(seat,n-tiles.size(),n),visible_hand,locked,companion)
+	_capture_frame()
+
+func _discard_sources(tiles: Array) -> Array:
 	var values := _hand_values()
 	var sources := []
 	for tile in tiles:
@@ -387,18 +424,23 @@ func _play_listen_tiles(tiles: Array, declare: bool, guard := false) -> void:
 			values[i] = -1
 		else:
 			sources.append(Layout.bench_slot(maxi(0,game.bench.find(tile))))
+	return sources
+
+func _play_listen_tiles(tiles: Array, declare: bool, guard := false) -> void:
+	var sources := _discard_sources(tiles)
 	if tiles.size() == 1:
 		_play_discard(tiles[0],sources[0],false,declare,guard)
 	else:
 		_play_pair(tiles.duplicate(),sources,declare,guard)
 
 func _play_discard(tile: int, source: Rect2, locked_copy := false, declare := false, guard := false) -> void:
+	var record := _record_discard.bind([source],locked_copy)
+	game.tiles_discarded.connect(record,CONNECT_ONE_SHOT)
 	var ok := Round.Decisions.act(game,0,"guard",int(declare),-1,[tile]) if guard else (game.declare_listen(0,[tile]) if declare else game.discard(tile,-1,locked_copy))
 	if ok:
-		var count: int = game.rivers[game.turn].size()
-		motion.discard(tile, source, Layout.river_slot(game.turn, count - 1, count), game.can_see_hand(0, game.turn), locked_copy)
-		_capture_frame()
 		_refresh()
+	else:
+		game.tiles_discarded.disconnect(record)
 
 func _update_pair_submit() -> void:
 	pair_submit.text = "打出两张（%d/2）" % pair_selection.size()
@@ -415,17 +457,13 @@ func _discard_pair() -> void:
 	_play_pair(tiles, sources)
 
 func _play_pair(tiles: Array, sources: Array, declare := false, guard := false) -> void:
+	var record := _record_discard.bind(sources,false)
+	game.tiles_discarded.connect(record,CONNECT_ONE_SHOT)
 	var ok := Round.Decisions.act(game,0,"guard",int(declare),-1,tiles) if guard else (game.declare_listen(0,tiles) if declare else game.discard_pair(tiles))
 	if not ok:
+		game.tiles_discarded.disconnect(record)
 		return
 	pair_selection.clear()
-	var seat := game.turn
-	var count: int = game.rivers[seat].size()
-	var visible_hand := game.can_see_hand(0, seat)
-	var companion := {"tile":tiles[1], "source":sources[1], "target":Layout.river_slot(seat,count-1,count),
-		"from_player":visible_hand, "locked":false}
-	motion.discard(tiles[0], sources[0], Layout.river_slot(seat,count-2,count), visible_hand, false, companion)
-	_capture_frame()
 	_refresh()
 
 func _request_win(choice := {"kind":"win"}) -> void:
@@ -646,6 +684,9 @@ func _refresh() -> void:
 		var choices := game.listen_discards(0)
 		decisions.listen_discards = choices
 		decisions.win = game.can_self_win()
+		var skill := Round.Technique.status(game,0,0)
+		if not skill.is_empty():
+			actions.append([skill.name+(" · "+SkillPicker.remaining(skill) if skill.used else ""),_skill,false,[]])
 		for entry in Decision.actions(controls,decisions,_decision):
 			actions.append([entry[0],entry[1],false,[]])
 		if not choices.is_empty():

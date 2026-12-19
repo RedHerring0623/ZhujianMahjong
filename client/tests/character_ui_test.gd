@@ -1,0 +1,256 @@
+extends "res://tests/fixtures/augment_cases.gd"
+
+const Room = preload("res://local_room.tscn")
+const Store = preload("res://game/local_store.gd")
+const Hex = preload("res://game/local_hex.gd")
+const Board = preload("res://ui/online_board.gd")
+const Phone = preload("res://ui/phone.gd")
+const WAIT := [0,1,2,6,7,8,12,14,19,20,21,27,27,29]
+var page
+var db := Store.new(":memory:")
+var sent := []
+
+class Lobby extends "res://ui/online.gd":
+	var transmitted := []
+
+	func _restore_login() -> void:
+		pass
+
+	func request(route: String, payload := {}) -> void:
+		transmitted.append([route,payload])
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _capture(label: String) -> void:
+	await process_frame
+	if DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--captures"): return
+	await RenderingServer.frame_post_draw
+	var dir := ProjectSettings.globalize_path("res://../build/character-qa/")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var suffix := "-phone" if Phone.active else ""
+	check(root.get_texture().get_image().save_png(dir+label+suffix+".png")==OK,"save "+label)
+
+func _join() -> void:
+	var until := Time.get_ticks_msec()+15000
+	while page.worker!=null and Time.get_ticks_msec()<until:
+		await process_frame
+	check(page.worker==null and not page.has_node("PhoneDialog"),"worker accepted selection")
+
+func _run() -> void:
+	page = Room.instantiate()
+	page.store = db
+	root.add_child(page)
+	var toggle: Button = page.panel.get_node("CharacterSwitch")
+	check(not toggle.button_pressed,"off by default")
+	toggle.button_pressed = true
+	await _capture("lobby")
+	page._enter()
+	await _join()
+	var board: Board = page.board
+	check(board.g.stage=="characters" and board.gallery.cards.size()==4,"four portraits")
+	await _capture("gallery")
+	board.gallery.cards[1].pressed.emit()
+	board.update_room(board.room.duplicate(true))
+	check(board.gallery.selected==1 and not board.gallery.pending,"same poll retains preview")
+	page._reload()
+	check(page.session.room.choosing_character and page.session.room.resume_hand==1,"resume first choice")
+	page._enter()
+	await _join()
+	board = page.board
+	board.gallery.cards[4].pressed.emit()
+	board.gallery.confirm.pressed.emit()
+	await _join()
+	check(board.g.stage=="draft" and board.g.characters[0]==4 and board.g.ready==3,"human before bot draft")
+	await _capture("draft")
+	var roster: Array = board.g.characters.duplicate()
+	page._reload()
+	page._enter()
+	await _join()
+	board = page.board
+	check(board.g.characters==roster and board.draft_panel.characters==roster,"matched draft on resume")
+	page.free()
+	await process_frame
+	await _lobby()
+	await _board()
+	await _test_pack()
+	await process_frame
+	finish("Character room, tablet and desktop UI")
+
+func _lobby() -> void:
+	var online := Lobby.new()
+	root.add_child(online)
+	online.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var room := _room(_fixture(1),5)
+	room.erase("game")
+	room.status = "waiting"
+	room.host_seat = 0
+	online.data = {"user":{"name":"房主","points":0},"room":room,"friends":[],"challenges":[]}
+	online.render()
+	check(not online.page.find_child("CharacterSwitch",true,false),"legacy server has no unsupported option")
+	online.data.character_api = 1
+	online.render()
+	var toggle: Button = online.page.find_child("CharacterSwitch",true,false)
+	toggle.button_pressed = true
+	online.render()
+	await _capture("online")
+	toggle = online.page.find_child("CharacterSwitch",true,false)
+	check(toggle.button_pressed,"poll preserves host preference")
+	for b in online.page.find_children("*","Button",true,false):
+		if b.text=="开始五局对战": b.pressed.emit()
+	check(online.transmitted.back()==["start",{"code":room.code,"rev":5,"characters":true}],"character mode sent to server")
+	room.seat = 1
+	online.render()
+	check(not online.page.find_child("CharacterSwitch",true,false),"guest does not configure the match")
+	online.free()
+
+func _room(state: MatchState, rev: int) -> Dictionary:
+	var view := state.view(0)
+	view.input_rev = rev
+	var members := []
+	for name in Hex.NAMES:
+		members.append({"name":name,"is_bot":members.size()>0,"points":0,"seat":members.size()})
+	return JSON.parse_string(JSON.stringify({"code":"548325","seat":0,"members":members,"game":view,"rev":rev,"status":"playing"}))
+
+func _fixture(id: int) -> MatchState:
+	var state := MatchState.new()
+	var g := state.game
+	g.multiplayer_names = Hex.NAMES
+	g.characters = [1,2,3,4]
+	g.characters[id-1] = 1
+	g.characters[0] = id
+	g.rng.seed = 146
+	g.start_hand()
+	g.wildcard = 33
+	g.opening_draw = false
+	g.hands[0] = WAIT.duplicate() if id==4 else [0,1,2,3,4,5,11,12,21,23,26,29,31,31]
+	g.drawn = 29
+	g.rivers = [[4],[13],[3,6,1,18,24,31],[22,32,27,9,2]]
+	g.augment_pools = [[Cards.Id.GLUTTON],[Cards.Id.COPY],[Cards.Id.RECONSIDER],[Cards.Id.HEROIC]]
+	for seat in range(1,4):
+		var kind: String = g.technique_for(seat).kind
+		match kind:
+			"show_chow": g.powers[seat].technique={"kind":kind,"faces":[11,12],"at":2}
+			"guard_face": g.powers[seat].technique={"kind":kind,"faces":[13],"at":0}
+			"predict_wait":
+				g.powers[seat].technique={"kind":kind,"faces":[13,16],"truth":13}
+				g.powers[seat].listening = true
+	state.stage = "play"
+	state.events = [[],[],[],[]]
+	return state
+
+func _board() -> void:
+	var board := Board.new()
+	var host := Control.new()
+	root.add_child(host)
+	host.size = Phone.BASE
+	Phone.mount(host,func():pass,func():pass)
+	board.room = _room(_fixture(1),1)
+	board.play.connect(func(cmd):sent.append(cmd))
+	host.add_child(board)
+	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await _capture("table")
+	board.room.members[1].name = "春风又绿江南岸明月何时照我还"
+	var long_name := board._player_title(1)
+	check(long_name.begins_with("唐小满 · 春") and long_name.ends_with("…") and board.font.get_string_size(long_name,HORIZONTAL_ALIGNMENT_LEFT,-1,28).x<=264,"long character and player title fits the smallest score card")
+	board.room.members[1].name = Hex.NAMES[1]
+	board.motion.hovered_face = 4
+	check(board.hint().contains("五条"),"river preview uses numeric JSON faces")
+	board.motion.hovered_face = -1
+	var crowded := _fixture(1)
+	crowded.game.augment_pools[0] = [Cards.Id.PANDORA,Cards.Id.OPEN_HAND]
+	crowded.game.hands[2].append_array([3,4])
+	board.update_room(_room(crowded,2))
+	await _capture("revealed")
+	var top: Rect2 = board.controls.get_node("Skill2").get_rect()
+	for i in 15:
+		var slot := Board.Layout.revealed_slot(2,i,15)
+		check(not slot.intersects(top) and not slot.intersects(board.badges[2].get_rect()),"exposed top hand stays readable")
+	for i in 2:
+		check(not top.intersects(Board.Layout.bench_slot(i)),"reserve and portrait have independent hit areas")
+	check(not top.intersects(Board.Layout.river_slot(2,0,12)),"do not cover river")
+	board.controls.get_node("Skill3").pressed.emit()
+	var other = board.controls.get_node("TechniquePicker")
+	check(other.groups.is_empty() and not other.status.has("truth"),"opponent can inspect rules, never a private prompt")
+	await _capture("inspect")
+	check(board.cancel_action() and sent.is_empty(),"cancel info")
+	for id in [1,2,3,4]:
+		var state := _fixture(id)
+		board.update_room(_room(state,id*3))
+		var badge = board.controls.get_node("Skill0")
+		check(badge.can_play,"skill ready "+str(id))
+		badge.pressed.emit()
+		var panel = board.controls.get_node("TechniquePicker")
+		check(panel.confirm.disabled,"must select first")
+		var index: int = 10 if id==1 else state.game.hands[0].find(29)
+		panel.choices.get_node("Hand%d"%index).pressed.emit()
+		var picks: Array = [[22],[12,11],[31],[13,16]][id-1]
+		for face in picks:
+			panel.choices.get_node("Face%d"%face).pressed.emit()
+		check(not panel.confirm.disabled,"complete choice")
+		board.update_room(board.room.duplicate(true))
+		check(board.controls.get_node("TechniquePicker")==panel,"repeat poll retains choice")
+		await _capture("skill%d"%id)
+		check(board.cancel_action() and sent.is_empty(),"cancel before using")
+		badge.pressed.emit()
+		panel = board.controls.get_node("TechniquePicker")
+		panel.choices.get_node("Hand%d"%index).pressed.emit()
+		for face in picks:
+			panel.choices.get_node("Face%d"%face).pressed.emit()
+		panel.confirm.pressed.emit()
+		var cmd: Dictionary = sent.pop_back()
+		check(cmd.op=="technique" and state.move(0,JSON.parse_string(JSON.stringify(cmd))),"server accepts choice")
+		for event in state.events[0]: event.rev=id*3+1
+		board.update_room(_room(state,id*3+1))
+		check(board.motion.queue.back().kind==board.motion.Kind.TECHNIQUE,"queued with ordinary animation")
+		while not board.motion.actions_ready():
+			if board.motion.kind()==board.motion.Kind.TECHNIQUE:
+				check(board.motion.queue.front().skill==state.game.technique_for(0).kind,"motion uses the public ability")
+				board._process(0.3)
+				await _capture("replay" if id==1 else "replay%d"%id)
+			board._process(5.0)
+		check(board.g.techniques[0].used and not board.controls.get_node("Skill0").can_play,"spent after playback")
+		if id==4:
+			await _capture("listening")
+			state.events = [[],[],[],[]]
+			state.game.wall = [8,9,10,13]
+			state.game._draw(0)
+			check(state.move(0,{"op":"win"}),"commit predicted self-draw")
+			state.advance()
+			for event in state.events[0]: event.rev=14
+			board.update_room(_room(state,14))
+			check(board.motion.queue.back().kind==board.motion.Kind.TECHNIQUE and board.settlement==null,"prediction is revealed before settlement")
+			while not board.motion.actions_ready():
+				if board.motion.kind()==board.motion.Kind.TECHNIQUE:
+					board._process(0.3)
+					await _capture("seal")
+				board._process(5.0)
+			check(board.settlement!=null and board.settlement.game.winning_score.details.get("揭底")==8,"settlement includes the predicted tile")
+			check(board.settlement.seat_titles[0].contains("白砚生") and board.settlement.seat_titles[0].contains(Hex.NAMES[0]),"match winner keeps both their character and player name")
+			board.settlement.finish()
+			await _capture("settlement")
+	host.free()
+
+func _test_pack() -> void:
+	var table = preload("res://table.tscn").instantiate()
+	table.store = db
+	root.add_child(table)
+	var id := add_pack_card("announce",[{"on":"before_discard","action":"technique","kind":"predict_wait","name":"出题","value":5}])
+	table._start_test(id)
+	var g: Round = table.game
+	g.hands[0] = WAIT.duplicate()
+	g.turn = 0
+	g.phase = Round.Phase.DISCARD
+	g.wildcard = 33
+	g.drawn = 29
+	table.motion.reset()
+	table._refresh()
+	table._skill()
+	var picker = table.controls.get_node("TechniquePicker")
+	picker.choices.get_node("Hand13").pressed.emit()
+	picker.choices.get_node("Face13").pressed.emit()
+	picker.choices.get_node("Face16").pressed.emit()
+	picker.confirm.pressed.emit()
+	check(g.listening(0) and g.Technique.bonus(g,0,13)==5,"mod card uses shared skill controls")
+	check(table.motion.queue.map(func(event):return event.kind)==[Board.Motion.Kind.DISCARD,Board.Motion.Kind.TECHNIQUE],"trial discard before activation")
+	table.free()

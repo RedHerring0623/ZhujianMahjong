@@ -188,13 +188,17 @@ func _detail(row: Dictionary) -> void:
 				assigned.append(Tiles.title(int(face)))
 			_line(lines,"癞子%s作%s" % [Tiles.title(int(hand.wildcard)),"、".join(assigned)],Art.DIM)
 	if row.mode == Store.HEX:
-		_line(lines,"本局海克斯",Ink.GOLD,29)
+		_line(lines,"角色与海克斯" if hand.has("characters") else "本局海克斯",Ink.GOLD,29)
 		for i in range(4):
 			var titles := PackedStringArray()
 			for id in hand.cards[i]:
 				var fallback: String = Cards.CARDS.get(int(id),{}).get("title","已移除的扩展")
 				titles.append(hand.get("card_titles",{}).get(str(int(id)),fallback))
-			_line(lines,names[i]+"　·　"+"、".join(titles),Art.IVORY)
+			var owner: String = names[i]
+			if hand.has("characters"):
+				var hero: Dictionary = Hex.MatchState.Round.Characters.ROSTER.get(int(hand.characters[i]),{})
+				owner += " · "+hero.get("name","未知角色")
+			_line(lines,owner+"　·　"+"、".join(titles),Art.IVORY)
 
 func _line(lines: VBoxContainer, text: String, ink: Color, pt := 23) -> void:
 	var item := label(lines,text,pt,ink)

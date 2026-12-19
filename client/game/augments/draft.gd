@@ -77,10 +77,10 @@ static func initial(g, offers := []) -> Dictionary:
 	return {"plan":[],"seen":seen,"reserve":[[],[],[],[]],"spent":[[],[],[],[]],
 		"extra":[0,0,0,0],"trades":[{},{},{},{}]}
 
-static func _pool(ids: Array, tier: int, owned: Array, stacked: bool) -> Array:
+static func _pool(ids: Array, tier: int, owned: Array, stacked: bool, character := {}) -> Array:
 	var pool := []
 	for id in ids:
-		if Cards.CARDS[id].tier==tier and (not stacked or Cards.can_add(owned,id)):
+		if Cards.CARDS[id].tier==tier and (not stacked or Cards.can_add(owned,id,character)):
 			pool.append(id)
 	return pool
 
@@ -110,7 +110,7 @@ static func deal(g, ids: Array, stacked: bool, state: Dictionary) -> Array:
 	for candidate in [tier,(tier+1)%3,(tier+2)%3]:
 		pools.clear()
 		for seat in 4:
-			pools.append(_pool(ids,candidate,g.cards_for(seat),stacked))
+			pools.append(_pool(ids,candidate,g.cards_for(seat),stacked,g.character_profile(seat)))
 		if pools.all(func(p): return p.size()>SLOTS):
 			state.plan[round_index] = candidate
 			break
@@ -148,7 +148,7 @@ static func reroll(g, ids: Array, stacked: bool, state: Dictionary, seat: int, c
 	if queue.is_empty():
 		# Legacy drafts and custom tiers with just four or five legal cards.
 		var tier: int = Cards.CARDS[choices[slot]].tier
-		var pool := _pool(ids,tier,g.cards_for(seat),stacked)
+		var pool := _pool(ids,tier,g.cards_for(seat),stacked,g.character_profile(seat))
 		for card in choices:
 			pool.erase(card)
 		if pool.is_empty():
@@ -181,7 +181,7 @@ static func between(g, ids: Array, state: Dictionary, total: int) -> void:
 			if old==owner: continue
 			var keep := cards.duplicate()
 			keep.erase(old)
-			var pool := _pool(ids,Cards.CARDS[old].tier,keep,true)
+			var pool := _pool(ids,Cards.CARDS[old].tier,keep,true,g.character_profile(seat))
 			pool = pool.filter(func(id): return id!=old and not Cards.has(id,"extra_reroll") and not Cards.has(id,"redraft"))
 			if pool.size()<SLOTS: continue
 			var private_rng := RandomNumberGenerator.new()
@@ -214,7 +214,7 @@ static func trade_card(g, state: Dictionary, seat: int, op: String, value: int) 
 	var old: int = view.target
 	var keep := owned.duplicate()
 	keep.erase(old)
-	if not owned.has(old) or old==view.owner or Cards.CARDS[value].tier!=Cards.CARDS[old].tier or not Cards.can_add(keep,value):
+	if not owned.has(old) or old==view.owner or Cards.CARDS[value].tier!=Cards.CARDS[old].tier or not Cards.can_add(keep,value,g.character_profile(seat)):
 		return false
 	owned[owned.find(old)] = value
 	var p: Dictionary = g.powers[seat]

@@ -160,7 +160,7 @@ def dashboard(db, uid, modset=""):
                 # Older saved views carry the same public picks on each owner's board.
                 game["seat_cards"] = [v["cards"] if "cards" in v else [v["card"]] for v in views]
             info["game"] = game
-    return {"user":user,"friends":friends,"challenges":challenges,"room":info,"augment_api":1}
+    return {"user":user,"friends":friends,"challenges":challenges,"room":info,"augment_api":1,"character_api":1}
 
 
 def require_modset(required, body):
@@ -255,7 +255,11 @@ def room_action(db, uid, route, body):
     if route == "start":
         if status != "waiting" or len(players)!=4 or host["uid"]!=uid:
             raise Rejected("需坐满四人，由首位玩家开局")
-        result = engine.run({"names":[p["name"] for p in players],"bots":bots,"modset":room["modset"]})
+        characters = body.get("characters", False)
+        if type(characters) is not bool:
+            raise Rejected("角色模式设置无效")
+        result = engine.run({"names":[p["name"] for p in players],"bots":bots,"modset":room["modset"],
+                             "characters":characters})
         db.execute("DELETE FROM challenges WHERE code=?", (code,))
     elif route == "move" and status == "playing":
         action = body.get("action")
@@ -294,7 +298,7 @@ def room_action(db, uid, route, body):
             if prior == current:
                 oldest = prior_rev
         # Retain brief gaps between polls without invalidating an independent decision.
-        view["events"] = (backlog + recent)[-max(32,len(recent)):] if view["stage"] != "draft" else []
+        view["events"] = (backlog + recent)[-max(32,len(recent)):] if view["stage"] not in ("characters","draft") else []
         view["input_rev"] = oldest
     finished = result["stage"]=="finished"
     db.execute("UPDATE rooms SET state=?, views=?, rev=rev+1,status=? WHERE code=?",

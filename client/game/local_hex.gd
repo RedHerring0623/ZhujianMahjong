@@ -37,7 +37,9 @@ func load_room() -> bool:
 		var state := _restore()
 		if state == null:
 			return false
-		lobby.resume_hand = state.game.number + int(state.stage == "draft")
+		lobby.resume_hand = state.game.number + int(state.stage in ["characters","draft"])
+		lobby.choosing_character = state.stage=="characters"
+		lobby.character = state.game.characters[0]
 		lobby.completed = state.history.size()
 		lobby.pending_points = state.game.scores[0]
 		lobby.between = state.stage == "between"
@@ -54,12 +56,12 @@ func _restore() -> LocalState:
 	var state := LocalState.new()
 	state.viewers = [0]
 	if not _saved.is_empty():
-		if not state.restore(_saved.state) or state.total_hands != 5 or state.stage not in ["draft","play","between"]:
+		if not state.restore(_saved.state) or state.total_hands != 5 or state.stage not in ["characters","draft","play","between"]:
 			_fail(state.restore_error if not state.restore_error.is_empty() else "无法读取本地牌局。已保留原存档，请检查游戏版本。")
 			return null
 	return state
 
-func enter() -> bool:
+func enter(enable_characters := false) -> bool:
 	error = ""
 	if room.get("status") != "waiting":
 		return _fail("请先返回人机房间。")
@@ -69,7 +71,7 @@ func enter() -> bool:
 	if not _saved.is_empty():
 		_show(state,null,_saved.rev,room.members[0].points)
 		return true
-	state.start(NAMES)
+	state.start(NAMES,enable_characters)
 	return _advance(state)
 
 func play(action: Dictionary, rev: int) -> bool:
