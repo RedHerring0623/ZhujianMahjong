@@ -23,7 +23,9 @@ var data := {}
 var registering := false
 var board: Board
 var end_button: Button
-var landscape := Summit.new()
+const Scenery = preload("res://ui/teahouse/scenery.gd")
+const Login = preload("res://ui/teahouse/login.gd")
+var landscape := Scenery.new()
 var phone_panels: Array[Rect2] = []
 
 func _ready() -> void:
@@ -142,25 +144,19 @@ func _toggle_registration() -> void:
 	render()
 
 func _draw() -> void:
+	if data.is_empty():
+		return
 	if Phone.active:
 		if is_instance_valid(board):
 			draw_rect(Phone.screen,Ink.SHADE)
 			return
-		if not data.is_empty():
-			draw_rect(Phone.screen,Color("#032126c7"))
+		draw_rect(Phone.screen,Color("#032126c7"))
 		draw_set_transform(page.position)
-		if data.is_empty():
-			Ink.panel(self,phone_panels[0])
-			Ink.rule(self,Vector2(phone_panels[0].get_center().x,204),322,Ink.LINE)
-		else:
-			Ink.panel(self,phone_panels[1])
-			Ink.panel(self,phone_panels[2])
+		Ink.panel(self,phone_panels[1])
+		Ink.panel(self,phone_panels[2])
 		return
 	if is_instance_valid(board):
 		draw_rect(Rect2(Vector2.ZERO,size),Ink.SHADE)
-	elif data.is_empty():
-		Ink.panel(self,Rect2(66,95,582,710))
-		Ink.rule(self,Vector2(357,191),241,Ink.LINE)
 	else:
 		draw_rect(Rect2(Vector2.ZERO,size),Color("#032126c7"))
 		Ink.panel(self,Rect2(46,126,665,724))
@@ -347,44 +343,22 @@ func render() -> void:
 		away.custom_minimum_size.y = 35
 		place(away,1268,861,120,35)
 		return
+	landscape.scene = Scenery.GATE if data.is_empty() else Scenery.HALL
+	if data.is_empty():
+		var login := Login.new()
+		page.add_child(login)
+		login.setup(self)
+		return
 	var mast := label(page,"竹间麻将·联机对战",32,Ink.PAPER)
 	mast.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var back := button(page,"返回主菜单",_back if Phone.active else _menu)
-	place(mast,110 if data.is_empty() else 75,118 if data.is_empty() else 39,320,60)
-	place(back,460 if data.is_empty() else 1198,124 if data.is_empty() else 45,147,48)
+	place(mast,75,39,320,60)
+	place(back,1198,45,147,48)
 	if Phone.active:
-		var area := phone_panels[0] if data.is_empty() else Phone.bounds()
-		var y := 102 if data.is_empty() else 24
-		place(mast,area.position.x+48,y,418,79)
-		place(back,area.end.x-248,y,200,79)
-		if registering:
-			back.text = "返回登录"
+		var area := Phone.bounds()
+		place(mast,area.position.x+48,24,418,79)
+		place(back,area.end.x-248,24,200,79)
 		mast.add_theme_font_size_override("font_size",37)
-	if data.is_empty():
-		var box := column(int(phone_panels[0].position.x)+48,222 if registering else 252,650,563) if Phone.active else column(115,219 if registering else 250,484,546)
-		box.add_theme_constant_override("separation",22 if Phone.active else 16)
-		label(box,"邀请码注册" if registering else "登录牌桌",36,Ink.GOLD)
-		input_row(box,"用户名",account,func(v): account=v)
-		input_row(box,"密码",secret,func(v): secret=v,true)
-		if registering:
-			input_row(box,"一次性邀请码",invite,func(v): invite=v)
-		if not Phone.active and ClassDB.class_exists(LOGIN_STORE):
-			var remember := CheckBox.new()
-			remember.text = "在这台电脑上记住用户名和密码"
-			remember.add_theme_font_size_override("font_size",18)
-			for state in ["normal","hover","pressed","hover_pressed"]:
-				remember.add_theme_stylebox_override(state,StyleBoxEmpty.new())
-			remember.add_theme_icon_override("unchecked",preload("res://assets/ink/unchecked.svg"))
-			remember.add_theme_icon_override("checked",preload("res://assets/ink/checked.svg"))
-			remember.button_pressed = remember_login
-			remember.toggled.connect(_toggle_remember.bind(remember))
-			box.add_child(remember)
-		var enter := button(box,"注册并登录" if registering else "登录",func():
-			request("register" if registering else "login",{"name":account,"password":secret,"invite":invite}))
-		Ink.primary_button(enter)
-		if not (Phone.active and registering):
-			button(box,"返回登录" if registering else "使用邀请码注册",_toggle_registration)
-		return
 	var left := _phone_column(1) if Phone.active else column(76,155,610,680)
 	var right := _phone_column(2) if Phone.active else column(763,155,592,680)
 	label(left,"%s   ·   %d 积分" % [data.user.name,data.user.points],29,Art.GOLD)
