@@ -25,6 +25,10 @@ var board: Board
 var end_button: Button
 const Scenery = preload("res://ui/teahouse/scenery.gd")
 const Login = preload("res://ui/teahouse/login.gd")
+const Hub = preload("res://ui/teahouse/hub.gd")
+const Wire = preload("res://ui/teahouse/wire.gd")
+var wire: Wire
+var hub: Hub
 var landscape := Scenery.new()
 var phone_panels: Array[Rect2] = []
 
@@ -71,6 +75,8 @@ func _layout_phone() -> void:
 		place(end_button,Phone.bounds().end.x-168,9,141,72)
 		board.refresh()
 	else:
+		if is_instance_valid(hub):
+			clear_page()
 		render()
 
 func _place_phone_notice(room) -> void:
@@ -88,7 +94,10 @@ func _place_phone_notice(room) -> void:
 func _process(_delta: float) -> void:
 	# Android keyboards have different heights in landscape. Pan only the form,
 	# keeping its logical coordinates and the current focus/selection intact.
-	if is_instance_valid(board):
+	var target: Control = page
+	if is_instance_valid(hub) and is_instance_valid(hub.layer):
+		target = hub.layer
+	elif is_instance_valid(board):
 		return
 	var shift := 0.0
 	var keyboard := DisplayServer.virtual_keyboard_get_height()
@@ -97,15 +106,22 @@ func _process(_delta: float) -> void:
 		var to_pixels := get_viewport().get_screen_transform()*field.get_global_transform_with_canvas()
 		var bottom := (to_pixels*Vector2(0,field.size.y+26)).y
 		var top := DisplayServer.window_get_size().y-keyboard
-		shift = minf(0,page.position.y+(top-bottom)/to_pixels.y.y)
-	if absf(shift-page.position.y)>0.5:
-		page.position.y = shift
+		shift = minf(0,target.position.y+(top-bottom)/to_pixels.y.y)
+	if absf(shift-target.position.y)>0.5:
+		target.position.y = shift
 		queue_redraw()
 
 func _menu() -> void:
 	get_tree().change_scene_to_file("res://menu.tscn")
 
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not Phone.active and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
+		if is_instance_valid(hub) and hub.back():
+			get_viewport().set_input_as_handled()
+
 func _back() -> void:
+	if is_instance_valid(hub) and hub.back():
+		return
 	if is_instance_valid(board):
 		if not board.cancel_action():
 			_table_menu()
@@ -119,6 +135,8 @@ func _back() -> void:
 func _table_menu() -> void:
 	Phone.close_dialog(board)
 	var actions := [["暂离牌桌",_menu]]
+	if is_instance_valid(hub):
+		actions.push_front(["聊天",hub.open_chat.bind({})])
 	if board.room.get("can_end_match",false):
 		actions.append(["提前结束对局",_confirm_end])
 	Phone.dialog(self,"牌桌菜单","暂离会保留座位，重新登录就可以回来。",actions,"继续对局")
@@ -144,7 +162,7 @@ func _toggle_registration() -> void:
 	render()
 
 func _draw() -> void:
-	if data.is_empty():
+	if data.is_empty() or is_instance_valid(hub):
 		return
 	if Phone.active:
 		if is_instance_valid(board):
@@ -184,8 +202,10 @@ func request(route: String, payload := {}) -> void:
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	if not token.is_empty():
 		headers.append("Authorization: Bearer "+token)
+		payload = payload.duplicate()
+		if data.get("lobby_api",0)==1:
+			payload.lobby_api = 1
 		if not Cards.signature.is_empty():
-			payload = payload.duplicate()
 			payload.modset = Cards.signature
 	pending = route
 	if route in ["login","register"]:
@@ -211,6 +231,9 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 		return
 	if status != 200:
 		notice.text = reply.get("error","请求失败")
+		if is_instance_valid(hub) and status!=401:
+			hub.on_error(route,status,notice.text)
+			notice.text = ""
 		if status == 401 and not token.is_empty():
 			token = ""
 			data = {}
@@ -243,6 +266,9 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 			render()
 			if previous is Dictionary and previous.get("status") == "playing" and room_returned_to_waiting(previous.code):
 				notice.text = "扩展房已提前结束，不计账户积分。" if previous.has("modset") else "房主已提前结束对局，已完成的局已结算。"
+		if is_instance_valid(hub) and route!="state":
+			notice.text = ""
+			hub.on_success(route)
 		if route == "state" and is_instance_valid(board):
 			board.retry_unconfirmed_pick()
 
@@ -257,6 +283,13 @@ func clear_page() -> void:
 		page.remove_child(n)
 		n.queue_free()
 	board = null
+	hub = null
+
+func _mount_hub(on_board: bool) -> void:
+	hub = Hub.new()
+	page.add_child(hub)
+	hub.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hub.setup(self,wire,on_board)
 
 func input_row(parent: Control, title: String, value: String, update: Callable, hide := false) -> LineEdit:
 	if Phone.active:
@@ -305,11 +338,26 @@ func column(x: int,y: int,w: int,h: int) -> VBoxContainer:
 
 func render() -> void:
 	var room = data.get("room")
+	var modern: bool = data.get("lobby_api",0)==1
+	if modern and not is_instance_valid(wire):
+		wire = Wire.new()
+		wire.session = self
+		add_child(wire)
+	elif not modern and is_instance_valid(wire):
+		remove_child(wire)
+		wire.queue_free()
+		wire = null
 	if Phone.active:
 		_place_phone_notice(room)
 	if room != null and room.has("game") and board != null:
 		board.update_room(room)
 		end_button.visible = Phone.active or room.get("can_end_match",false)
+		if is_instance_valid(hub):
+			hub.sync()
+		return
+	var tea: bool = modern and (room==null or (room.get("managed",false) and not room.get("incompatible",false) and not room.has("game")))
+	if tea and is_instance_valid(hub) and not hub.game and hub.room.get("code","")==("" if room==null else room.code):
+		hub.sync()
 		return
 	clear_page()
 	landscape.visible = room == null or not room.has("game")
@@ -319,8 +367,10 @@ func render() -> void:
 		board.room = room
 		board.play.connect(func(action): request("move",{"code":room.code,"rev":int(board.room.rev),"action":action}))
 		board.leave.connect(func(): request("leave",{"code":room.code}))
+		board.rematch.connect(func(): request("rematch",{"code":room.code,"rev":int(board.room.rev)}))
 		page.add_child(board)
 		board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if modern: _mount_hub(true)
 		if Phone.active:
 			end_button = button(page,"菜单",_table_menu)
 			place(end_button,Phone.bounds().end.x-168,9,141,72)
@@ -343,6 +393,12 @@ func render() -> void:
 		away.custom_minimum_size.y = 35
 		place(away,1268,861,120,35)
 		return
+	if tea:
+		landscape.scene = Scenery.HALL if room==null else Scenery.ROOM
+		_mount_hub(false)
+		return
+	# Older servers and pre-update, code-only rooms retain their original controls.
+	if is_instance_valid(wire): wire.listen({})
 	landscape.scene = Scenery.GATE if data.is_empty() else Scenery.HALL
 	if data.is_empty():
 		var login := Login.new()

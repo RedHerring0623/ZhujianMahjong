@@ -45,13 +45,8 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var view := Phone.screen if Phone.active else Rect2(Vector2.ZERO,Phone.BASE)
 	var canvas := view.merge(Rect2(Vector2.ZERO,Phone.BASE))
-	# Keep the painted table centred under the four seats, including on ultrawide phones.
-	if scene == ROOM:
-		draw_texture_rect(SCENES[scene],canvas,false,Color("#7b8586"))
-		canvas = Rect2(Vector2.ZERO,Phone.BASE)
-	else:
-		var scaled := Phone.BASE*maxf(canvas.size.x/1440,canvas.size.y/900)
-		canvas = Rect2(canvas.get_center()-scaled*0.5,scaled)
+	var scaled := Phone.BASE*maxf(canvas.size.x/1440,canvas.size.y/900)
+	canvas = Rect2(canvas.get_center()-scaled*0.5,scaled)
 	draw_texture_rect(SCENES[scene],canvas,false)
 	for spot: Vector2 in LIGHTS[scene]:
 		var p := canvas.position+canvas.size*spot/Phone.BASE

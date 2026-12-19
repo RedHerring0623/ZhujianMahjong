@@ -2,6 +2,7 @@ extends "res://ui/menu_style.gd"
 
 signal play(action: Dictionary)
 signal leave
+signal rematch
 const FanBook = preload("res://ui/fan_book.gd")
 var book: FanBook
 var local_fans := []
@@ -69,6 +70,8 @@ func _ready() -> void:
 func update_room(value: Dictionary) -> void:
 	if not g.is_empty() and room.rev == value.rev:
 		room = value
+		if g.stage=="finished":
+			_update_rematch()
 		return
 	var first := g.is_empty()
 	var same_decision: bool = not first and room.game.has("input_rev") and room.game.input_rev == value.game.get("input_rev")
@@ -974,6 +977,24 @@ func _balance_text(seat: int) -> String:
 func _leave_button() -> Button:
 	return button(controls,"返回房间" if room.get("local",false) else "返回大厅",func(): leave.emit())
 
+func _rematch_button(rect: Rect2) -> void:
+	if not room.get("managed",false) or room.get("local",false):
+		return
+	var again := button(controls,"原桌再来",func(): rematch.emit())
+	again.name = "Rematch"
+	place(again,rect.position.x,rect.position.y,rect.size.x,rect.size.y)
+	Ink.primary_button(again)
+	_update_rematch()
+
+func _update_rematch() -> void:
+	var again := controls.get_node_or_null("Rematch") as Button
+	if not again: return
+	var players: Array = room.members.filter(func(p): return not p.is_bot and p.active)
+	var confirmed := players.filter(func(p): return p.again)
+	again.disabled = confirmed.any(func(p): return p.seat==room.seat)
+	if again.disabled:
+		again.text = "等待牌友 %d / %d" % [confirmed.size(),players.size()]
+
 func _player_title(index: int) -> String:
 	var nickname: String = room.members[index].name
 	if not g.has("characters"): return nickname
@@ -1019,6 +1040,7 @@ func score_controls() -> void:
 	place(summary,100,580,1230,69)
 	if final_hand:
 		place(_leave_button(),1040,735,275,56)
+		_rematch_button(Rect2(739,735,277,56))
 	elif g.confirmed:
 		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready),90,732,640,55)
 	else:
@@ -1082,7 +1104,8 @@ func _column_score(title: String, final_hand: bool, pool_titles: PackedStringArr
 	if final_hand:
 		var leave_button := _leave_button()
 		place(leave_button,safe.end.x-267,759,267,84)
-		Ink.primary_button(leave_button)
+		if not room.get("managed",false): Ink.primary_button(leave_button)
+		_rematch_button(Rect2(safe.end.x-592,759,302,84))
 	elif g.confirmed:
 		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready,30),x,next_y+28,width,64)
 	else:
