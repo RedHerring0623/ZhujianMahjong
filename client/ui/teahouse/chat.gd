@@ -1,12 +1,19 @@
 extends "res://ui/teahouse/widgets.gd"
 
 const STICKERS := preload("res://assets/teahouse/stickers.webp")
-const MOODS := ["你好","鼓掌","好牌","喜欢","笑哭","惊讶","大哭","生气","思考","等等","困了","害羞","喝茶","承让","加油","赢啦"]
+const ACTORS := preload("res://assets/teahouse/actors.webp")
+const MOODS := ["你好","鼓掌","好牌","喜欢","笑哭","惊讶","大哭","生气","思考","等等","困了","害羞","喝茶","承让","加油","赢啦",
+	"听雨敬茶","让我想想","躲一下","妙啊","小满笑开怀","擂鼓助威","不服气","拿下了",
+	"青绫问好","送你一颗心","天哪","打哈欠","砚生偷笑","拜托了","泪如雨下","精彩"]
 const SHORTCUTS := ["大家好！","稍等一下","好牌！","承让了","这也能胡？","再来一局","打得漂亮","多谢指教"]
 var hub
 var wire
 var tabs := {}
 var rows: VBoxContainer
+var latest: Button
+var bar: VScrollBar
+var updating := false
+var local_offset := int(Time.get_time_zone_from_system().bias)*60
 var input: LineEdit
 var send_button: Button
 var wide := false
@@ -33,7 +40,12 @@ func setup(host, expanded := false) -> void:
 	else:
 		btn(self,"",Rect2(w-hit-16,15,hit,hit),hub.close,"normal","close").accessibility_name = "关闭聊天"
 	rows = column(self,Rect2(16,hit+22,w-32,size.y-hit*2-46),3)
+	bar = rows.get_parent().get_v_scroll_bar()
+	bar.value_changed.connect(func(_value): acknowledge())
 	var bottom := size.y-hit-15
+	var jump_w := 172 if mobile else 119
+	latest = btn(self,"新消息 ↓",Rect2(w-jump_w-33,bottom-hit-12,jump_w,hit),_bottom,"selected")
+	latest.hide()
 	var sw := 116 if mobile else (88 if wide else 62)
 	var pad := 8
 	btn(self,"",Rect2(14,bottom,hit,hit),hub.emotes,"normal","face").tooltip_text = "表情和快捷消息"
@@ -48,9 +60,19 @@ func setup(host, expanded := false) -> void:
 
 static func sticker(n: int) -> AtlasTexture:
 	var art := AtlasTexture.new()
-	art.atlas = STICKERS
-	var sz := STICKERS.get_size()/4
-	art.region = Rect2(Vector2(n%4,floori(n/4.0))*sz,sz).grow(-2)
+	if n>=16 and n<MOODS.size():
+		art.atlas = ACTORS
+		# Cut on the transparent seams, leaving room for ribbons and hairpins.
+		var x := [0,305,627,940,1254]
+		var y := [0,308,622,934,1254]
+		var c := n%4
+		var r := floori((n-16)/4.0)
+		art.region = Rect2(x[c],y[r],x[c+1]-x[c],y[r+1]-y[r]).grow(-1)
+	else:
+		art.atlas = STICKERS
+		var sz := STICKERS.get_size()/4
+		n = clampi(n,0,15)
+		art.region = Rect2(Vector2(n%4,floori(n/4.0))*sz,sz).grow(-2)
 	art.filter_clip = true
 	return art
 
@@ -61,6 +83,13 @@ func _tabs() -> void:
 		var count := int(wire.inbox.get(key,0))
 		if key=="world" and not wire.world_alerts: count = 0
 		var title: String = {"world":"全服","room":"房间","private":"私聊"}[key]
+		if key=="private" and wide:
+			tabs[key].size.x = size.x-tabs[key].position.x-hit-32 if active else (141 if mobile else 108)
+		if active and key=="private":
+			title = "私聊 · "+wire.channel.name
+			tabs[key].tooltip_text = title
+		else:
+			tabs[key].tooltip_text = ""
 		tabs[key].text = title+(" "+str(mini(count,99)) if not active and count>0 else "")
 		button_style(tabs[key],"selected" if active else "flat")
 
@@ -81,8 +110,10 @@ func sync() -> void:
 	input.editable = not key.is_empty()
 	send_button.disabled = key.is_empty()
 	var scroll: ScrollContainer = rows.get_parent()
-	var bar := scroll.get_v_scroll_bar()
-	var follow := bar.value+bar.page>=bar.max_value-12
+	var follow := timeline!=key or _at_bottom()
+	var previous := last_id
+	var position_before := scroll.scroll_vertical
+	updating = true
 	var live := {}
 	for message in wire.messages:
 		if message.get("recruit")!=null: live[message.id] = message.taken
@@ -92,8 +123,10 @@ func sync() -> void:
 		wipe(rows)
 		timeline = key
 		last_id = 0
-		follow = follow or not changed
+		follow = follow or previous==0
 	if wire.messages.is_empty():
+		latest.hide()
+		updating = false
 		var prompt := "还没有消息，和牌友打个招呼吧" if key else "请先选择聊天频道"
 		var h := scroll.size.y-5
 		var empty := row(rows,h,Color.TRANSPARENT)
@@ -109,10 +142,33 @@ func sync() -> void:
 			removed += first.size.y+3
 			rows.remove_child(first)
 			first.queue_free()
+	# Wait for the container to measure wrapped lines and stickers before scrolling.
+	var current := last_id
+	await get_tree().process_frame
+	if not is_inside_tree() or timeline!=key or last_id!=current: return
+	updating = false
 	if follow:
-		scroll.set_deferred("scroll_vertical",214748364)
-	elif removed>0:
-		scroll.set_deferred("scroll_vertical",maxf(scroll.scroll_vertical-removed,0.0))
+		_bottom()
+	else:
+		if changed or removed>0:
+			scroll.scroll_vertical = maxi(position_before-roundi(removed),0)
+		if current>previous:
+			latest.show()
+		acknowledge()
+
+func _at_bottom() -> bool:
+	return bar.value+bar.page>=bar.max_value-12
+
+func _bottom() -> void:
+	bar.value = bar.max_value
+	acknowledge()
+
+func acknowledge() -> void:
+	if updating or not is_inside_tree() or not is_visible_in_tree() or not _at_bottom(): return
+	if hub.dialog!="" and hub.expanded!=self: return
+	if editing!=wire.conversation(wire.channel): return
+	latest.hide()
+	wire.seen_upto = maxi(wire.seen_upto,last_id)
 
 func _message(m: Dictionary, w: float) -> void:
 	var pt := 25 if mobile else 18
@@ -120,7 +176,7 @@ func _message(m: Dictionary, w: float) -> void:
 	var self_message: bool = m.name==hub.session.data.user.name
 	var system: bool = m.kind=="system"
 	var inline_name := wide and not system
-	var name_w := (188 if mobile else 142) if inline_name else 0
+	var name_w := (214 if mobile else 166) if inline_name else 0
 	var top := (hit-28 if mobile else 33) if not inline_name and not system else 0
 	var text: String = m.text
 	var recruit: bool = m.kind=="recruit"
@@ -131,17 +187,26 @@ func _message(m: Dictionary, w: float) -> void:
 			var mode := "扩展" if m.modded else "普通"
 			text = "招募 · %s　%d / 4　%s房" % [m.title,int(m.taken),mode]
 	var can_join: bool = recruit and m.recruit!=null and hub.room.is_empty()
-	var text_w := w-name_w-18-(126 if can_join else 0)
+	var stamp_w := (83 if mobile else 62) if m.has("created") and not system else 0
+	var text_w := w-name_w-18-(126 if can_join else 0)-(stamp_w if wide else 0)
 	var lines := font.get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,text_w,pt,Art.WRAP)
 	var content_h := 102 if stamp else maxi(height,ceili(lines.y)+8)
 	var total := maxi(top+content_h,hit if not system else 0)
 	var line := row(rows,total,Color.TRANSPARENT if wide or system else Color("#0c3034"))
 	if not system:
-		var width: float = name_w-5 if inline_name else w-21
+		var width: float = name_w-5 if inline_name else w-21-stamp_w-(123 if can_join else 0)
+		var title_h := hit if wide else top
 		var who := btn(line,"",Rect2(0,0,w-(123 if can_join else 0),total),hub.message_actions.bind(m),"flat")
 		who.accessibility_name = m.name+" 的消息"
 		who.tooltip_text = m.name+"　·　查看资料与消息操作"
-		txt(line,m.name,Rect2(7,0,width-9,hit if wide else top),pt,JADE if self_message else GOLD)
+		var size_icon := mini(title_h-4,50 if mobile else 36)
+		picture(line,Scenery.portrait(int(m.get("avatar",0))),Rect2(5,(title_h-size_icon)*0.5,size_icon,size_icon))
+		txt(line,m.name,Rect2(12+size_icon,0,width-size_icon-12,title_h),pt,JADE if self_message else GOLD)
+		if stamp_w:
+			var local := Time.get_datetime_dict_from_unix_time(int(m.created)+local_offset)
+			var clock := "%02d:%02d" % [local.hour,local.minute]
+			who.tooltip_text = "%s　%d/%d　%s　·　查看消息操作" % [m.name,local.month,local.day,clock]
+			txt(line,clock,Rect2(w-stamp_w-7-(123 if can_join else 0),0,stamp_w,title_h),pt-3,FAINT,RIGHT)
 	if stamp:
 		picture(line,sticker(int(m.text)),Rect2(name_w+6,top,99,99))
 	else:

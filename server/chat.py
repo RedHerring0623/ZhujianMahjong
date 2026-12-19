@@ -111,7 +111,7 @@ def post(db, uid, route, body):
         kind, text = "recruit", "邀请牌友入座"
     elif "sticker" in body:
         n = body["sticker"]
-        if type(n) is not int or not 0 <= n < 16:
+        if type(n) is not int or not 0 <= n < 32:
             raise Rejected("无效的表情")
         kind, text = "sticker", str(n)
     else:

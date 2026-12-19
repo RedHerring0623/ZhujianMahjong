@@ -113,6 +113,13 @@ func _run() -> void:
 			b.pressed.emit()
 			break
 	await _await_condition(func(): return wire.messages.any(func(m): return m.kind=="sticker"),"table stickers")
+	page.hub.emotes()
+	_click(page.hub.pane,"四方牌友")
+	for b in page.hub.pane.find_children("*","Button",true,false):
+		if b.accessibility_name=="精彩":
+			b.pressed.emit()
+			break
+	await _await_condition(func(): return wire.messages.any(func(m): return m.kind=="sticker" and m.text=="31"),"character sticker")
 	await _refresh(page)
 	check(board==page.board and draft==page.board.draft_panel,"chat never resets draft")
 	page.hub.close()

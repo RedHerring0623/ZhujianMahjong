@@ -24,6 +24,8 @@ var pending := {}
 var clock := 0.0
 var due := {"pulse":0.0,"lobby":0.0,"feed":0.0}
 var read_upto := 0
+var seen_upto := 0
+var sticker_pack := 0
 var sent_invites := {}
 var world_alerts := true
 var friend_alerts := true
@@ -47,8 +49,8 @@ func _process(delta: float) -> void:
 					if m.get("recruit")!=null:
 						body.first_ad = int(m.id)
 						break
-			if read_upto < body.after:
-				body.ack = body.after
+			if read_upto < seen_upto:
+				body.ack = seen_upto
 		_start("feed",body)
 		due.feed = clock+(2.6 if channel.is_empty() else 1.2)
 
@@ -151,6 +153,7 @@ func listen(value: Dictionary, reload := false) -> void:
 	channel = value.duplicate()
 	messages = []
 	read_upto = 0
+	seen_upto = 0
 	if pending.has("feed"):
 		var api: HTTPRequest = pending.feed
 		api.cancel_request()

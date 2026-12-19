@@ -135,7 +135,8 @@ func _table_menu() -> void:
 	Phone.close_dialog(board)
 	var actions := [["暂离牌桌",_menu]]
 	if is_instance_valid(hub):
-		actions.push_front(["聊天",hub.open_chat.bind({})])
+		var unread := int(wire.inbox.room)+int(wire.inbox.private)
+		actions.push_front(["聊天"+(" %d" % mini(99,unread) if unread else ""),hub.open_chat.bind({})])
 	if board.room.get("can_end_match",false):
 		actions.append(["提前结束对局",_confirm_end])
 	Phone.dialog(self,"牌桌菜单","暂离会保留座位，重新登录就可以回来。",actions,"继续对局")
@@ -399,6 +400,7 @@ func render() -> void:
 		if modern: _mount_hub(true)
 		if Phone.active:
 			end_button = button(page,"菜单",_table_menu)
+			if is_instance_valid(hub): hub._badges()
 			place(end_button,Phone.bounds().end.x-168,9,141,72)
 			return
 		var confirm := ConfirmationDialog.new()

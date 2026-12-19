@@ -142,10 +142,18 @@ func _badges() -> void:
 	count += int(wire.inbox.private)
 	if is_instance_valid(messages_button):
 		messages_button.text = "好友"+(" %d" % mini(99,count) if count else "")
-	if is_instance_valid(chat_button):
-		var chats := int(wire.inbox.room)+int(wire.inbox.private)
-		if wire.world_alerts and not game: chats += int(wire.inbox.world)
-		chat_button.text = ("" if game else "聊天")+(" "+str(mini(chats,99)) if chats>0 else "")
+	var chats := int(wire.inbox.room)+int(wire.inbox.private)
+	if wire.world_alerts and not game: chats += int(wire.inbox.world)
+	var badge := " "+str(mini(chats,99)) if chats>0 else ""
+	if game and mobile and is_instance_valid(session.end_button):
+		session.end_button.text = "菜单"+badge
+	elif is_instance_valid(chat_button):
+		if game:
+			chat_button.icon_alignment = LEFT if chats>0 else MIDDLE
+			chat_button.alignment = RIGHT
+			chat_button.text = ("9+" if chats>9 else str(chats)) if chats else ""
+		else:
+			chat_button.text = "聊天"+badge
 		button_style(chat_button,"selected" if chats else "normal")
 
 func sync() -> void:
@@ -252,6 +260,8 @@ func popup(key: String, title: String, dimensions: Vector2, sheet := true) -> Co
 		txt(pane,title,Rect2(43,17,dimensions.x-184,73),39,GOLD,LEFT,true)
 		btn(pane,"",Rect2(dimensions.x-100,16,76,hit),close,"flat","close").accessibility_name = "关闭"
 		pane.draw.connect(func(): Ink.rule(pane,Vector2(dimensions.x*0.5,100),dimensions.x*0.5-39,LINE))
+	if game and is_instance_valid(session.board):
+		auto_close_for_turn = session.board.g.stage!="play" or not session.board.has_action()
 	if key not in ["invite","chat"]: animate_open(pane)
 	return pane
 
@@ -276,6 +286,8 @@ func close() -> void:
 			chat.sync()
 		else:
 			wire.listen({})
+	elif is_instance_valid(chat):
+		chat.acknowledge()
 
 func back() -> bool:
 	if not is_instance_valid(layer): return false
@@ -462,7 +474,7 @@ func _process(_delta: float) -> void:
 		countdown.text = str(maxi(seconds,0))+" 秒"
 		if seconds<=0 or not session.data.challenges.any(func(v): return v.invitation==last_invite.invitation):
 			close()
-	if game and is_instance_valid(expanded) and is_instance_valid(session.board):
+	if game and is_instance_valid(layer) and is_instance_valid(session.board):
 		var board = session.board
 		var must_act: bool = board.g.stage=="play" and board.has_action()
 		if must_act and auto_close_for_turn: close()
@@ -477,7 +489,6 @@ func open_chat(channel: Dictionary) -> void:
 		layer.color = Color.TRANSPARENT
 		layer.mouse_filter = MOUSE_FILTER_IGNORE
 		p.position = Vector2(Phone.bounds().position.x+35,94)-layer.position
-		auto_close_for_turn = not session.board.has_action() if session.board.g.stage=="play" else true
 	if is_instance_valid(chat): chat.hide()
 	wire.listen(next)
 	expanded = Chat.new()
@@ -508,20 +519,30 @@ func emotes() -> void:
 	if wire.channel.is_empty(): return
 	var origin := wire.channel
 	var popup_chat := is_instance_valid(expanded)
-	var p := popup("emotes","茶楼小鹤",Vector2(831,756))
+	var p := popup("emotes","表情",Vector2(831,756))
 	var say := func(extra: Dictionary):
 		close()
 		if popup_chat:
 			open_chat(origin)
 		else: wire.listen(origin)
 		if not extra.is_empty(): wire.send(extra)
-	for i in 16:
-		var x := 39+(i%4)*116
-		var y := 139+floori(i/4.0)*130
-		var b := btn(p,"",Rect2(x,y,106,115),say.bind({"sticker":i}),"flat")
-		b.tooltip_text = Chat.MOODS[i]
-		b.accessibility_name = Chat.MOODS[i]
-		picture(b,Chat.sticker(i),Rect2(1,4,103,103))
+	var packs := []
+	var grid := Control.new()
+	position_at(p,grid,Rect2(39,139,463,511))
+	var choose := func(pack: int):
+		wire.sticker_pack = pack
+		for i in packs.size():
+			button_style(packs[i],"selected" if i==pack else "flat")
+		wipe(grid)
+		for j in 16:
+			var id := j+pack*16
+			var b := btn(grid,"",Rect2((j%4)*116,floori(j/4.0)*130,106,115),say.bind({"sticker":id}),"flat")
+			b.tooltip_text = Chat.MOODS[id]
+			b.accessibility_name = Chat.MOODS[id]
+			picture(b,Chat.sticker(id),Rect2(1,4,103,103))
+	for i in 2:
+		packs.append(btn(p,["茶楼小鹤","四方牌友"][i],Rect2(211+215*i,17,205,72),choose.bind(i),"flat","",25))
+	choose.call(wire.sticker_pack)
 	for i in Chat.SHORTCUTS.size():
 		var phrase: String = Chat.SHORTCUTS[i]
 		btn(p,phrase,Rect2(523,122+i*77,268,70),say.bind({"text":phrase}),"normal","",25)

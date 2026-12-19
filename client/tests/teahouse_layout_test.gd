@@ -103,8 +103,8 @@ func _exercise() -> void:
 			"status":"playing" if i==2 else "waiting","hand":3,"removed":false})
 	wire.directory_changed.emit()
 	if not Phone.active:
-		wire.messages = [{"id":1,"name":"听雨","kind":"text","text":"三缺一，有没有人来？","avatar":1},
-			{"id":2,"name":"小满","kind":"text","text":"等我一下，马上到！","avatar":3}]
+		wire.messages = [{"id":1,"name":"听雨","kind":"text","created":1700000000,"text":"三缺一，有没有人来？","avatar":1},
+			{"id":2,"name":"小满","kind":"text","created":1700000015,"text":"等我一下，马上到！","avatar":3}]
 		wire.feed_changed.emit()
 	await capture("lobby",hub)
 	tap(hub.lobby,"好友房")
@@ -162,7 +162,7 @@ func _exercise() -> void:
 		wire.messages = [{"id":1,"name":"茶楼","kind":"system","text":"听雨 加入了房间","avatar":0},
 			{"id":2,"name":"小满","kind":"text","text":"再等一个人就可以开始了。","avatar":3},
 			{"id":3,"name":"听雨","kind":"sticker","text":"12","avatar":1},
-			{"id":4,"name":"青竹","kind":"text","text":"好呀，我邀请一下好友。","avatar":0}]
+			{"id":4,"name":"青竹","kind":"text","created":1700000000,"text":"好呀，我邀请一下好友。","avatar":0}]
 		wire.feed_changed.emit()
 	await capture("waiting",hub)
 	tap(hub.waiting,"邀请好友")
@@ -186,8 +186,26 @@ func _exercise() -> void:
 	wire.messages = [{"id":1,"name":"青竹","kind":"text","text":"竹间茶楼".repeat(40)}]
 	wire.feed_changed.emit()
 	await capture("messages",hub.pane)
+	for i in range(2,42):
+		wire.messages.append({"id":i,"name":"阿竹","kind":"text","avatar":5,"text":"大家好！","created":1700000000})
+	wire.feed_changed.emit()
+	await settle()
+	check(hub.expanded._at_bottom() and wire.seen_upto==41,"latest messages visible and acknowledged")
+	hub.expanded.bar.value = 0
+	wire.messages.append({"id":42,"name":"小满","kind":"sticker","avatar":3,"text":"21"})
+	wire.feed_changed.emit()
+	await settle()
+	check(hub.expanded.bar.value==0 and wire.seen_upto==41 and hub.expanded.latest.visible,"no forced jump or premature read")
+	tap(hub.expanded,"新消息 ↓")
+	await settle()
+	check(hub.expanded._at_bottom() and wire.seen_upto==42,"jump to unread")
 	hub.emotes()
 	await capture("stickers",hub.pane)
+	tap(hub.pane,"四方牌友")
+	check(wire.sticker_pack==1,"character sticker pack")
+	await capture("characters",hub.pane)
+	tap(hub.pane,"返回聊天")
+	check(hub.expanded.input.text=="没有打完的草稿","stickers preserve draft")
 	hub.close()
 	view.free()
 	await process_frame

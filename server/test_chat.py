@@ -78,6 +78,12 @@ class Chat(LobbyCase):
         self.act(0,"end_match",r)
         self.say(1,"private","test",name="茶客0")
 
+    def test_character_stickers(self):
+        for n in (16, 31):
+            self.post(0,"send",channel="world",nonce=f"emote_{n}",sticker=n)
+        items = self.post(1,"feed",channel="world")["messages"]
+        self.assertEqual([(m["kind"], m["text"]) for m in items], [("sticker","16"), ("sticker","31")])
+
     def test_offline_history_and_limits(self):
         self.post(1,"logout")
         self.say(0,"private","离线留言",name="茶客1")
@@ -90,7 +96,7 @@ class Chat(LobbyCase):
         self.post(0,"send",channel="world",nonce="retry_00",sticker=8)
         self.assertEqual(len(self.post(1,"feed",channel="world")["messages"]),1)
         with self.rejected():
-            self.post(0,"send",channel="world",nonce="retry_01",sticker=16)
+            self.post(0,"send",channel="world",nonce="retry_01",sticker=32)
         self.say(0,"world","你好")
         with self.rejected():
             self.say(0,"world","你好")
