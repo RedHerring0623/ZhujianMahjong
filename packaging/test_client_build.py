@@ -62,7 +62,8 @@ class ClientBuildTest(unittest.TestCase):
         self.assertTrue((project / "game/augments/draft.json").is_file())
         self.assertTrue((project / "ui/augment_gallery.gd").is_file())
         for name in ["ui/augment_search.gd", "ui/fan_book.gd", "game/fan_examples.gd",
-                     "tests/fan_book_test.gd", "tests/augment_match_test.gd"]:
+                     "game/bots/hard.gd", "game/bots/draft_bot.gd", "game/bots/resources.gd",
+                     "tests/bot_routes_test.gd", "tests/fan_book_test.gd", "tests/augment_match_test.gd"]:
             self.assertTrue((project / name).is_file(), name)
         for number in range(16, 23):
             self.assertTrue((project / f"assets/ink/cards{number}.webp").is_file())

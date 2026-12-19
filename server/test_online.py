@@ -347,7 +347,14 @@ class OnlineMatch(unittest.TestCase):
             self.api(1,"start",code=key,rev=room["rev"],characters=True)
         with self.rejected():
             self.api(0,"start",code=key,rev=room["rev"],characters="yes")
-        result = self.api(0,"start",code=key,rev=room["rev"],characters=True)
+        for level in [-1, 2, "1", True, 0.5, None]:
+            with self.rejected():
+                self.api(0,"start",code=key,rev=room["rev"],bot_level=level)
+        with self.rejected():
+            self.api(1,"start",code=key,rev=room["rev"],bot_level=1)
+        result = self.api(0,"start",code=key,rev=room["rev"],characters=True,bot_level=1)
+        self.assertEqual(result["bot_level_api"],1)
+        self.assertEqual(result["room"]["game"]["bot_levels"],[1]*4)
         self.assertEqual(result["character_api"],1)
         first = result["room"]["rev"]
         self.assertEqual(result["room"]["game"]["stage"],"characters")
@@ -358,6 +365,7 @@ class OnlineMatch(unittest.TestCase):
         self.assertEqual(room["game"]["character"],4)
         service.engine.close()
         waiting = self.api(1,"state")["room"]["game"]
+        self.assertEqual(waiting["bot_levels"],[1]*4)
         self.assertEqual((waiting["character"],waiting["ready"],waiting["events"]),(0,1,[]))
         self.assertNotIn("characters",waiting)
         with self.rejected():
@@ -376,6 +384,7 @@ class OnlineMatch(unittest.TestCase):
         room = self.api(0,"start",code=key,rev=room["rev"])["room"]
         self.assertEqual(room["game"]["stage"],"draft")
         self.assertNotIn("characters",room["game"])
+        self.assertEqual(room["game"]["bot_levels"],[0]*4)
 
     def test_character_game(self):
         with service.database(True) as db:
@@ -385,7 +394,7 @@ class OnlineMatch(unittest.TestCase):
         key = room["code"]
         for _ in range(3):
             room = self.api(0,"add_bot",code=key,rev=room["rev"])["room"]
-        room = self.api(0,"start",code=key,rev=room["rev"],characters=True)["room"]
+        room = self.api(0,"start",code=key,rev=room["rev"],characters=True,bot_level=1)["room"]
         room = self.api(0,"move",code=key,rev=room["rev"],action={"op":"character","value":3})["room"]
         roster = room["game"]["characters"]
         self.assertEqual(sorted(roster),[1,2,3,4])
@@ -393,6 +402,7 @@ class OnlineMatch(unittest.TestCase):
         for _ in range(600):
             game = room["game"]
             self.assertEqual(game["characters"],roster)
+            self.assertEqual(game["bot_levels"],[1]*4)
             for event in game["events"]:
                 frame = event["board"]
                 for other in frame["techniques"][1:]:

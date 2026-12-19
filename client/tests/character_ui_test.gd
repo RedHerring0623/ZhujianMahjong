@@ -136,6 +136,7 @@ func _lobby() -> void:
 	online.data = {"user":{"name":"房主","points":0},"room":room,"friends":[],"challenges":[]}
 	online.render()
 	check(not online.page.find_child("CharacterSwitch",true,false),"legacy server has no unsupported option")
+	check(not online.page.find_child("BotDifficulty",true,false),"legacy server does not promise hard bots")
 	online.data.character_api = 1
 	online.render()
 	var toggle: Button = online.page.find_child("CharacterSwitch",true,false)
@@ -147,9 +148,22 @@ func _lobby() -> void:
 	for b in online.page.find_children("*","Button",true,false):
 		if b.text=="开始五局对战": b.pressed.emit()
 	check(online.transmitted.back()==["start",{"code":room.code,"rev":5,"characters":true}],"character mode sent to server")
+	online.data.bot_level_api = 1
+	online.render()
+	var difficulty: Button = online.page.find_child("BotDifficulty",true,false)
+	difficulty.pressed.emit()
+	for b in online.get_node("PhoneDialog").find_children("*","Button",true,false):
+		if b.text=="困难": b.pressed.emit()
+	online.render()
+	await _capture("difficulty")
+	check(online.page.find_child("BotDifficulty",true,false).text.ends_with("困难"),"poll preserves host's bot difficulty")
+	for b in online.page.find_children("*","Button",true,false):
+		if b.text=="开始五局对战": b.pressed.emit()
+	check(online.transmitted.back()==["start",{"code":room.code,"rev":5,"characters":true,"bot_level":1}],"explicit difficulty sent with start")
 	room.seat = 1
 	online.render()
 	check(not online.page.find_child("CharacterSwitch",true,false),"guest does not configure the match")
+	check(not online.page.find_child("BotDifficulty",true,false),"only the host selects difficulty")
 	online.free()
 
 func _room(state: MatchState, rev: int) -> Dictionary:

@@ -25,6 +25,7 @@ EDITOR = f"Godot_v{VERSION}-stable_win64"
 CLIENT_CHECKS = {
     "augment_registry_test.gd": "Official augment registry, art and hook checks: 0 failures.",
     "scoring_test.gd": "Verified positive scoring coverage 81/81; failures 0.",
+    "bot_routes_test.gd": "0 failures. Exhaustive / compact us",
     "fan_book_test.gd": "81 scored examples, section, search and JSON overlay tests: 0 failures.",
     "augment_match_test.gd": "Five-hand matches: 45 hands,",
     "local_store_test.gd": "Local SQLite: 0 failures.",

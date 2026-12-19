@@ -73,7 +73,7 @@ func _lobby() -> void:
 	panel.draw.connect(_draw_panel.bind(session.room))
 	page.add_child(panel)
 	_layout()
-	place(label(panel,"海克斯房间",44,Ink.PAPER),50,39,380,74)
+	place(label(panel,"海克斯房间",44,Ink.PAPER),50,39,230,74)
 	place(button(panel,"返回主菜单",_menu),516,34,203,75)
 	if session.room.is_empty():
 		place(label(panel,session.error,26),50,325,670,70)
@@ -81,6 +81,8 @@ func _lobby() -> void:
 		return
 	var room := session.room
 	var saved := room.has("resume_hand")
+	if not saved:
+		place(difficulty_button(panel,store.bot_level(),store.set_bot_level),287,34,205,75)
 	var character := int(room.character) if saved else session.preferred_character
 	var role_name := label(panel,"",26 if Phone.active else 23,Ink.JADE)
 	role_name.name = "LocalCharacterName"
@@ -95,6 +97,8 @@ func _lobby() -> void:
 		name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		place(name_label,126,y,155 if not member.is_bot else 292,58)
 		var status := "已就座" if member.is_bot else "本地积分  %d" % member.points
+		if member.is_bot and saved:
+			status = Board.Round.difficulty_name(room.bot_level)+" · 已就座"
 		var detail := label(panel,status,27 if Phone.active else 23,Art.DIM if member.is_bot else Ink.GOLD)
 		detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

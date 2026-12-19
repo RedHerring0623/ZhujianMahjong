@@ -5,10 +5,12 @@ const Cards = preload("res://game/augments.gd")
 const Item = preload("res://game/augments/item.gd")
 const DecisionBot = preload("res://game/augments/decision_bot.gd")
 const Draft = preload("res://game/augments/draft.gd")
+const DraftBot = preload("res://game/bots/draft_bot.gd")
+const BotResources = preload("res://game/bots/resources.gd")
 const FIELDS := ["hands","melds","rivers","flowers","wall","scores","opening_scores","previous_winner","dealer","number",
 	"turn","phase","drawn","offered","rob_kong","kong_draw","opening_draw","winner","winning_tile","winning_river_index",
 	"wildcard","winning_score","result","payment","last_play","last_river_seat","powers","opening_queue",
-	"effect_seat","effect_card","augment_pools","meld_discard","multiplayer_names","double_draws","offered_pair","supplement_for_pair","pending_carry","characters"]
+	"effect_seat","effect_card","augment_pools","meld_discard","multiplayer_names","double_draws","offered_pair","supplement_for_pair","pending_carry","characters","bot_levels"]
 var game := Round.new()
 const DRAFT_HANDS := 3
 var total_hands := 5
@@ -97,13 +99,15 @@ func _board(seat: int) -> Dictionary:
 		"locks":power.locked_tiles,"bench":power.bench,"active_draws":power.active_draws,"dance_finished":power.dance_finished,"bonus":power.bonus,"revealed":revealed}
 	if techniques.any(func(data): return not data.is_empty()):
 		board.techniques = techniques
+	if board.has("techniques") or game.powers.any(func(p): return p.get("listening",false)):
 		board.listening_seats = game.powers.map(func(p): return p.get("listening",false))
 	if not game.characters.has(0):
 		board.characters = game.characters.duplicate()
 	return board
 
-func start(names: Array, enable_characters := false) -> void:
+func start(names: Array, enable_characters := false, bot_level := Round.Difficulty.NORMAL) -> void:
 	game.multiplayer_names = names
+	game.bot_levels.fill(bot_level)
 	game.rng.randomize()
 	game.characters = [0,0,0,0]
 	draft_data = Draft.initial(game)
@@ -138,6 +142,11 @@ func restore(data: String) -> bool:
 		restore_error = "扩展包缺失或版本不符，请恢复开局时的扩展包并重启。原存档已保留。"
 		return false
 	ruleset = required
+	var levels = saved[0].get("bot_levels",[0,0,0,0])
+	if not levels is Array or levels.size()!=4 or levels.any(func(level): return not level is int or level not in Round.Difficulty.values()):
+		restore_error = "存档中的人机难度无效。"
+		return false
+	game.bot_levels = levels
 	var roster = saved[0].get("characters",[0,0,0,0])
 	if not roster is Array or roster.size()!=4 or roster.any(func(id): return not id is int or (id!=0 and not Round.Characters.profiles.has(id))):
 		restore_error = "存档中的角色不受当前版本支持。"
@@ -349,6 +358,8 @@ func bot_command(seat: int) -> Dictionary:
 		var remaining := Round.Characters.profiles.keys().filter(func(id): return not game.characters.has(id))
 		return {"op":"character","value":remaining[game.rng.randi_range(0,remaining.size()-1)]}
 	if stage == "draft" and picked[seat] == -1:
+		if game.hard_bot(seat):
+			return DraftBot.pick(game,seat,offers[seat],Draft.available(draft_data,seat,offers[seat]),total_hands)
 		if game.characters[seat]:
 			for id in offers[seat]:
 				if Round.Characters.likes(game.characters[seat],Cards.CARDS[id]):
@@ -356,6 +367,9 @@ func bot_command(seat: int) -> Dictionary:
 		return {"op":"pick","value":offers[seat][0]}
 	if stage == "between" and not replies.has(seat):
 		var trade := Draft.trade_view(draft_data,seat)
+		if game.hard_bot(seat):
+			if not trade.is_empty(): return DraftBot.trade(game,seat,trade,total_hands)
+			return {"op":"next","tiles":DraftBot.carry(carry_options(seat))}
 		if not trade.is_empty() and (trade.target or game.number+1==total_hands):
 			return {"op":"replace" if trade.target else "redraft","value":trade.choices[0]}
 		var pool := carry_options(seat)
@@ -363,10 +377,18 @@ func bot_command(seat: int) -> Dictionary:
 	if stage != "play":
 		return {}
 	if game.phase in [Round.Phase.SUIT,Round.Phase.PLEDGE,Round.Phase.PREPARE,Round.Phase.SUPPLEMENT]:
+		if game.hard_bot(seat) and seat==game.actor():
+			if game.phase==Round.Phase.PREPARE:
+				return BotResources.prepare(Round.HardBot.new(game,seat,{}),Round.Decisions.view(game,seat).prepare)
+			if game.phase==Round.Phase.SUPPLEMENT:
+				return BotResources.draw(Round.HardBot.new(game,seat,{}),Round.Decisions.view(game,seat).tail,true)
 		return DecisionBot.mandatory(game,seat)
 	if game.phase in [Round.Phase.REFORGE, Round.Phase.EXCHANGE]:
 		if game.effect_seat != seat:
 			return {}
+		if game.hard_bot(seat):
+			if game.phase==Round.Phase.REFORGE: return BotResources.reforge(game,seat)
+			return BotResources.exchange(Round.HardBot.new(game,seat,{}))
 		if game.phase == Round.Phase.REFORGE:
 			return {"op":"reforge","tiles":game.hands[seat].slice(0,mini(2,game.reforge_limit()))}
 		return {"op":"swap","value":0} if game.needs_exchange_draw() else {"op":"finish_exchange"}
@@ -374,6 +396,7 @@ func bot_command(seat: int) -> Dictionary:
 		return {}
 	match game.phase:
 		Round.Phase.STARGAZE:
+			if game.hard_bot(seat): return BotResources.draw(Round.HardBot.new(game,seat,{}),game.wall_preview())
 			return {"op":"stargaze","tiles":range(game.wall_preview().size())}
 		Round.Phase.CONVERT:
 			var face := game.bot_discard()
@@ -392,9 +415,14 @@ func bot_command(seat: int) -> Dictionary:
 			var kongs := game.bot_kongs()
 			if not kongs.is_empty():
 				return {"op":"kong","value":game.own_kongs().find(kongs[0])}
-			var first := game.bot_discard()
+			var planner = Round.HardBot.new(game,seat,Round.Decisions.risk(game,seat)) if game.hard_bot(seat) else null
+			var first: int = game.bot_discard() if planner==null else planner.discards()[0]
 			for card in game.cards_for(seat):
 				if not Cards.ITEMS.has(card) or game.item_wait(seat,card) != 0:
+					continue
+				if planner!=null:
+					var change := BotResources.item(planner,card)
+					if not change.is_empty(): return change
 					continue
 				if Cards.item_kind(card)=="choice":
 					var edit := DecisionBot.edit(game,seat,Round.Edits.context(game,seat,card))
@@ -405,12 +433,14 @@ func bot_command(seat: int) -> Dictionary:
 				var cmd := Item.bot(Cards.item_kind(card),card,hand,hand.find(first),game.wildcard,game.rivers[seat])
 				if not cmd.is_empty():
 					return cmd
-			return DecisionBot.discard(game,seat,first)
+			var action := DecisionBot.discard(game,seat,first,planner)
+			return BotResources.bench(planner,action) if planner!=null else action
 	return {}
 
 func view(seat: int, pending: Variant = null) -> Dictionary:
 	var g = game
 	var v := {"stage":stage,"total_hands":total_hands,"cards":g.cards_for(seat).duplicate(),"seat":seat,"number":g.number,"scores":g.scores,"history":history,"events":events[seat]}
+	v.bot_levels = g.bot_levels.duplicate()
 	if stage=="characters":
 		v.number = 1
 		v.character = g.characters[seat]

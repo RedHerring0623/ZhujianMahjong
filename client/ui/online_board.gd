@@ -344,6 +344,8 @@ func _update_hover() -> void:
 func _seat_title(owner: int) -> String:
 	var wind: String = Tiles.WINDS[posmod(owner-int(g.dealer),4)]
 	var nickname: String = room.members[owner].name
+	if room.members[owner].get("is_bot",false) and int(room.game.get("bot_levels",[0,0,0,0])[owner])==Round.Difficulty.HARD:
+		nickname = nickname.replace("人机","困难")
 	if Phone.active:
 		var available := 125 if owner == int(g.seat) else 105
 		if font.get_string_size(nickname,HORIZONTAL_ALIGNMENT_LEFT,-1,24).x > available:

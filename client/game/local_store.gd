@@ -8,9 +8,12 @@ const HEX := "hex"
 # Optional profile data stays separate from the ledger and live match snapshots.
 const CHARACTER_TABLE := """CREATE TABLE IF NOT EXISTS local_characters(
 	player_id TEXT PRIMARY KEY REFERENCES players(id), character_id INTEGER NOT NULL)"""
+const BOT_TABLE := """CREATE TABLE IF NOT EXISTS local_bot_preferences(
+	player_id TEXT PRIMARY KEY REFERENCES players(id), level INTEGER NOT NULL CHECK(level IN (0,1)))"""
 const SCHEMA := [
 	"CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, points INTEGER NOT NULL DEFAULT 0)",
 	CHARACTER_TABLE,
+	BOT_TABLE,
 	"""CREATE TABLE IF NOT EXISTS settlements(
 		seq INTEGER PRIMARY KEY, match_id TEXT NOT NULL UNIQUE, player_id TEXT NOT NULL REFERENCES players(id),
 		mode TEXT NOT NULL CHECK(mode IN ('standard','hex')), settled_at TEXT NOT NULL,
@@ -42,6 +45,7 @@ static func hand_record(game: Round) -> Dictionary:
 		for id in cards[seat]:
 			titles[str(id)] = Round.Augments.CARDS[id].title
 	hand.merge({"number":game.number,"dealer":game.dealer,"turn":game.turn,"cards":cards,"card_titles":titles,
+		"bot_level":game.bot_levels[1],
 		"fan":game.winning_score.get("fan",0),"wildcard":game.wildcard,
 		"substitutions":game.winning_score.get("substitutions",[]),
 		"melds":[] if game.winner < 0 else game.melds[game.winner].duplicate(true)})
@@ -79,6 +83,7 @@ func _open() -> bool:
 			1:
 				# Existing version-one databases may predate the menu preference.
 				_query(CHARACTER_TABLE)
+				_query(BOT_TABLE)
 				if error.is_empty():
 					return true
 			0:
@@ -106,6 +111,24 @@ func profile() -> Dictionary:
 		error = "无法读取本地玩家资料，请检查数据库。"
 		return {}
 	return rows[0]
+
+func bot_level() -> int:
+	if not _open():
+		return Round.Difficulty.NORMAL
+	var rows := _query("SELECT level FROM local_bot_preferences WHERE player_id=?",[PLAYER])
+	return Round.Difficulty.NORMAL if rows.is_empty() else int(rows[0].level)
+
+func set_bot_level(level: int) -> bool:
+	if level not in Round.Difficulty.values():
+		error = "人机难度无效。"
+		return false
+	if not _open():
+		return false
+	_query("""INSERT INTO local_bot_preferences(player_id,level) VALUES(?,?)
+		ON CONFLICT(player_id) DO UPDATE SET level=excluded.level""",[PLAYER,level])
+	if not error.is_empty():
+		error = "无法保存人机难度，请检查设备存储空间后重试。"
+	return error.is_empty()
 
 func preferred_character() -> int:
 	if not _open():

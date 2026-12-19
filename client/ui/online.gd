@@ -18,6 +18,7 @@ var invite := ""
 var friend_name := ""
 var room_code := ""
 var characters_for_room := ""
+var hard_bots_for_room := ""
 var data := {}
 var registering := false
 var board: Board
@@ -389,6 +390,7 @@ func render() -> void:
 	label(left,"%s   ·   %d 积分" % [data.user.name,data.user.points],29,Art.GOLD)
 	if room == null:
 		characters_for_room = ""
+		hard_bots_for_room = ""
 		var create := button(left,"创建房间",func(): request("create"))
 		if Phone.active: Ink.primary_button(create)
 		if not Cards.signature.is_empty() and data.get("augment_api",0) == Cards.Packs.API:
@@ -420,14 +422,29 @@ func render() -> void:
 			var detail := "" if p.get("is_bot", false) else "　·　%d 积分" % p.points
 			label(left,"%d 号位　%s%s" % [p.seat+1,p.name,detail])
 		if room.get("host_seat", room.members[0].seat) == room.seat:
-			if room.members.size() < 4:
-				button(left,"添加人机",func(): request("add_bot",{"code":room.code,"rev":int(room.rev)}))
+			var can_set: bool = data.get("bot_level_api",0)==1 and room.members.any(func(p): return p.get("is_bot",false))
+			if room.members.size() < 4 or can_set:
+				var bots := HBoxContainer.new()
+				bots.add_theme_constant_override("separation",16)
+				left.add_child(bots)
+				if room.members.size() < 4:
+					button(bots,"添加人机",func(): request("add_bot",{"code":room.code,"rev":int(room.rev)})).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				if can_set:
+					var save_level := func(value):
+						hard_bots_for_room = room.code if value else ""
+						return true
+					var level := difficulty_button(bots,int(hard_bots_for_room==room.code),save_level,true)
+					level.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation",16)
 			left.add_child(row)
 			if data.get("character_api",0)==1:
 				character_switch(row,characters_for_room==room.code,func(on): characters_for_room=room.code if on else "")
-			var start := button(row,"开始五局对战",func(): request("start",{"code":room.code,"rev":int(room.rev),"characters":characters_for_room==room.code}))
+			var start := button(row,"开始五局对战",func():
+				var payload := {"code":room.code,"rev":int(room.rev),"characters":characters_for_room==room.code}
+				if can_set:
+					payload.bot_level = int(hard_bots_for_room==room.code)
+				request("start",payload))
 			start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			start.disabled = room.members.size()!=4
 			if Phone.active and not start.disabled: Ink.primary_button(start)

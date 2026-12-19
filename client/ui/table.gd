@@ -70,6 +70,7 @@ func _ready() -> void:
 	_connect_round(game)
 	# Only the standard round has this connection. A trial runs on its own Round.
 	game.hand_finished.connect(_settle_standard)
+	game.bot_levels.fill(store.bot_level())
 	game.rng.randomize()
 	Phone.mount(self,_layout_phone,_back)
 	_new_hand()
@@ -196,6 +197,7 @@ func _start_test(id: int) -> void:
 	if normal_game == null:
 		normal_game = game
 		game = Round.new()
+		game.bot_levels = normal_game.bot_levels.duplicate()
 		game.rng.randomize()
 		_connect_round(game)
 	# A fresh selection replaces the complete trial build, including match bonuses.
@@ -306,7 +308,7 @@ func _process(delta: float) -> void:
 		return
 	if game.phase == Round.Phase.CLAIM:
 		_resolve({})
-	elif game.can_self_win(Round.BOT_MIN_FAN):
+	elif game.bot_self_win():
 		game.self_win()
 		_refresh()
 	else:
@@ -1043,7 +1045,7 @@ func _draw_rule_lines() -> void:
 		["杠牌", "支持暗杠、明杠、补杠。杠后从牌尾补摸，可抢补杠。"],
 		["胡牌", "普通和型、七对、十三幺、不靠和组合龙等，均须够番。"],
 		["优先", "胡优先于碰、杠，再到吃。同优先级按出牌者下家起算。"],
-		["番数", "玩家 1 番起和，人机总番至少 8 番。每张花另加 1 番。"],
+		["番数", "1 番起和，困难人机会按局势决定是否胡牌。每花另加 1 番。" if game.hard_bot(1) else "玩家 1 番起和，一般人机总番至少 8 番。每花另加 1 番。"],
 		["圈风", "每四盘换圈，依次为东、南、西、北。"],
 		["积分", "未和者各付底分 8。自摸三家另付番分，点胡由放铳者另付。"]
 	]

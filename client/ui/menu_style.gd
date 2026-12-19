@@ -60,6 +60,32 @@ func place(node: Control, x: float, y: float, w: float, h: float) -> void:
 	node.position = Vector2(x,y)
 	node.size = Vector2(w,h)
 
+func difficulty_button(parent: Control, level: int, save: Callable, online := false) -> Button:
+	var b := Button.new()
+	b.name = "BotDifficulty"
+	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	b.custom_minimum_size = Vector2(172,72 if Phone.active else 48)
+	b.add_theme_font_size_override("font_size",22 if Phone.active else 21)
+	b.tooltip_text = "设置本房间的人机难度" if online else "设置新开的标准场和海克斯场的人机难度"
+	b.pressed.connect(func():
+		var message := "「一般」多等到 8 番，「困难」会择机胡小牌。\n"
+		message += "本房间下次开局时生效，五局内固定。" if online else "新开的标准场和海克斯场生效，续局沿用原难度。"
+		Phone.dialog(self,"人机难度",message,[
+			["一般",_select_level.bind(b,0,save)],["困难",_select_level.bind(b,1,save)]],"取消"))
+	parent.add_child(b)
+	_show_level(b,level)
+	return b
+
+func _show_level(b: Button, level: int) -> void:
+	b.text = "人机难度 · "+preload("res://game/round.gd").difficulty_name(level)
+	b.add_theme_color_override("font_color",Ink.GOLD if level else Art.IVORY)
+
+func _select_level(b: Button, level: int, save: Callable) -> void:
+	if save.call(level):
+		_show_level(b,level)
+	else:
+		Phone.dialog(self,"人机难度未保存","请检查设备存储空间后重试。",[],"返回")
+
 func character_switch(parent: Control, enabled: bool, changed: Callable) -> Button:
 	var b := Button.new()
 	b.name = "CharacterSwitch"

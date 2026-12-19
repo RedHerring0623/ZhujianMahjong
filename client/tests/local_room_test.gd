@@ -38,9 +38,16 @@ func _run() -> void:
 	page.store = store
 	root.add_child(page)
 	check(page.find_children("*","HTTPRequest",true,false).is_empty(),"no login, polling or network client")
+	_press("人机难度 · 一般")
+	_press("取消")
+	check(store.bot_level()==0,"cancel keeps the original level")
+	_press("人机难度 · 一般")
+	_press("困难")
+	check(store.bot_level()==1,"room and home use the same preference")
 	_press("开始五局对战")
 	await _join()
 	check(page.board.g.ready == 3 and page.board.g.offers.size() == 3,"fresh three-bot draft")
+	check(page.board.room.game.bot_levels==[1,1,1,1],"new room inherits difficult bots")
 	_press("牌桌菜单")
 	_press("提前结束对局")
 	_press("取消")
@@ -66,6 +73,9 @@ func _match() -> void:
 	state.run_bots(Hex.BOTS)
 	store.save_hex("board",0,state.save())
 	page._reload()
+	check(not page.find_child("BotDifficulty",true,false),"a resumed game does not offer a level switch")
+	check(page.find_children("*","Label",true,false).filter(func(label): return label.text=="一般 · 已就座").size()==3,
+		"the saved level takes precedence over the current preference")
 	_press("继续第 1 局")
 	await _join()
 	var picks := 0

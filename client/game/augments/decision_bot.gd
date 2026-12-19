@@ -123,15 +123,15 @@ static func _wants_listen(g, seat: int) -> bool:
 				return true
 	return false
 
-static func discard(g, seat: int, first: int) -> Dictionary:
+static func discard(g, seat: int, first: int, planner = null) -> Dictionary:
 	var tiles := [first]
-	if not g.double_draws.is_empty():
+	if planner==null and not g.double_draws.is_empty():
 		tiles.append(g.bot_discard(first))
-	var risk := Decisions.risk(g,seat)
+	var risk: Dictionary = Decisions.risk(g,seat) if planner==null else planner.risk_view
 	var skill := {}
 	var prefer_listen := _wants_listen(g,seat)
-	if not g.technique_for(seat).is_empty():
-		var plan := TechniqueBot.new(g,seat,risk).choose(tiles,prefer_listen)
+	if planner!=null or not g.technique_for(seat).is_empty():
+		var plan: Dictionary = planner.play(prefer_listen) if planner!=null else TechniqueBot.new(g,seat,risk).choose(tiles,prefer_listen)
 		skill = plan.skill
 		tiles = plan.tiles.duplicate()
 		if tiles.is_empty(): return skill

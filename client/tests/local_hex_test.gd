@@ -13,10 +13,12 @@ func check(ok: bool, message: String) -> void:
 
 func _initialize() -> void:
 	_cancel_and_resume()
+	_level()
 	_local_character()
 	_play_five(219)
 	_play_five(580)
 	_play_five(701,3)
+	_play_five(731,1,Round.Difficulty.HARD)
 	print("Offline five-hand matches: %d failures." % failures)
 	quit(1 if failures else 0)
 
@@ -33,6 +35,16 @@ func _cancel_and_resume() -> void:
 	check(not first.play({"op":"pick","value":-1},1) and db.progress().rev == 1,"invalid pick leaves checkpoint intact")
 	check(first.end_early() and db.progress().is_empty(),"cancel a draft")
 	check(not second.end_early() and db.profile().matches == 0,"stale room cannot end twice")
+
+func _level() -> void:
+	var db := Store.new(":memory:")
+	var session := Hex.new(db)
+	check(db.set_bot_level(1) and session.load_room() and session.enter(),"start with difficult bots")
+	check(session.room.game.bot_levels==[1,1,1,1],"use saved preference")
+	check(db.set_bot_level(0) and session.load_room() and session.room.bot_level==1,"saved game keeps its difficulty")
+	check(session.enter() and session.room.game.bot_levels==[1,1,1,1],"resume without changing level")
+	check(session.end_early() and session.load_room() and session.enter(),"start a new room")
+	check(session.room.game.bot_levels==[0,0,0,0],"new games use the new preference")
 
 func _local_character() -> void:
 	var db := Store.new(":memory:")
@@ -96,11 +108,12 @@ static func action_for(g: Dictionary) -> Dictionary:
 			return {"op":"supplement","value":0}
 	return {}
 
-func _play_five(seed_value: int, role := 0) -> void:
+func _play_five(seed_value: int, role := 0, level := Round.Difficulty.NORMAL) -> void:
 	var db := Store.new(":memory:")
 	var state := Hex.LocalState.new()
 	state.game.multiplayer_names = Hex.NAMES
 	state.game.rng.seed = seed_value
+	state.game.bot_levels.fill(level)
 	if role:
 		state.stage = "characters"
 		check(state.move(0,{"op":"character","value":role}),"choose human character")
@@ -117,6 +130,7 @@ func _play_five(seed_value: int, role := 0) -> void:
 	var resumed := false
 	for step in range(600):
 		var g: Dictionary = session.room.game
+		check(g.bot_levels==[level,level,level,level],"bot difficulty persists across every hand and restore")
 		if role: check(g.characters==roster and roster[0]==role,"same roster after every checkpoint")
 		if g.stage == "finished":
 			break

@@ -59,6 +59,8 @@ func _run() -> void:
 	local.game = state.game
 	local._connect_round(state.game)
 	var game: Round = state.game
+	if "--hard" in OS.get_cmdline_user_args():
+		game.bot_levels.fill(Round.Difficulty.HARD)
 	game.rng.seed = 219
 	local._new_hand()
 	for i in range(56):
@@ -76,6 +78,12 @@ func _run() -> void:
 	root.add_child(net)
 	net.set_process(false)
 	var starting_room := net.room
+	if game.hard_bot(1):
+		net.room.members[1] = {"name":"人机 1","is_bot":1.0}
+		check(net._seat_title(1).contains("困难"),"show the difficulty after JSON decoding")
+		net.room.members[1] = {"name":"人机 1","is_bot":0.0}
+		check(net._seat_title(1).contains("人机"),"a human member keeps their name")
+		net.room.members[1] = MEMBERS[1].duplicate()
 	var baseline := snapshot(local)
 	check(baseline == snapshot(net),"same midgame and playable hand")
 	var draw: HandTile = local.controls.get_children().filter(func(c): return c is HandTile).back()

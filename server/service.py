@@ -160,7 +160,8 @@ def dashboard(db, uid, modset=""):
                 # Older saved views carry the same public picks on each owner's board.
                 game["seat_cards"] = [v["cards"] if "cards" in v else [v["card"]] for v in views]
             info["game"] = game
-    return {"user":user,"friends":friends,"challenges":challenges,"room":info,"augment_api":1,"character_api":1}
+    return {"user":user,"friends":friends,"challenges":challenges,"room":info,
+            "augment_api":1,"character_api":1,"bot_level_api":1}
 
 
 def require_modset(required, body):
@@ -258,8 +259,11 @@ def room_action(db, uid, route, body):
         characters = body.get("characters", False)
         if type(characters) is not bool:
             raise Rejected("角色模式设置无效")
+        bot_level = body.get("bot_level", 0)
+        if type(bot_level) is not int or bot_level not in (0, 1):
+            raise Rejected("人机难度设置无效")
         result = engine.run({"names":[p["name"] for p in players],"bots":bots,"modset":room["modset"],
-                             "characters":characters})
+                             "characters":characters,"bot_level":bot_level})
         db.execute("DELETE FROM challenges WHERE code=?", (code,))
     elif route == "move" and status == "playing":
         action = body.get("action")

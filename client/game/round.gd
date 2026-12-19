@@ -21,8 +21,10 @@ const Edits = preload("res://game/augments/edits.gd")
 const Decisions = preload("res://game/augments/decisions.gd")
 const Technique = preload("res://game/augments/technique.gd")
 const Characters = preload("res://game/characters.gd")
+const HardBot = preload("res://game/bots/hard.gd")
 enum Phase { DISCARD, CLAIM, FINISHED, REFORGE, EXCHANGE, CARRY, CONVERT, STARGAZE, SUIT, PREPARE, SUPPLEMENT, PLEDGE }
 enum ScoreMode { BEST, OPTIONS, CHECK }
+enum Difficulty { NORMAL, HARD }
 const BOT_MIN_FAN := 8
 const PRIORITY := {"pass": 0, "pass_lock":0, "chow": 1, "pung": 2, "kong": 2, "win": 3}
 
@@ -71,6 +73,9 @@ var effect_seat := 0
 var effect_card := Augments.Id.NONE
 var augment_pools := [[], [], [], []]
 var characters := [0,0,0,0]
+# A room sets one level for every bot. Seat-local levels also let the test
+# referee rotate the two policies without changing the deck or the rules.
+var bot_levels := [0,0,0,0]
 var meld_discard := false
 var carry_pool: Array = []
 var multiplayer_names: Array = []
@@ -81,6 +86,12 @@ func _init() -> void:
 
 func _power(card: int) -> Dictionary:
 	return Effects.power(card)
+
+func hard_bot(seat: int) -> bool:
+	return bot_levels[seat] == Difficulty.HARD
+
+static func difficulty_name(level: int) -> String:
+	return "困难" if level == Difficulty.HARD else "一般"
 
 func ability(seat: int, action: String) -> int:
 	return Augments.find(cards_for(seat),action)
@@ -996,6 +1007,8 @@ func bot_kongs() -> Array:
 	var options := own_kongs()
 	if options.is_empty():
 		return options
+	if hard_bot(turn):
+		return HardBot.new(self,turn,Decisions.risk(self,turn)).kongs(options)
 	var plan := _bot_plan(turn)
 	if plan.pattern == BotPattern.SEVEN_PAIRS:
 		return []
@@ -1004,6 +1017,11 @@ func bot_kongs() -> Array:
 	return options
 
 func bot_accepts_win(seat: int, payer: int, fan: int) -> bool:
+	if hard_bot(seat):
+		return HardBot.accepts_win(self,seat,payer,fan)
+	return normal_accepts_win(seat,payer,fan)
+
+func normal_accepts_win(seat: int, payer: int, fan: int) -> bool:
 	if fan<1: return false
 	if fan>=BOT_MIN_FAN or (payer<0 and pass_locked(seat)): return true
 	if number!=5 or not characters[seat]: return false
@@ -1015,6 +1033,8 @@ func bot_accepts_win(seat: int, payer: int, fan: int) -> bool:
 	return true
 
 func bot_self_win() -> bool:
+	if hard_bot(turn):
+		return can_self_win() and bot_accepts_win(turn,-1,_score(turn).fan)
 	if number!=5 or not characters[turn]:
 		return can_self_win(1 if pass_locked(turn) else BOT_MIN_FAN)
 	return can_self_win() and bot_accepts_win(turn,-1,_score(turn).fan)
@@ -1023,6 +1043,8 @@ func bot_claim(seat: int) -> Dictionary:
 	var options := claims(seat)
 	if options.is_empty():
 		return {}
+	if hard_bot(seat):
+		return HardBot.new(self,seat,{}).claim(options)
 	var plan := _bot_plan(seat)
 	var best := {}
 	var best_fan := -1
@@ -1052,6 +1074,11 @@ func bot_claim(seat: int) -> Dictionary:
 	return best
 
 func bot_discard(exclude_one := -1) -> int:
+	if hard_bot(turn):
+		var tiles := HardBot.new(self,turn,Decisions.risk(self,turn)).discards()
+		if exclude_one>=0:
+			tiles.erase(exclude_one)
+		return tiles[0]
 	var hand: Array = hands[turn]
 	if exclude_one >= 0:
 		hand = hand.duplicate()

@@ -42,6 +42,7 @@ func load_room() -> bool:
 		if state == null:
 			return false
 		lobby.resume_hand = state.game.number + int(state.stage in ["characters","draft"])
+		lobby.bot_level = state.game.bot_levels[1]
 		lobby.character = state.game.characters[0]
 		if state.stage=="characters" and not lobby.character:
 			lobby.character = preferred_character
@@ -74,7 +75,10 @@ func enter(enable_characters := false) -> bool:
 	if state == null:
 		return false
 	if _saved.is_empty():
-		state.start(NAMES,enable_characters)
+		var level := store.bot_level()
+		if not store.error.is_empty():
+			return _fail(store.error)
+		state.start(NAMES,enable_characters,level)
 	elif state.stage!="characters":
 		_show(state,null,_saved.rev,room.members[0].points)
 		return true

@@ -205,6 +205,7 @@ protected:
     static void _bind_methods() {
         ClassDB::bind_static_method("McrCalculator", D_METHOD("catalog"), &McrCalculator::catalog);
         ClassDB::bind_static_method("McrCalculator", D_METHOD("discard_routes", "hand", "unseen", "fixed", "joker", "melds", "has_chow"), &McrCalculator::discard_routes);
+        ClassDB::bind_static_method("McrCalculator", D_METHOD("bot_routes", "hand", "unseen", "fixed", "joker", "melds", "has_chow"), &McrCalculator::bot_routes);
         ClassDB::bind_static_method("McrCalculator", D_METHOD("guided_pools", "hand", "stock", "fixed", "joker", "melds", "has_chow"), &McrCalculator::guided_pools);
         ClassDB::bind_static_method("McrCalculator", D_METHOD("evaluate", "hand", "packs", "wildcard", "win", "flags", "seat", "round_wind", "flowers", "list_options", "first_win_only"), &McrCalculator::evaluate, DEFVAL(false), DEFVAL(false));
     }
@@ -214,6 +215,17 @@ public:
     // The planner and the scorer both use -1 for a natural-only hand.
     static Dictionary discard_routes(const PackedInt32Array &hand, const PackedInt32Array &unseen,
             const PackedInt32Array &fixed, int joker, int melds, bool has_chow) {
+        return routes(hand, unseen, fixed, joker, melds, has_chow, false);
+    }
+    // A waiting hand uses key -1. A drawn hand returns a row per discard.
+    // Each row starts with the overall distance and mask, then both fields
+    // for every family in guided::Route order.
+    static Dictionary bot_routes(const PackedInt32Array &hand, const PackedInt32Array &unseen,
+            const PackedInt32Array &fixed, int joker, int melds, bool has_chow) {
+        return routes(hand, unseen, fixed, joker, melds, has_chow, true);
+    }
+    static Dictionary routes(const PackedInt32Array &hand, const PackedInt32Array &unseen,
+            const PackedInt32Array &fixed, int joker, int melds, bool has_chow, bool detailed) {
         if (hand.size() != 34 || unseen.size() != 34 || fixed.size() != 34 ||
                 joker < -1 || joker >= 34 || melds < 0 || melds > 4) return {};
         guided::Counts h{}, w{}, f{};
@@ -223,19 +235,33 @@ public:
             if (h[t] < 0 || h[t] > 14 || w[t] < 0 || w[t] > 4 || f[t] < 0 || f[t] > 4) return {};
             tiles += h[t];
         }
-        if (tiles != 14 - 3 * melds || (joker >= 0 && h[joker] + w[joker] > 4)) return {};
+        bool waiting = detailed && tiles == 13 - 3 * melds;
+        if ((!waiting && tiles != 14 - 3 * melds) || (joker >= 0 && h[joker] + w[joker] > 4)) return {};
         guided::Planner planner(h, w, f, joker, melds, has_chow);
+        planner.compact_routes = detailed;
         Dictionary result;
-        for (int t = 0; t < 34; ++t) {
-            if (!h[t]) continue;
-            int &count = t == joker ? planner.own_jokers : planner.held[t];
-            --count;
-            auto route = planner.evaluate(t).overall();
-            ++count;
+        auto add = [&](int t) {
+            auto view = planner.evaluate(t);
+            auto route = view.overall();
             PackedInt64Array pair;
             pair.append(route.cost);
             pair.append(static_cast<int64_t>(route.outs));
+            if (detailed) {
+                for (auto &path : view.route) {
+                    pair.append(path.cost);
+                    pair.append(static_cast<int64_t>(path.outs));
+                }
+            }
             result[t] = pair;
+        };
+        if (waiting) {
+            add(-1);
+        } else for (int t = 0; t < 34; ++t) {
+            if (!h[t]) continue;
+            int &count = t == joker ? planner.own_jokers : planner.held[t];
+            --count;
+            add(t);
+            ++count;
         }
         return result;
     }

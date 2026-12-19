@@ -11,7 +11,10 @@ func process_command(cmd: Dictionary) -> Dictionary:
 			return {"error":"服务端扩展包已变更或加载失败，请核对版本。"}
 		if not cmd.get("characters",false) is bool:
 			return {"error":"角色模式设置无效"}
-		start(cmd.names,cmd.get("characters",false))
+		var level = cmd.get("bot_level",Round.Difficulty.NORMAL)
+		if not Cards.Spec.integer(level,Round.Difficulty.NORMAL,Round.Difficulty.HARD):
+			return {"error":"人机难度设置无效"}
+		start(cmd.names,cmd.get("characters",false),int(level))
 	else:
 		if not restore(cmd.state):
 			return {"error":restore_error if not restore_error.is_empty() else "牌局存档无法读取"}

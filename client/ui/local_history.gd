@@ -159,6 +159,7 @@ func _detail(row: Dictionary) -> void:
 	scroll.add_child(lines)
 	var hand: Dictionary = row.history[hand_index]
 	var names := STANDARD_NAMES if row.mode == Store.STANDARD else Hex.NAMES
+	_line(lines,"人机难度　"+Store.Round.difficulty_name(int(hand.get("bot_level",0))),Art.DIM)
 	var winner := int(hand.winner)
 	_line(lines,hand.result if winner < 0 else names[winner]+"　·　"+hand.result,Ink.GOLD,34)
 	_line(lines,"四家各计 0 分" if winner < 0 else hand.payment,Art.IVORY)

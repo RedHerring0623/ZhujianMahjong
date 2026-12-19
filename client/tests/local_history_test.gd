@@ -31,6 +31,10 @@ func _run() -> void:
 	root.add_child(menu)
 	current_scene = menu
 	check(menu.balance.text.contains("player") and menu.balance.text.ends_with(" 0"),"new player shown")
+	check(menu.bot_button.text.ends_with("一般"),"original bots are the default")
+	menu.bot_button.pressed.emit()
+	_press("困难")
+	check(menu.bot_button.text.ends_with("困难"),"set difficulty without leaving the menu")
 	var version: String = ProjectSettings.get_setting("application/config/version")
 	check(not version.is_empty() and menu.version_label.text == version and menu.version_label.is_visible_in_tree(),"menu shows the project version")
 	menu.character_button.pressed.emit()
@@ -44,6 +48,7 @@ func _run() -> void:
 	table.set_process(false)
 	table.motion.reset()
 	var game: Round = table.game
+	check(game.hard_bot(1) and game.hard_bot(2) and game.hard_bot(3),"all three standard bots use the menu choice")
 	check(game.characters==[0,0,0,0],"the menu preference does not enable roles in standard mode")
 	game.wildcard = 33
 	game.turn = 0
@@ -63,6 +68,11 @@ func _run() -> void:
 	await scene_changed
 	check(current_scene.scene_file_path == "res://local_room.tscn" and current_scene.session.room.members[0].points == points,"hex uses the same account")
 	check(current_scene.session.preferred_character==3,"the hex room reads the same choice")
+	var difficulty: Button = current_scene.panel.get_node("BotDifficulty")
+	check(difficulty.text.ends_with("困难"),"local rooms share the selected difficulty")
+	difficulty.pressed.emit()
+	_press("一般")
+	check(store.bot_level()==0,"switch difficulty back in the room")
 	_press("返回主菜单")
 	await scene_changed
 	_add_records()
