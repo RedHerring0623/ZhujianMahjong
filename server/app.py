@@ -1,7 +1,7 @@
 import base64
 import hmac
 import html
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as BaseServer
 import json
 import os
 import secrets
@@ -12,6 +12,11 @@ import service as s
 import lobby
 import community
 import chat
+
+
+class ThreadingHTTPServer(BaseServer):
+    # Several clients often open their board, chat and lobby connections on the same tick.
+    request_queue_size = max(BaseServer.request_queue_size, 64)
 
 
 class Handler(BaseHTTPRequestHandler):
