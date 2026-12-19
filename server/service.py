@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from engine import Engine
 import lobby
 import community
+import chat
 from lobby import Rejected, active, field, members, password_hash, require_modset, room_host
 
 DATA = Path(os.getenv("MAHJONG_DATA", Path(__file__).resolve().parent / "data"))
@@ -53,6 +54,8 @@ def initialize():
         """)
         lobby.migrate(db)
         community.migrate(db)
+        chat.migrate(db)
+        chat.clean(db, int(time.time()))
     password = os.getenv("MAHJONG_ADMIN_PASSWORD")
     if password:
         return password
@@ -145,6 +148,12 @@ def requested_modset(body):
 
 def room_action(db, uid, route, body):
     room = active(db,uid)
+    _apply_action(db, uid, room, route, body)
+    if route != "move":
+        chat.room_change(db, uid, route, body, room)
+
+
+def _apply_action(db, uid, room, route, body):
     if route in ("create", "join", "quick"):
         if room:
             raise Rejected("请先退出当前房间")
