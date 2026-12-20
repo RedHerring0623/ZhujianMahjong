@@ -20,7 +20,7 @@ func _game(seat: int, id: int, tiles: Array) -> Round:
 	g.rng.seed = 217
 	g.start_hand()
 	for offset in 4:
-		g.characters[(seat+offset)%4] = 1+(id-1+offset)%4
+		g.characters[(seat+offset)%4] = 1+(id-1+offset)%Round.Characters.ROSTER.size()
 	g.turn = seat
 	g.wildcard = 33
 	g.opening_draw = false
@@ -60,6 +60,16 @@ func _choices(seat: int) -> void:
 	g = _game(seat,4,OPEN)
 	g.scores[seat] = 55
 	check(_decision(g).op=="listen","lead with a broad wait without revealing it")
+
+	g = _game(seat,5,WAIT.slice(0,-1)+[17])
+	g.drawn = 17
+	g.rivers[next] = [1,6]
+	g.rivers[(seat+2)%4] = [10,12]
+	cmd = _decision(g)
+	check(cmd.op=="technique" and cmd.value==(seat+2)%4 and cmd.tiles==[17],"predict a public discard pattern without breaking the wait")
+	g.hands[next].fill(12)
+	g.wall.reverse()
+	check(cmd==_decision(g),"prediction ignores hidden hands and wall order")
 
 func _visible(seat: int) -> void:
 	var other := (seat+1)%4

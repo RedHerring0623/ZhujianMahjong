@@ -13,6 +13,7 @@ var character := Portrait.Characters.FIRST_PICK
 var character_button := BaseButton.new()
 var balance: Label
 var history_button: Button
+var voice_button: Button
 var scenery_button: Button
 var bot_button: Button
 var catalog_button: Button
@@ -55,6 +56,9 @@ func _ready() -> void:
 	place(scenery_button,559,38,135,54)
 	bot_button = difficulty_button(self,store.bot_level(),store.set_bot_level)
 	place(bot_button,708,38,190,54)
+	voice_button = button(self,"角色语音",_voices)
+	voice_button.name = "CharacterVoices"
+	place(voice_button,912,38,137,54)
 	catalog_button = button(self,"海克斯图鉴",func(): _open(Catalog.new()))
 	if Phone.active:
 		var first_page := Catalog.PageArt.new()
@@ -79,13 +83,17 @@ func _ready() -> void:
 func _layout_phone() -> void:
 	menu_offset = Vector2(30-Phone.extra*0.43,-55)
 	title_art.position = Vector2(69,142)+menu_offset
-	place(character_button,26+menu_offset.x,4,375,84)
-	place(balance,96,0,274,41)
-	place(history_button,411+menu_offset.x,7,171,72)
-	place(scenery_button,597+menu_offset.x,7,171,72)
-	place(bot_button,783+menu_offset.x,7,173,72)
-	place(fans_button,Phone.bounds().end.x-449,7,174,72)
-	place(catalog_button,Phone.bounds().end.x-260,7,215,72)
+	var start := 18.0-Phone.extra*0.5
+	place(character_button,start,4,344,84)
+	place(balance,96,0,243,41)
+	var x := start+354
+	var widths := [148,148,187,148,126,179]
+	var buttons := [history_button,scenery_button,bot_button,voice_button,fans_button,catalog_button]
+	var gap := (Phone.bounds().end.x-18-x-936)/5.0
+	for i in buttons.size():
+		buttons[i].add_theme_font_size_override("font_size",27)
+		place(buttons[i],x,7,widths[i],72)
+		x += widths[i]+gap
 	place(version_label,Phone.bounds().end.x-245,836,200,44)
 	_profile()
 	for entry in get_children():
@@ -176,6 +184,11 @@ func _choose_character() -> void:
 			voice.stop()
 			Phone.dialog(self,"角色未保存",store.error,[],"返回"))
 	_open(picker)
+
+func _voices() -> void:
+	var viewer := preload("res://ui/voice_gallery.gd").new()
+	viewer.role = character
+	_open(viewer)
 
 func _fans() -> void:
 	var book := preload("res://ui/fan_book.gd").new()

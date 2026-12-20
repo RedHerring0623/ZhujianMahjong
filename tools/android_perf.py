@@ -453,7 +453,8 @@ def main():
         for name in names:
             reports.append(benchmark(cmd, info, name, folder / f"{i+1}-{name}"))
         names.reverse()
-    report = folder / "summary.md"
+    report = ROOT / "docs" / "本地记录" / "Android" / (folder.name + ".md")
+    report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(summary_markdown(reports), encoding="utf8")
     print(f"汇总报告 {report}")
 

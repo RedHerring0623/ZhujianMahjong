@@ -207,7 +207,7 @@ func _check_character_calls() -> void:
 	state.stage = "play"
 	var game := state.game
 	game.multiplayer_names = MEMBERS.map(func(member): return member.name)
-	game.characters = [1,3,4,2]
+	game.characters = [5,3,4,2]
 	game.rng.seed = 16
 	game.start_hand()
 	state.events = [[],[],[],[]]
@@ -220,12 +220,19 @@ func _check_character_calls() -> void:
 	var view: Dictionary = JSON.parse_string(JSON.stringify(reply.views[0]))
 	for event in view.events:
 		event.rev = 2.0
-	var room := {"code":"TEST","rev":2,"members":MEMBERS,"game":view}
+	var members := MEMBERS.duplicate(true)
+	for i in range(1,4): members[i].is_bot = 1.0
+	var room := {"code":"TEST","rev":2,"members":members,"game":view}
 	board.update_room(room)
+	for step in board.motion.queue:
+		if step.kind==Motion.Kind.DRAW:
+			check(step.hold==(0.42 if step.owner else 0.0),"thinking beat on bot pickups only")
+		elif step.kind==Motion.Kind.DISCARD:
+			check(step.hold==(0.39 if step.owner else Motion.DISCARD_HOLD),"longer reading beat for bots")
 	check(view.events.size()==8 and view.turn==0 and view.drawn==4,"one player and three bots return to the human draw")
-	for expected in ["QLP02","","TYP09","","YSP02","","XMP09",""]:
+	for expected in ["AMP02","","TYP09","","YSP02","","XMP09",""]:
 		# A long frame crossing the landing still leaves the tile visible.
-		board._process(0.55 if expected=="QLP02" else 0.1)
+		board._process(0.55 if expected=="AMP02" else 0.1)
 		board.update_room(room.duplicate(true))
 		var player: AudioStreamPlayer = board.voice.player
 		var playing := player.stream.resource_path.get_file().get_basename() if player and player.playing else ""

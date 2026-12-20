@@ -120,6 +120,20 @@ static func context(g, seat: int) -> Dictionary:
 						data.groups.append({"tiles":discards,"choices":choices})
 				if data.groups.is_empty():
 					data.reason = "出牌后需保留一搭数牌" if chow else "出牌后需保留未锁定的非癞子牌"
+		"predict_suit":
+			var opponents := []
+			for other in 4:
+				if other!=seat: opponents.append([other,-1])
+			for discards in _discards(g,seat):
+				# Unlike a revealed pair, the player's order is significant.
+				var orders := [discards]
+				if discards.size()==2 and discards[0]!=discards[1]:
+					orders.append([discards[1],discards[0]])
+				for order in orders:
+					if order[0]<27 and order[0]!=g.wildcard:
+						data.groups.append({"tiles":order,"choices":opponents})
+			if data.groups.is_empty():
+				data.reason = "首张须为可打出的非癞子数牌"
 		"predict_wait":
 			for discards in g.listen_discards(seat):
 				var choices := _predictions(g,seat,discards)
@@ -133,7 +147,7 @@ static func act(g, seat: int, value: int, extra: int, tiles: Array) -> bool:
 	var data := context(g,seat)
 	if data.is_empty(): return false
 	var discards := tiles.duplicate()
-	discards.sort()
+	if data.kind!="predict_suit": discards.sort()
 	var choice := [value,extra]
 	if not data.groups.any(func(row): return row.tiles==discards and row.choices.has(choice)):
 		return false
@@ -146,12 +160,16 @@ static func act(g, seat: int, value: int, extra: int, tiles: Array) -> bool:
 		g.Edits.replace_tiles(g,seat,[value],[extra])
 		g.technique_used.emit(seat,e.name,[before],[extra])
 		return true
-	state.faces = [value] if extra<0 else [value,extra]
-	state.faces.sort()
-	if e.kind=="predict_wait":
-		state.truth = value
+	if e.kind=="predict_suit":
+		state.target = value
+		state.suit = int(discards[0])/9
 	else:
-		state.at = p.active_draws+e.draws
+		state.faces = [value] if extra<0 else [value,extra]
+		state.faces.sort()
+		if e.kind=="predict_wait":
+			state.truth = value
+		else:
+			state.at = p.active_draws+e.draws
 	# Publish the marker in the same frame as the discard. An invalid
 	# submission leaves neither a pending marker nor a spent activation.
 	p.technique = state
@@ -223,6 +241,23 @@ static func discard(g, tiles: Array) -> int:
 	refresh(g,g.turn)
 	return -1
 
+# Settle each observer once, before claims are scored. Never inspect a
+# target's hand or infer a discard from the river (it may be claimed).
+static func resolve_discard(g, seat: int, first: int) -> void:
+	for owner in 4:
+		var state: Dictionary = g.powers[owner].get("technique",{})
+		if state.get("kind")!="predict_suit" or state.get("target",-1)!=seat:
+			continue
+		var rule: Dictionary = g.technique_for(owner)
+		var hit: bool = first/9==state.suit
+		state.erase("target")
+		state.erase("suit")
+		var caption: String = rule.name+" · 落空"
+		if hit:
+			state.earned = true
+			caption = "%s · +%d 番"%[rule.get("bonus_name",rule.name),rule.value]
+		g.technique_resolved.emit(owner,caption,[first])
+
 static func bonus(g, seat: int, win: int) -> int:
 	var p: Dictionary = g.powers[seat]
 	var state: Dictionary = p.get("technique",{})
@@ -238,6 +273,9 @@ static func status(g, owner: int, viewer: int) -> Dictionary:
 	var data := {"kind":e.kind,"name":e.name,"used":not state.is_empty(),"faces":state.get("faces",[]).duplicate()}
 	if e.has("draws"): data.interval = e.draws
 	if e.has("value"): data.reward = e.value
+	if state.has("target"):
+		data.target = state.target
+		data.suit = state.suit
 	if state.has("at") and not data.faces.is_empty():
 		data.draws = maxi(0,state.at-p.active_draws)
 	if state.get("earned",false):

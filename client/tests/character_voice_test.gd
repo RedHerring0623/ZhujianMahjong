@@ -37,6 +37,8 @@ func _run() -> void:
 	_drummer()
 	_chow_then_weave()
 	_umbrella()
+	_chime()
+	_priorities()
 	_wins(voice)
 	_reveal(voice)
 	_final_scores()
@@ -49,7 +51,7 @@ func _run() -> void:
 	quit(int(failures>0))
 
 func _resources(voice: Voice) -> void:
-	var roles := {1:"QL",2:"XM",3:"TY",4:"YS"}
+	var roles := {1:"QL",2:"XM",3:"TY",4:"YS",5:"AM"}
 	for id in roles:
 		var prefix: String = roles[id]
 		var remaining := []
@@ -148,9 +150,7 @@ func _weave_win() -> void:
 	for seat in 2:
 		var board: Board = boards[seat]
 		board.update_room(_packet(state,seat,4))
-		_expect(board.voice,"QL16","winning does not cut off a spoken skill")
-		_finish_line(board.voice)
-		_expect(board.voice,"QL19","weave win replaces ordinary self draw")
+		_expect(board.voice,"QL19","weave win immediately takes priority over the skill and ordinary self draw")
 		_finish_line(board.voice)
 		board.refresh()
 		_expect(board.voice,"","no repeated win after refresh")
@@ -168,6 +168,7 @@ func _actions(voice: Voice) -> void:
 		e.meld_kind = item[0]
 		voice.step(e,true,false)
 		_expect(voice,"QL"+item[1],"public meld for the absolute actor")
+		_finish_line(voice)
 	voice.stop()
 	e.kind = Motion.Kind.DISCARD
 	e.view.listening_seats[2] = true
@@ -197,6 +198,7 @@ func _actions(voice: Voice) -> void:
 	for take in ["16","17","18"]:
 		voice.step(e,true,false)
 		_expect(voice,"QL"+take,"weave variants")
+		_finish_line(voice)
 	voice.stop()
 	voice.step(e,false,false)
 	_expect(voice,"","skipped motion is quiet")
@@ -223,10 +225,7 @@ func _discards(voice: Voice) -> void:
 	voice.step(e,true,false)
 	_expect(voice,"TYP19","double discard first face")
 	voice.step({"view":e.view,"owner":1.0,"kind":Motion.Kind.MELD,"meld_kind":"pung"},true,false)
-	_finish_line(voice)
-	_expect(voice,"TYP01","double discard second face")
-	_finish_line(voice)
-	_expect(voice,"YS08","claim follows both faces")
+	_expect(voice,"YS08","a public call supersedes both faces of a throw")
 	voice.step(e,true,false)
 	_expect(voice,"YS08","an ordinary throw cannot cut off speech")
 	_finish_line(voice)
@@ -252,8 +251,8 @@ func _claim_during_throw() -> void:
 	voice.step({"view":view,"owner":0,"kind":Motion.Kind.DISCARD,"tile":9.0,"companion":{"tile":33.0}},true,true)
 	voice.result(view)
 	voice.result(view)
-	for take in ["QLP10","QLP34","TY22","QL26"]:
-		_expect(voice,take,"double throw, win and payer in sequence")
+	for take in ["TY22","QL26"]:
+		_expect(voice,take,"a winning claim skips both faces and precedes the payer")
 		_finish_line(voice)
 	_expect(voice,"","no repeat after the settlement")
 	voice.free()
@@ -342,6 +341,8 @@ func _chow_then_weave() -> void:
 	_expect(board.voice,"QL06","a separate skill does not suppress an ordinary chow")
 	board._process(1.0)
 	board._process(0.1)
+	_expect(board.voice,"QL06","a lower priority cue cannot cut off a public call")
+	_finish_line(board.voice)
 	_expect(board.voice,"QL16","the next independent skill keeps its own line")
 	board.free()
 
@@ -398,6 +399,113 @@ func _umbrella() -> void:
 	board.voice.step(active,true,false)
 	_expect(board.voice,"","one opening per hand")
 	board.free()
+
+func _chime() -> void:
+	for outcome in ["hit","miss","claim","won","pass"]:
+		var state := Hex.LocalState.new()
+		var g := state.game
+		g.rng.seed = 123
+		g.multiplayer_names = Hex.NAMES
+		g.characters = [5,5,5,2]
+		g.start_hand()
+		g.opening_draw = false
+		g.wildcard = 33
+		g.hands[0] = [0,1,2,6,7,8,12,14,19,20,21,27,27,17]
+		g.drawn = 17
+		state.stage = "play"
+		check(state.move(0,{"op":"technique","value":3,"tiles":[17]}),"tie a bell")
+		if outcome=="hit":
+			# Two hits and one miss. Seat 1's recording wins the tie here.
+			for seat in [1,2]:
+				g.phase = g.Phase.DISCARD
+				g.turn = seat
+				var tile := 12 if seat==1 else 1
+				g.hands[seat].append(tile)
+				check(state.move(seat,{"op":"technique","value":3,"tiles":[tile]}),"multiple predictions")
+		var offered := 29 if outcome=="miss" else 13
+		g.phase = g.Phase.DISCARD
+		g.turn = 3
+		g.hands[3] = [0,1,2,3,4,5,6,7,8,18,18,22,22,offered]
+		g.drawn = offered
+		state.events = [[],[],[],[]]
+		var board := Board.new()
+		var viewer := 1 if outcome=="hit" else 0
+		board.room = _packet(state,viewer,1)
+		root.add_child(board)
+		board.set_process(false)
+		check(board.controls.get_node("Skill3").incoming.size()==(3 if outcome=="hit" else 1),"all public markers visible")
+		check(g.discard(offered),"throw at the pending marks")
+		if outcome=="won":
+			g.resolve({0:{"kind":"win"}})
+			state.advance()
+		elif outcome in ["hit","miss"]:
+			g.resolve({})
+		var packet := _packet(state,viewer,2)
+		board.update_room(packet)
+		board._process(0.1)
+		_expect(board.voice,"","no ordinary call ahead of a response")
+		board._process(1.0)
+		if outcome=="hit":
+			check(board.motion.queue[0].quiet and not board.motion.queue[1].quiet and board.motion.queue[2].quiet,"prefer local hit and mute redundant predictions")
+		while board.motion.kind()==Motion.Kind.TECHNIQUE:
+			board._process(0.1)
+			board.update_room(packet)
+			if outcome in ["won","claim","pass"]:
+				_expect(board.voice,"","no response over an undecided or won discard")
+			board._process(1.0)
+		if outcome=="miss":
+			_expect(board.voice,"AM19","miss without bell")
+		elif outcome in ["claim","pass"]:
+			state.events = [[],[],[],[]]
+			g.resolve({0:{"kind":"win"}} if outcome=="claim" else {})
+			state.advance()
+			board.update_room(_packet(state,viewer,3))
+			board._process(0.1)
+		if outcome in ["hit","pass"]:
+			_expect(board.voice,"chime","glass bell precedes the hit line")
+			_finish_line(board.voice)
+			_expect(board.voice,"AM17","speak after chime")
+		elif outcome in ["claim","won"]:
+			_expect(board.voice,"AM22","ron takes priority even across a human decision")
+			check(g.winning_score.details.get("回响")==6,"same winning tile scores the prediction")
+		_finish_line(board.voice)
+		_expect(board.voice,"","only one reaction to a throw")
+		board.free()
+
+func _priorities() -> void:
+	var voice := Voice.new()
+	root.add_child(voice)
+	voice.announce_tiles(5,12,15)
+	check(voice.remaining_seconds()>1.0,"paired reports reserve both takes")
+	voice.say(5,"tie")
+	_expect(voice,"AM15","skill supersedes both names")
+	voice.say(2,"expire")
+	_expect(voice,"AM15","no chatter during an active skill")
+	voice.say(5,"listen")
+	_expect(voice,"AM13","declarations outrank incidental speech")
+	voice.say(5,"echo",false,Voice.BELL)
+	voice.say(5,"win")
+	voice.say(5,"pung")
+	_expect(voice,"AM22","a win cancels active and waiting lower priorities")
+	_finish_line(voice)
+	_expect(voice,"","no stale bell after the win")
+	var timeline := Board.Motion.new()
+	timeline.show_meld(1,0,"碰",{"kind":"pung","tiles":[0,0,0]},Rect2())
+	timeline.discard(4,Rect2(),Rect2(),false,false)
+	timeline.queue[1].bot = true
+	voice.say(5,"tie")
+	var spoken := voice.remaining_seconds()
+	timeline.pace_voice(spoken)
+	check(timeline.queue[0].duration+timeline.queue[0].hold>=spoken,"bot lets a long line finish")
+	timeline.pace_voice(20.0)
+	check(timeline.queue[0].hold==2.5,"bounded reading time")
+	timeline.queue[0].hold = 0.0
+	timeline.queue[1].bot = false
+	timeline.pace_voice(spoken)
+	check(not timeline.queue[0].hold,"no delay for human input")
+	timeline.marker_layer.free()
+	timeline.free()
+	voice.free()
 
 func _outcome(number: int, winner: int, turn: int) -> Dictionary:
 	return JSON.parse_string(JSON.stringify({

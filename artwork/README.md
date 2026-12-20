@@ -1,6 +1,6 @@
 # 竹间麻将美术源文件
 
-客户端只读 `client/assets/` 下的成品。运行游戏无需安装 Blender、Python 或 FFmpeg。本目录用于复刻牌身转面、三维短片和配乐。菜单、桌布、海克斯与远景原画的来源和生成提示词见 [prompts.md](prompts.md)。
+客户端只读 `client/assets/` 下的成品。运行游戏无需安装 Blender、Python 或 FFmpeg。本目录用于复刻牌身转面、三维短片和配乐。菜单、桌布、海克斯与远景原画的来源和生成提示词见 [水墨原画提示词](../docs/美术/水墨原画提示词.md)。
 
 ## 在 Blender 里修改
 
@@ -100,7 +100,7 @@ godot --headless --path client --import
 
 技能动画复用每人一张 640 × 640 的出手图。[portrait_parts.gd](../client/ui/portrait_parts.gd) 用原图像素坐标描述手、道具和随身饰物的轮廓，以及动作露出部分的衬底。[portrait_motion.gd](../client/ui/portrait_motion.gd) 缓存分层网格，按回放进度计算关节角度。更换原图时一起检查轮廓、握点、挂穗和线头位置。
 
-原画、生成说明和贴图导出参数见 [牌桌与角色提示词](牌桌与角色提示词.md)。在根目录运行下列命令可检查桌景设置、技能、四家得分和多高番结算。后两条命令在 `build/art-qa/` 下保存桌面和横屏模拟截图。
+原画、生成说明和贴图导出参数见 [牌桌与角色提示词](../docs/美术/牌桌与角色提示词.md)。在根目录运行下列命令可检查桌景设置、技能、四家得分和多高番结算。后两条命令在 `build/art-qa/` 下保存桌面和横屏模拟截图。
 
 ```sh
 godot --headless --path client --script res://tests/art_test.gd

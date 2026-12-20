@@ -31,7 +31,7 @@ def build():
             for file in (ROOT/"client/addons/mcr").glob("*LICENSE*"):
                 add(file,"licenses/"+file.name)
             add(ROOT/"README.md","README.md")
-            for release in sorted((ROOT/"docs").glob("发布说明-*.md")):
+            for release in sorted((ROOT/"docs"/"版本记录").glob("发布说明-*.md")):
                 add(release, "docs/"+release.name)
             notice = Path(tmp)/"Godot.txt"
             notice.write_text("Godot Engine and third-party licenses: https://godotengine.org/license/\n")

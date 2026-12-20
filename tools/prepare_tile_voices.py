@@ -77,7 +77,16 @@ def prepare(prefix, source, output):
     target.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target) as staging:
         for index, samples in clips.items():
-            save_call(samples, Path(staging) / f"{prefix}P{index:02}.mp3")
+            # Keep the untouched batch recordings as the source of truth for
+            # numbering. A reviewed individual pickup replaces only that face.
+            name = f"{prefix}P{index:02}"
+            pickup = source / "edits" / f"{name}.wav"
+            if pickup.is_file():
+                decoded = ffmpeg("-i", pickup, *PCM, "-").stdout
+                samples = np.frombuffer(decoded, dtype="<f4").copy()
+                if len(samples) < RATE // 3 or not np.any(np.abs(samples) > 0.01):
+                    raise ValueError(f"{pickup.name}: short or silent replacement")
+            save_call(samples, Path(staging) / f"{name}.mp3")
         for path in Path(staging).glob("*.mp3"):
             path.replace(target / path.name)
     print(f"{prefix}: {len(clips)} calls -> {target}")
@@ -85,7 +94,7 @@ def prepare(prefix, source, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("prefix", nargs="+", help="e.g. QL XM TY YS")
+    parser.add_argument("prefix", nargs="+", help="e.g. QL XM TY YS AM")
     parser.add_argument("--source", type=Path, default=ROOT / "audio")
     parser.add_argument("--output", type=Path, default=ROOT / "client/assets/audio/characters")
     args = parser.parse_args()

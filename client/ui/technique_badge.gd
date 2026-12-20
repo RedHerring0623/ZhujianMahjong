@@ -10,6 +10,11 @@ var hero := 0
 var state: Dictionary
 var can_play := false
 var own := false
+var viewer := 0
+var incoming := PackedStringArray()
+
+static func targeted(view: Dictionary, seat: int) -> bool:
+	return view.techniques.any(func(info): return int(info.get("target",-1))==seat)
 var listening := false
 var font: Font
 
@@ -17,14 +22,20 @@ func setup(view: Dictionary, seat: int, face: Font, ready_now: bool, bench: bool
 	name = "Skill%d"%seat
 	font = face
 	state = view.techniques[seat]
+	viewer = int(view.seat)
+	for owner in view.techniques.size():
+		var info: Dictionary = view.techniques[owner]
+		if int(info.get("target",-1))==seat:
+			incoming.append(Picker.direction(owner,viewer)+" "+Picker.Tiles.SUITS[int(info.suit)])
 	if view.has("characters"): hero = int(view.characters[seat])
-	var relative := posmod(seat-int(view.seat),4)
+	var relative := posmod(seat-viewer,4)
 	own = not relative
 	can_play = own and ready_now and not view.get("technique",{}).get("groups",[]).is_empty()
-	disabled = not ready_now
+	disabled = not ready_now or state.is_empty()
 	listening = view.get("listening_seats",[false,false,false,false])[seat]
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	accessibility_name = _title()+" · "+_caption()
+	if not incoming.is_empty(): accessibility_name+="，猜花色 "+ "、".join(incoming)
 	accessibility_description = "查看角色与技能"
 	if not Phone.active:
 		tooltip_text = accessibility_name+"　·　点击"+("发动" if can_play else "查看")
@@ -50,26 +61,47 @@ func setup(view: Dictionary, seat: int, face: Font, ready_now: bool, bench: bool
 
 func _title() -> String:
 	if hero: return Portrait.Characters.ROSTER[hero].name
-	return state.name
+	return state.get("name","猜花色")
 
 func _caption() -> String:
-	if not own: return state.name if not state.used else Picker.remaining(state)
-	if not state.faces.is_empty() or state.has("earned"): return Picker.remaining(state)
+	if state.is_empty(): return "下次出牌判定"
+	if not own or state.has("target") or state.kind=="predict_suit" and state.used:
+		return state.name if not state.used else Picker.remaining(state,viewer)
+	if not state.faces.is_empty() or state.has("earned"): return Picker.remaining(state,viewer)
 	return "%s · %s"%[state.name,"已用" if state.used else ("可用" if can_play else "未就绪")]
+
+# Hang compact tags on the target's portrait. Several players can choose
+# the same target, so identify each owner by direction, even for duplicate roles.
+func _tags(width: float) -> void:
+	var height := minf(24,(size.y-2)/incoming.size())
+	for i in incoming.size():
+		var area := Rect2(2,size.y-2-(incoming.size()-i)*height,maxf(73,width+8),height)
+		Art.box(self,area,Color("#562c23f5"),3,Ink.GOLD)
+		var p := area.position+Vector2(10,height/2)
+		draw_arc(p,5,PI,TAU,12,Ink.GOLD,1.6,true)
+		draw_line(p-Vector2(6,0),p+Vector2(6,0),Ink.GOLD,1.8,true)
+		draw_circle(p+Vector2(0,3),1.7,Ink.GOLD)
+		Portrait.line(self,font,Rect2(area.position+Vector2(16,0),area.size-Vector2(16,0)),incoming[i],17,Ink.PAPER,true)
 
 func _draw() -> void:
 	var hot := (is_hovered() or has_focus()) and not disabled
-	var accent := Ink.GOLD if can_play else (Ink.JADE if not state.faces.is_empty() else Ink.LINE)
+	var marked := not incoming.is_empty()
+	var accent := Ink.GOLD if can_play or marked else (Ink.JADE if not state.faces.is_empty() or state.has("target") else Ink.LINE)
 	Art.box(self,Rect2(Vector2.ZERO,size),Color("#164441") if can_play or hot else Color("#071f23ed"),5,Ink.PAPER if hot else accent)
 	var face_size := size.y-10
 	if hero:
 		Portrait.avatar(self,Rect2(5,5,face_size,face_size),hero)
 		Portrait.mark(self,Vector2(face_size-4,face_size-6),state)
+	elif marked:
+		face_size = 68
 	else:
 		face_size = 0
+	if marked:
+		face_size = maxf(65,face_size)
+		_tags(face_size)
 	var left := face_size+14
 	var right := size.x-10.0
-	var count: int = state.faces.size()
+	var count: int = state.get("faces",[]).size()
 	if count:
 		var width := 34 if Phone.active else 30
 		for i in count:

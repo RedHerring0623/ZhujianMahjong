@@ -18,8 +18,9 @@ func _request(command: Dictionary) -> Dictionary:
 func _pick() -> void:
 	var result := _request({"names":NAMES,"characters":true,"bots":[2,3]})
 	check(result.stage=="characters" and result.views[1].ready==0,"wait for human seats")
-	for action in [{"op":"pick","value":1},{"op":"character","value":1.25},{"op":"character","value":0},{"op":"character","value":5}]:
+	for action in [{"op":"pick","value":1},{"op":"character","value":1.25},{"op":"character","value":0},{"op":"character","value":6}]:
 		check(_request({"state":result.state,"seat":0,"action":action}).has("error"),"invalid choice "+str(action))
+	check(5 in PackedInt32Array(result.views[0].character_ids),"referee advertises the available roles")
 	var choice := {"op":"character","value":2}
 	result = _request({"state":result.state,"seat":0,"action":choice,"bots":[2,3]})
 	check(result.views[0].character==2 and result.views[1].character==0 and not result.views[1].has("characters") and result.views[1].ready==1,"secret choice before reveal")
@@ -152,9 +153,7 @@ func _match() -> void:
 		var v := state.view(0,result.pending)
 		if roster.is_empty():
 			roster = v.characters.duplicate()
-			var sorted := roster.duplicate()
-			sorted.sort()
-			check(sorted==[1,2,3,4] and roster[0]==1,"one human, three distinct bots")
+			check(roster.size()==4 and roster.all(func(id):return Round.Characters.profiles.has(id) and roster.count(id)==1) and roster[0]==1,"one human, three distinct bots")
 		check(v.characters==roster,"fixed seats")
 		if v.stage=="finished": break
 		if v.stage=="play":

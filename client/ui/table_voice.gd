@@ -10,6 +10,11 @@ var _hinted_hand := -1
 var _woven_by := -1
 var _settled_hand := -1
 var _final := false
+var _pending_suit := ""
+const BELL := preload("res://assets/audio/chime.wav")
+
+func _suit_response(cue: String) -> void:
+	say(CHIME,cue,false,BELL if cue=="echo" else null)
 
 # A room snapshot can be a reconnect. Only subsequent accepted changes
 # acknowledge the player's selection, never a button click or a retry.
@@ -32,6 +37,7 @@ func update(previous: Dictionary, view: Dictionary) -> void:
 	if not view.has("characters"):
 		return
 	if previous.stage=="between" and view.number!=previous.number:
+		_pending_suit = ""
 		stop()
 	if previous.stage=="draft" and not previous.offers.is_empty() and view.get("offers",[]).is_empty():
 		say(int(view.characters[me]),"pick")
@@ -57,7 +63,7 @@ func _track_marks(frame: Dictionary, owner: int, pickup: bool, audible: bool) ->
 
 # Read one *visible* animation at a time. Its owner is an absolute seat,
 # including when the viewer is not east or several players chose the same role.
-func step(event: Dictionary, audible: bool, leads_to_result: bool) -> void:
+func step(event: Dictionary, audible: bool, leads_to_result: bool, pending_claim := false) -> void:
 	var frame: Dictionary = event.view
 	if not frame.has("characters"):
 		return
@@ -66,6 +72,11 @@ func step(event: Dictionary, audible: bool, leads_to_result: bool) -> void:
 	var me := int(frame.seat)
 	_woven_by = -1
 	var kind := int(event.kind)
+	# A human may still be deciding whether to win this discard. Resume the
+	# reaction only when a later public action proves it was not won.
+	if not _pending_suit.is_empty() and kind in [Motion.Kind.DRAW,Motion.Kind.MELD,Motion.Kind.DISCARD]:
+		if audible and not leads_to_result: _suit_response(_pending_suit)
+		_pending_suit = ""
 	# An exchange can take over an active draw before a pickup is animated.
 	var pickup := kind==Motion.Kind.DRAW or (kind==Motion.Kind.AUGMENT and int(frame.phase)==Round.Phase.EXCHANGE)
 	_track_marks(frame,owner,pickup,audible)
@@ -84,10 +95,10 @@ func step(event: Dictionary, audible: bool, leads_to_result: bool) -> void:
 				say(id,event.meld_kind)
 		Motion.Kind.DISCARD:
 			var declared: bool = frame.listening_seats[owner]
-			if audible and not event.get("with_technique",false):
+			if audible and not leads_to_result and not event.get("with_technique",false):
 				if declared and not _listening[owner]:
 					say(id,"listen")
-				else:
+				elif not event.get("skip_report",false):
 					announce_tiles(id,int(event.get("tile",-1)),int(event.get("companion",{}).get("tile",-1)))
 			_listening[owner] = declared
 		Motion.Kind.TECHNIQUE:
@@ -104,21 +115,33 @@ func step(event: Dictionary, audible: bool, leads_to_result: bool) -> void:
 					say(id,"hang")
 			elif audible and id==STORYTELLER and event.skill=="predict_wait" and not event.resolved:
 				say(id,"riddle")
+			elif audible and id==CHIME and event.skill=="predict_suit" and not leads_to_result:
+				if not event.resolved:
+					say(id,"tie")
+				else:
+					var cue := "echo" if frame.techniques[owner].has("earned") else "miss"
+					if pending_claim: _pending_suit = cue
+					else: _suit_response(cue)
 
 func ready_to_act(view: Dictionary) -> void:
 	if not view.has("characters"):
 		return
+	if not _pending_suit.is_empty() and int(view.get("phase",-1))!=Round.Phase.CLAIM:
+		_suit_response(_pending_suit)
+		_pending_suit = ""
 	_listening = view.listening_seats.duplicate()
 	var me := int(view.seat)
 	var skill: Dictionary = view.get("technique",{})
 	if int(view.characters[me])==WEAVER and _hinted_hand!=int(view.number) and not skill.get("groups",[]).is_empty():
 		_hinted_hand = int(view.number)
-		say(WEAVER,"thread",true)
+		say(WEAVER,"thread",_active in ["pick","dealer","opening"])
 
 func result(view: Dictionary) -> void:
 	if not view.has("characters") or _settled_hand==int(view.number):
 		return
 	_settled_hand = int(view.number)
+	_pending_suit = ""
+	stop()
 	_final = view.stage=="finished" and int(view.number)==5 and int(view.total_hands)==5
 	var me := int(view.seat)
 	var mine := int(view.characters[me])
@@ -127,12 +150,8 @@ func result(view: Dictionary) -> void:
 	var data: Dictionary = view.settlement
 	# A player may press Win before the spoken weave line has finished.
 	if winner>=0 and winner==_woven_by and winner==int(data.turn):
-		say(WEAVER,"woven_win",_active=="weave")
+		say(WEAVER,"woven_win")
 		return
-	# A winning claim can arrive while the second face is still being read.
-	# Finish the throw, then the winner, then the local payer, on one channel.
-	if not announcing_tile():
-		stop()
 	if winner<0:
 		say(mine,"draw",true)
 		return

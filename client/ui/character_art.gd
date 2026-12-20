@@ -7,7 +7,8 @@ const Faces := {
 	"weaver":Rect2(286,92,544,544),
 	"drummer":Rect2(294,136,542,542),
 	"umbrella":Rect2(222,90,560,560),
-	"storyteller":Rect2(252,70,570,570)
+	"storyteller":Rect2(252,70,570,570),
+	"chime":Rect2(272,82,552,552)
 }
 static var textures := {}
 static var last_win: Texture2D

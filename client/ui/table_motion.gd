@@ -132,6 +132,9 @@ func _sound_cues(event: Dictionary, end: float) -> void:
 				_play(LAND_SOUND if style == "chow" else MELD_CLACK,1.12 if style == "chow" else (1.0 if style == "pung" else 0.81))
 		Kind.AUGMENT,Kind.TECHNIQUE:
 			if elapsed < 0.14 and end >= 0.14:
+				if event.get("skill")=="predict_suit" and event.get("resolved",false):
+					# The voice channel sequences the glass bell before a hit.
+					return
 				if event.get("skill")=="show_chow":
 					_play(DRUM,1.15 if event.faces.is_empty() else 1.0,-5.0)
 				else:

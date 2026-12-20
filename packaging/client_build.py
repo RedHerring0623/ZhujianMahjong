@@ -33,6 +33,7 @@ CLIENT_CHECKS = {
     "local_room_test.gd": "Offline room UI: 0 failures.",
     "local_history_test.gd": "Menu and local history: 0 failures.",
     "character_voice_test.gd": "Character voice: 0 failures.",
+    "voice_gallery_test.gd": "Voice gallery: 320 exact takes, 0 failures.",
     "teahouse_layout_test.gd": "Teahouse layouts: 0 failures.",
 }
 

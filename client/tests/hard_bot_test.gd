@@ -155,7 +155,7 @@ func _styles() -> void:
 	g.turn=3
 	g.offered=4
 	g.rivers[3]=[4]
-	for hero in [1,2,3,4]:
+	for hero in Round.Characters.ROSTER:
 		g.characters[0]=hero
 		var action := g.bot_claim(0)
 		check(action==({"kind":"chow","first":3} if hero==2 else {}),"character changes a marginal chow")

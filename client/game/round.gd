@@ -611,6 +611,7 @@ func _offer_discards(tiles: Array, declare: bool, guard := 0) -> void:
 	if protected_face>=0:
 		var caption: String = Characters.ROSTER.get(characters[turn],{}).get("passive",technique_for(turn).name)
 		technique_resolved.emit(turn,caption+" · 免点胡",[protected_face])
+	Technique.resolve_discard(self,turn,tiles[0])
 
 func can_see_hand(viewer: int, owner: int) -> bool:
 	return viewer == owner or has_ability(viewer,"reveal") or has_ability(owner,"reveal")

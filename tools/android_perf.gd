@@ -104,7 +104,7 @@ func _run() -> void:
 	await get_tree().process_frame
 	_begin("characters")
 	menu.character_button.pressed.emit()
-	for id in range(1,5):
+	for id in menu.overlay.cards:
 		menu.overlay.cards[id].pressed.emit()
 		await _hold(430)
 	_end()

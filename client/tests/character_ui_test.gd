@@ -47,7 +47,7 @@ func _run() -> void:
 	check(menu.character==Round.Characters.FIRST_PICK and menu.balance.text.contains("player"),"default portrait next to the player")
 	check(not menu.character_button.get_rect().intersects(menu.history_button.get_rect()),"separate history and character controls")
 	menu.character_button.pressed.emit()
-	check(menu.overlay.cards.size()==4 and menu.overlay.confirm.disabled,"four portraits with the current character marked")
+	check(menu.overlay.cards.size()==5 and menu.overlay.confirm.disabled,"five portraits with the current character marked")
 	menu.overlay.cards[1].pressed.emit()
 	check(menu.voice.player.stream.resource_path.ends_with("QL01.mp3"),"portrait plays the character preview")
 	await _capture("voice-preview")
@@ -62,6 +62,9 @@ func _run() -> void:
 	check(menu.voice.player.stream.resource_path.ends_with("TY01.mp3"),"umbrella maker preview")
 	menu.overlay.cards[2].pressed.emit()
 	check(menu.voice.player.stream.resource_path.ends_with("XM01.mp3"),"drummer preview")
+	menu.overlay.cards[5].pressed.emit()
+	check(menu.voice.player.stream.resource_path.ends_with("AM01.mp3"),"Japanese preview")
+	await _capture("chime")
 	menu.overlay.cards[4].pressed.emit()
 	check(menu.voice.player.stream.resource_path.ends_with("YS01.mp3"),"storyteller preview")
 	await _capture("gallery")
@@ -117,7 +120,7 @@ func _online_pick() -> void:
 	board.room = _room(state,1)
 	board.play.connect(func(cmd): sent.append(cmd))
 	root.add_child(board)
-	check(board.gallery.current==0 and not board.gallery.confirm.disabled,"online selection remains independent")
+	check(board.gallery.current==0 and not board.gallery.confirm.disabled and board.gallery.cards.has(5),"new referee offers all five characters")
 	board.gallery.cards[1].pressed.emit()
 	board.update_room(board.room.duplicate(true))
 	check(board.gallery.selected==1 and not board.gallery.pending,"same poll retains preview")
@@ -128,6 +131,12 @@ func _online_pick() -> void:
 	board.update_room(_room(state,2))
 	check(board.voice.player.stream.resource_path.ends_with("QL02.mp3"),"server confirmation introduces the character")
 	check(board.gallery.locked==1 and board.gallery.confirm.disabled,"server locks the online choice")
+	board.free()
+	board = Board.new()
+	board.room = _room(state,3)
+	board.room.game.erase("character_ids")
+	root.add_child(board)
+	check(board.gallery.cards.size()==4 and not board.gallery.cards.has(5),"legacy referee only offers supported IDs")
 	board.free()
 
 func _lobby() -> void:
@@ -184,7 +193,7 @@ func _fixture(id: int) -> MatchState:
 	var g := state.game
 	g.multiplayer_names = Hex.NAMES
 	g.characters = [1,2,3,4]
-	g.characters[id-1] = 1
+	if id<=4: g.characters[id-1] = 1
 	g.characters[0] = id
 	g.rng.seed = 146
 	g.start_hand()
@@ -241,19 +250,21 @@ func _board() -> void:
 	check(other.groups.is_empty() and not other.status.has("truth"),"opponent can inspect rules, never a private prompt")
 	await _capture("inspect")
 	check(board.cancel_action() and sent.is_empty(),"cancel info")
-	for id in [1,2,3,4]:
+	var rev := 0
+	for id in [1,2,3,5,4]:
 		var state := _fixture(id)
-		board.update_room(_room(state,id*3))
+		rev += 3
+		board.update_room(_room(state,rev))
 		var badge = board.controls.get_node("Skill0")
 		check(badge.can_play,"skill ready "+str(id))
 		badge.pressed.emit()
 		var panel = board.controls.get_node("TechniquePicker")
 		check(panel.confirm.disabled,"must select first")
-		var index: int = 10 if id==1 else state.game.hands[0].find(29)
+		var index: int = 10 if id in [1,5] else state.game.hands[0].find(29)
 		panel.choices.get_node("Hand%d"%index).pressed.emit()
-		var picks: Array = [[22],[12,11],[31],[13,16]][id-1]
+		var picks: Array = [[22],[12,11],[31],[13,16],[2]][id-1]
 		for face in picks:
-			panel.choices.get_node("Face%d"%face).pressed.emit()
+			panel.choices.get_node(("Seat%d" if id==5 else "Face%d")%face).pressed.emit()
 		check(not panel.confirm.disabled,"complete choice")
 		board.update_room(board.room.duplicate(true))
 		check(board.controls.get_node("TechniquePicker")==panel,"repeat poll retains choice")
@@ -263,12 +274,12 @@ func _board() -> void:
 		panel = board.controls.get_node("TechniquePicker")
 		panel.choices.get_node("Hand%d"%index).pressed.emit()
 		for face in picks:
-			panel.choices.get_node("Face%d"%face).pressed.emit()
+			panel.choices.get_node(("Seat%d" if id==5 else "Face%d")%face).pressed.emit()
 		panel.confirm.pressed.emit()
 		var cmd: Dictionary = sent.pop_back()
 		check(cmd.op=="technique" and state.move(0,JSON.parse_string(JSON.stringify(cmd))),"server accepts choice")
-		for event in state.events[0]: event.rev=id*3+1
-		board.update_room(_room(state,id*3+1))
+		for event in state.events[0]: event.rev=rev+1
+		board.update_room(_room(state,rev+1))
 		check(board.motion.queue.back().kind==board.motion.Kind.TECHNIQUE,"queued with ordinary animation")
 		while not board.motion.actions_ready():
 			if board.motion.kind()==board.motion.Kind.DISCARD:
@@ -278,11 +289,14 @@ func _board() -> void:
 			if board.motion.kind()==board.motion.Kind.TECHNIQUE:
 				check(board.motion.queue.front().skill==state.game.technique_for(0).kind,"motion uses the public ability")
 				board._process(0.3)
-				var take: String = ["QL16","XM15","TY15","YS15"][id-1]
+				var take: String = ["QL16","XM15","TY15","YS15","AM15"][id-1]
 				check(board.voice.player.stream.resource_path.ends_with(take+".mp3"),"skill plays on its visible step "+take)
 				await _capture("replay" if id==1 else "replay%d"%id)
 			board._process(5.0)
 		check(board.g.techniques[0].used and not board.controls.get_node("Skill0").can_play,"spent after playback")
+		if id==5:
+			check(board.controls.get_node("Skill2").incoming==PackedStringArray(["自己 条"]),"public suit and owner on target portrait")
+			await _capture("chime_target")
 		if id==4:
 			await _capture("listening")
 			state.events = [[],[],[],[]]
@@ -290,8 +304,8 @@ func _board() -> void:
 			state.game._draw(0)
 			check(state.move(0,{"op":"win"}),"commit predicted self-draw")
 			state.advance()
-			for event in state.events[0]: event.rev=14
-			board.update_room(_room(state,14))
+			for event in state.events[0]: event.rev=rev+2
+			board.update_room(_room(state,rev+2))
 			check(board.motion.queue.back().kind==board.motion.Kind.TECHNIQUE and board.settlement==null,"prediction is revealed before settlement")
 			while not board.motion.actions_ready():
 				if board.motion.kind()==board.motion.Kind.TECHNIQUE:

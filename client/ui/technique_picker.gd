@@ -8,6 +8,8 @@ const Portrait = preload("res://ui/character_art.gd")
 var data := {}
 var status := {}
 var hero := 0
+var viewer := 0
+var members := []
 var own := false
 var reason := ""
 var hand := []
@@ -20,7 +22,7 @@ var choices: Control
 var confirm: Button
 var start_over: Button
 
-static func open(parent: Control, state: Dictionary, view: Dictionary, id: int, mine: bool, send: Callable, why := "") -> Control:
+static func open(parent: Control, state: Dictionary, view: Dictionary, id: int, mine: bool, send: Callable, why := "", me := 0, players := []) -> Control:
 	var picker = new()
 	picker.name = "TechniquePicker"
 	picker.status = state
@@ -28,6 +30,8 @@ static func open(parent: Control, state: Dictionary, view: Dictionary, id: int, 
 	picker.hero = id
 	picker.own = mine
 	picker.reason = why
+	picker.viewer = me
+	picker.members = players
 	picker.submitted.connect(send)
 	parent.add_child(picker)
 	return picker
@@ -35,7 +39,13 @@ static func open(parent: Control, state: Dictionary, view: Dictionary, id: int, 
 static func names(tiles: Array) -> String:
 	return "、".join(tiles.map(func(t): return Tiles.title(int(t))))
 
-static func remaining(state: Dictionary) -> String:
+static func direction(target: int, me: int) -> String:
+	return ["自己","下家","对家","上家"][posmod(target-me,4)]
+
+static func remaining(state: Dictionary, me := 0) -> String:
+	if state.has("target"):
+		return "等%s出%s"%[direction(int(state.target),me),Tiles.SUITS[int(state.suit)]]
+	if state.kind=="predict_suit" and state.used and not state.has("earned"): return "未命中"
 	if state.has("earned"): return "胡牌 +%d 番"%state.earned
 	if state.faces.is_empty(): return "已用" if state.used else "未用"
 	match state.kind:
@@ -81,7 +91,7 @@ func _reset() -> void:
 
 func _discards() -> Array:
 	var tiles := selected.map(func(i):return hand[i])
-	tiles.sort()
+	if status.kind!="predict_suit": tiles.sort()
 	return tiles
 
 func _row() -> Dictionary:
@@ -96,12 +106,15 @@ func _source_ok(i: int) -> bool:
 	if selected.size()==drop_count or selected.has(i): return false
 	var drops := _discards()
 	drops.append(hand[i])
+	if status.kind=="predict_suit":
+		return groups.any(func(row):return row.tiles.slice(0,drops.size())==drops)
 	drops.sort()
 	return groups.any(func(row):return row.tiles==drops if drops.size()==drop_count else row.tiles.has(hand[i]))
 
 func _pick_hand(i: int) -> void:
 	if selected.has(i):
-		selected.erase(i)
+		if status.kind=="predict_suit": selected.clear()
+		else: selected.erase(i)
 		first = -1
 		pair.clear()
 	elif not drop_count:
@@ -132,7 +145,7 @@ func _options() -> Array:
 
 func _pick_face(face: int) -> void:
 	if face not in _options(): return
-	if status.kind=="guard_face":
+	if status.kind in ["guard_face","predict_suit"]:
 		pair = [face,-1]
 	elif first<0:
 		first = face
@@ -192,6 +205,21 @@ func _render() -> void:
 		var rect := Rect2(686+(i-(hand.size()-1)*0.5)*78,318,68,93)
 		_tile("Hand%d"%i,face,rect,_pick_hand.bind(i),enabled or picked,picked,tag)
 	var values := _options()
+	if status.kind=="predict_suit":
+		for offset in range(1,4):
+			var seat := (viewer+offset)%4
+			var caption := direction(seat,viewer)
+			if members.size()==4:
+				caption += "  ·  "+str(members[seat].name).left(7)
+			var b := button(choices,caption,_pick_face.bind(seat))
+			b.name = "Seat%d"%seat
+			b.disabled = seat not in values
+			b.clip_text = true
+			b.add_theme_font_size_override("font_size",25)
+			place(b,174+(offset-1)*370,511,352,86)
+			if pair==[seat,-1]: Ink.primary_button(b)
+		queue_redraw()
+		return
 	var review: bool = not pair.is_empty() and status.kind in ["show_chow","predict_wait"]
 	if review: values = pair.duplicate()
 	var stride := minf(78,1152.0/maxi(1,values.size()))
@@ -207,6 +235,11 @@ func _render() -> void:
 	queue_redraw()
 
 func _step_text() -> String:
+	if status.kind=="predict_suit":
+		if selected.is_empty(): return "先选一张非癞子数牌，再指定对手"
+		var suit: String = Tiles.SUITS[int(hand[selected[0]])/9]
+		if selected.size()<drop_count: return "首张为%s　·　再选一张一起打出"%suit
+		return "选一位对手　·　猜对方下次先出%s"%suit
 	if not pair.is_empty():
 		match status.kind:
 			"show_chow": return "亮搭已选好　·　两张牌仍留在手中"
@@ -236,6 +269,7 @@ func _summary() -> String:
 			for n in range(maxi(a/9*9,pair[1]-2),mini(a/9*9+6,a)+1):
 				outs.append(n*3+3-a-pair[1])
 			return prefix+"亮"+names(pair)+"　·　可吃"+names(outs)
+		"predict_suit": return prefix+"指定"+direction(pair[0],viewer)+"　·　猜中后胡牌加 %d 番"%status.reward
 		"guard_face": return prefix+"保护"+Tiles.title(pair[0])+"　·　本次弃牌仍可被胡"
 		"predict_wait": return prefix+"报听　·　真牌 "+Tiles.title(pair[0])+"　·　假牌 "+Tiles.title(pair[1])
 	return ""
@@ -247,6 +281,7 @@ func _rule_text() -> String:
 	match status.kind:
 		"river_complement": return "用己方河尾和对手河中同点异门的牌，改出第三门同点数牌。"
 		"show_chow": return "亮一搭，第 %d 次主动摸牌前可用它吃任意一家。吃成后胡牌加 %d 番。"%[status.interval,status.reward]
+		"predict_suit": return "打非癞子数牌并选对手，若对方下次打出同门牌，本局胡牌加 %d 番。双出看首张。"%status.reward
 		"guard_face": return "标记一张余牌。第 %d 次主动摸牌起，首次打出同面牌不能被点胡。"%status.interval
 		"predict_wait": return "报听亮出一真一假两种同类牌，胡到真牌加 %d 番。"%status.reward
 	return ""
@@ -282,7 +317,7 @@ func _info() -> void:
 	else:
 		draw_multiline_string(font,Vector2(234,335),_rule_text(),HORIZONTAL_ALIGNMENT_CENTER,972,28,-1,Art.IVORY,Art.WRAP)
 	Art.centered(self,heading,Rect2(544 if hero else 183,170,678 if hero else 1074,70),name_text,42,Ink.PAPER)
-	var details := remaining(status)
+	var details := remaining(status,viewer)
 	if not status.faces.is_empty():
 		details = names(status.faces)+"　·　"+details
 	elif own and not status.used:

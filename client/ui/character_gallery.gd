@@ -14,6 +14,7 @@ var ready_count := 0
 var current := 0 # A saved local preference opens the gallery from the menu.
 var confirm: Button
 var cards := {}
+var available := Characters.ROSTER.keys()
 
 func _ready() -> void:
 	super()
@@ -24,13 +25,16 @@ func _ready() -> void:
 		selected = current
 		place(button(self,"返回主菜单",_close),1154,24,209,73)
 	var index := 0
-	for id in Characters.ROSTER:
+	var stride := minf(328.0,1350.0/available.size())
+	var factor := minf(1.0,(stride-18.0)/CARD.x)
+	for id in available:
 		var b := BaseButton.new()
 		b.name = "Character%d"%id
 		b.accessibility_name = Characters.ROSTER[id].name
 		b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 		b.size = CARD
-		b.position = Vector2(78+328*index,140)
+		b.scale = Vector2.ONE*factor
+		b.position.x = roundf(720+stride*(index-(available.size()-1)*0.5)-CARD.x*factor/2)
 		b.draw.connect(_paint_portrait.bind(b,id))
 		b.pressed.connect(_select.bind(id))
 		b.mouse_entered.connect(b.queue_redraw)
@@ -106,7 +110,7 @@ func _update() -> void:
 	for id in cards:
 		var b: BaseButton = cards[id]
 		b.disabled = pending or locked!=0
-		b.position.y = 124 if id==selected else 140
+		b.position.y = roundf(370-CARD.y*b.scale.y/2)-(16 if id==selected else 0)
 		b.queue_redraw()
 	confirm.disabled = pending or locked!=0 or selected==current
 	if current:

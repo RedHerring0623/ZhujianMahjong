@@ -35,7 +35,7 @@ class Trial extends State:
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	var count := clampi(int(args[0]),1,1000) if args.size() else 4
+	var count := clampi(int(args[0]),1,1000) if args.size() else Round.Characters.ROSTER.size()
 	var start := int(args[1]) if args.size()>1 else 31046
 	var mode := args[2] if args.size()>2 else "full"
 	if mode not in ["full","spent","classic"]:
@@ -44,7 +44,7 @@ func _initialize() -> void:
 		return
 	var times := []
 	for data in Round.Characters.RULES.values():
-		metrics[data.kind] = {"used":0,"won":0,"paid":0,"bonus":0,"net":0,"chows":0,"protected":0,"blocked":0}
+		metrics[data.kind] = {"used":0,"won":0,"paid":0,"bonus":0,"net":0,"hits":0,"protected":0,"blocked":0}
 	for i in count:
 		var state := Trial.new()
 		state.mode = mode
@@ -57,7 +57,7 @@ func _initialize() -> void:
 			state.draft()
 		else:
 			for seat in 4:
-				state.move(seat,{"op":"character","value":(i+seat)%4+1})
+				state.move(seat,{"op":"character","value":(i+seat)%Round.Characters.ROSTER.size()+1})
 		g.technique_used.connect(_used.bind(g))
 		g.technique_resolved.connect(_resolved.bind(g))
 		g.tiles_discarded.connect(_discard.bind(g))
@@ -69,7 +69,7 @@ func _initialize() -> void:
 		var sum := 0
 		for seat in 4:
 			sum+=g.scores[seat]
-			var rule: Dictionary = Round.Characters.RULES[(i+seat)%4+1]
+			var rule: Dictionary = Round.Characters.RULES[(i+seat)%Round.Characters.ROSTER.size()+1]
 			metrics[rule.kind].paid+=state.losses[seat]
 			for h in state.history:
 				if h.winner!=seat: continue
@@ -101,7 +101,7 @@ func _used(seat: int,_text: String,_before: Array,_after: Array,g: Round) -> voi
 
 func _resolved(seat: int,_text: String,_faces: Array,g: Round) -> void:
 	if g.Technique.status(g,seat,seat).has("earned"):
-		metrics.show_chow.chows+=1
+		metrics[g.technique_for(seat).kind].hits+=1
 
 func _discard(seat: int,_faces: Array,g: Round) -> void:
 	var face: int = g.powers[seat].get("protected_discard",-1)

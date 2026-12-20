@@ -187,7 +187,9 @@ func _capture_frame() -> void:
 	view.values = _hand_values(right)
 	view.right_count = right.size()
 	view.locks = _hand_locks(view.values)
-	motion.attach_frame(view)
+	var event: Dictionary = motion.queue.back()
+	var actor := int(view.last_river_seat) if event.kind==Motion.Kind.DISCARD else int(event.get("seat",0))
+	motion.attach_frame(view,actor>0)
 
 func _show_tests() -> void:
 	choosing_augment = true

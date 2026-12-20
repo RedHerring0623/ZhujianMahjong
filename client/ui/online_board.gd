@@ -184,8 +184,17 @@ func _process(delta: float) -> void:
 		return
 	if not motion.actions_ready() and motion.elapsed==0 and delta>0:
 		var step: Dictionary = motion.queue[0]
-		var audible := is_visible_in_tree() and delta < float(step.duration) + float(step.get("hold",0.0))
-		voice.step(step,audible,motion.queue.size()==1 and room.game.has("settlement"))
+		var audible: bool = is_visible_in_tree() and not step.get("quiet",false) and delta < float(step.duration)+float(step.get("hold",0.0))
+		# Multiple public techniques may resolve on the same winning discard.
+		var last_action := true
+		for i in range(1,motion.queue.size()):
+			if motion.queue[i].kind!=Motion.Kind.TECHNIQUE:
+				last_action = false
+				break
+		var won: bool = last_action and room.game.has("settlement") and int(room.game.history.back().winner)>=0
+		var waiting: bool = last_action and int(room.game.get("phase",-1))==Round.Phase.CLAIM
+		voice.step(step,audible,won,waiting)
+		if audible and not won: motion.pace_voice(voice.remaining_seconds())
 	if motion.advance(delta):
 		_reset_controls()
 
@@ -286,15 +295,31 @@ func _enqueue_event(event: Dictionary, previous: Dictionary) -> void:
 			var public_faces: Array = event.get("faces",frame.techniques[owner].faces)
 			# A single action can emit a discard or chow and then its skill.
 			# Only the skill should speak, at the start of its own visible step.
-			if not motion.queue.is_empty():
-				var prior: Dictionary = motion.queue.back()
+			var response := skill=="predict_suit" and event.has("faces")
+			var weight := 2*int(frame.techniques[owner].has("earned"))+int(seat==0)
+			var quiet := false
+			for i in range(motion.queue.size()-1,-1,-1):
+				var prior: Dictionary = motion.queue[i]
+				if prior.kind==Motion.Kind.TECHNIQUE:
+					# Duplicate characters can predict the same throw. Show all
+					# results, but speak just one hit (prefer the viewer on ties).
+					if response and prior.has("response_weight") and not prior.get("quiet",false):
+						if prior.response_weight<weight: prior.quiet = true
+						else: quiet = true
+					continue
 				var rewarded_chow: bool = prior.kind==Motion.Kind.MELD and prior.meld_kind=="chow" and skill=="show_chow" and event.has("faces")
 				if prior.owner==owner and (prior.kind==Motion.Kind.DISCARD or rewarded_chow):
 					prior.with_technique = true
+				elif prior.kind==Motion.Kind.DISCARD and response:
+					prior.skip_report = true
+				break
 			motion.show_technique(id,skill,event.caption,event.before if seat==0 else [],event.after if seat==0 else [],public_faces)
 			motion.queue.back().resolved = event.has("faces")
+			if response:
+				motion.queue.back().response_weight = weight
+				motion.queue.back().quiet = quiet
 		_: return
-	motion.attach_frame(frame)
+	motion.attach_frame(frame,bool(room.members[owner].get("is_bot",false)))
 	motion.queue.back().owner = owner
 
 func send(op: String, value := -1, extra := -1, tiles := []) -> void:
@@ -317,7 +342,9 @@ func refresh() -> void:
 		"characters":
 			var previous := gallery.selected if is_instance_valid(gallery) else Round.Characters.FIRST_PICK
 			gallery = Gallery.new()
-			gallery.selected = previous
+			# Older referees only accept the initial four IDs.
+			gallery.available = Array(PackedInt32Array(g.get("character_ids",[1,2,3,4]))).filter(func(id):return Round.Characters.ROSTER.has(id))
+			gallery.selected = previous if previous in gallery.available else gallery.available.front()
 			gallery.preview.connect(voice.preview)
 			gallery.chosen.connect(func(id): send("character",id))
 			controls.add_child(gallery)
@@ -596,7 +623,7 @@ func _own_skill() -> bool:
 
 func _skill_buttons() -> void:
 	for seat in g.get("techniques",[]).size():
-		if g.techniques[seat].is_empty(): continue
+		if g.techniques[seat].is_empty() and not SkillBadge.targeted(g,seat): continue
 		var badge := SkillBadge.new()
 		badge.setup(g,seat,font,motion.actions_ready(),Cards.find(_cards(g),"bench")!=0)
 		badge.pressed.connect(_inspect_skill.bind(seat,badge.hero))
@@ -606,7 +633,7 @@ func _inspect_skill(seat: int, id: int) -> void:
 	if not motion.actions_ready() or controls.has_node("TechniquePicker"): return
 	var reason := "轮到自己出牌时可用"
 	if g.get("listening",false): reason="已报听或锁手，无法发动主动技能"
-	SkillPicker.open(controls,g.techniques[seat],g.get("technique",{}),id,seat==int(g.seat),play.emit,reason)
+	SkillPicker.open(controls,g.techniques[seat],g.get("technique",{}),id,seat==int(g.seat),play.emit,reason,int(g.seat),room.members)
 
 func table_controls() -> void:
 	_guide_button()

@@ -443,6 +443,7 @@ func view(seat: int, pending: Variant = null) -> Dictionary:
 	v.bot_levels = g.bot_levels.duplicate()
 	if stage=="characters":
 		v.number = 1
+		v.character_ids = Round.Characters.profiles.keys()
 		v.character = g.characters[seat]
 		v.ready = 4-g.characters.count(0)
 		return v

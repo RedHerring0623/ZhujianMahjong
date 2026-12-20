@@ -76,6 +76,10 @@ static func _rig(key: String) -> Dictionary:
 		var pieces := [outlines[part]]
 		if part=="canopy":
 			pieces = Geometry2D.clip_polygons(outlines.canopy,outlines.pendant)
+		if part=="bell":
+			pieces = Geometry2D.clip_polygons(outlines.bell,outlines.clapper)
+		if part=="clapper":
+			pieces = Geometry2D.clip_polygons(outlines.clapper,outlines.paper)
 		if part!="thread" and part!="cord":
 			layers[part] = _mesh(pieces)
 	var lining := []
@@ -124,6 +128,10 @@ static func joints(key: String, t: float, reveal := false) -> Dictionary:
 			return {"knot":_hinge(73,209,-.18*_swing(t,.31)),
 				"wrist":_hinge(591,337,-.128*pick+.03*_swing(t,.51)),
 				"shuttle":forearm*_hinge(147,399,.144*pick),"forearm":forearm}
+		"chime":
+			var bell := _hinge(173,163,.125*sin(t*10.5)*exp(-3.4*t))
+			var clapper := bell*_hinge(190,351,-.27*_swing(t,.06))
+			return {"bell":bell,"clapper":clapper,"paper":clapper*_hinge(197,405,.32*_swing(t,.12))}
 		"storyteller":
 			var hit := .31 if reveal else .47
 			var lift := smoothstep(0,hit*.49,t)-smoothstep(hit*.49,hit,t)

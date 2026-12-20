@@ -258,6 +258,9 @@ func _pose_layers() -> void:
 	var strike := Cue.Motion.joints("drummer",.25)
 	check((strike.arm*Vector2(242,509)).is_equal_approx(strike.mallet*Vector2(242,509)),"hand holds the mallet")
 	check((strike.mallet*Vector2(435,590)).is_equal_approx(strike.fringe*Vector2(435,590)),"tassel follows the mallet")
+	var bell := Cue.Motion.joints("chime",.24)
+	check((bell.bell*Vector2(190,351)).is_equal_approx(bell.clapper*Vector2(190,351)),"bell and clapper stay joined")
+	check((bell.clapper*Vector2(197,405)).is_equal_approx(bell.paper*Vector2(197,405)),"paper follows the cord")
 	var pull := Cue.Motion.joints("umbrella",.27)
 	check((pull.canopy*Vector2(449,365)).is_equal_approx(pull.pendant*Vector2(449,365)),"umbrella knot stays attached")
 

@@ -103,6 +103,19 @@ class AndroidPerfTest(unittest.TestCase):
         self.assertNotIn("display", partial["phases"]["menu"])
         self.assertNotIn("display", partial["groups"]["films"])
 
+    def test_summary_belongs_in_docs_with_the_run_timestamp(self):
+        device = {"emulator": True, "model": "test", "abi": "x86_64"}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(perf, "ROOT", Path(tmp)), \
+                patch.object(perf, "OUT", Path(tmp) / "build/android-perf"), \
+                patch.object(perf, "device", return_value=([], device)), \
+                patch.object(perf, "benchmark") as benchmark, patch("sys.argv", ["android_perf"]), \
+                patch.object(perf, "summary_markdown", return_value="校对\n"), patch("builtins.print"):
+            perf.main()
+            run = benchmark.call_args.args[-1].parent
+            report = Path(tmp) / "docs/本地记录/Android" / (run.name + ".md")
+            self.assertEqual(report.read_text(encoding="utf8"), "校对\n")
+            self.assertFalse((run / "summary.md").exists())
+
     def test_incomplete_or_failed_run_rejected(self):
         log = "\n".join(self.log)
         for invalid in [

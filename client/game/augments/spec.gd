@@ -15,7 +15,7 @@ const SOURCE_EVENTS := ["on_other_discard","on_other_meld","on_other_flower","on
 	"on_chow","on_pung","on_discard_claimed","on_win"]
 const FLOWER_EVENTS := ["on_flower","on_other_flower","on_table_flower"]
 const MELDS := ["chow","pung","kong","added","concealed"]
-const TECHNIQUES := ["river_complement","show_chow","guard_face","predict_wait"]
+const TECHNIQUES := ["river_complement","show_chow","guard_face","predict_wait","predict_suit"]
 const DIVISION_KEYS := ["fan_any","fan_all","chosen_flush"]
 const TRIGGERS := ["if","every","limit","per_tile","max","scope","distinct"]
 const TILE_EVENTS := ["after_draw","on_discard","on_other_discard","on_chow","on_pung","on_kong",
@@ -296,8 +296,8 @@ static func _validate(e: Variant) -> String:
 	if e.action == "technique":
 		if (e.kind in ["show_chow","guard_face"]) != e.has("draws"):
 			return "只有亮搭和预留保护必须指定主动摸牌次数"
-		if (e.kind in ["show_chow","predict_wait"]) != e.has("value") or (e.has("bonus_name") and not e.has("value")):
-			return "只有亮搭和押听张需要指定加番，可另填奖励名称"
+		if (e.kind in ["show_chow","predict_wait","predict_suit"]) != e.has("value") or (e.has("bonus_name") and not e.has("value")):
+			return "只有亮搭、押听张和猜花色需要指定加番，可另填奖励名称"
 	if e.action == "item":
 		if (e.kind=="choice") != e.has("modes") or (e.kind!="choice" and (e.has("drawn_only") or e.has("unique_target"))):
 			return "可选操作只用于 choice 道具且须指定 modes"

@@ -6,12 +6,17 @@ var weave: int
 var chow: int
 var guard: int
 var riddle: int
+var suit: int
 
 func _initialize() -> void:
 	var edit := {"on":"before_discard","action":"technique","kind":"river_complement","name":"补数"}
 	var lead := {"on":"before_discard","action":"technique","kind":"show_chow","name":"约吃","draws":2,"value":5,"bonus_name":"成约"}
 	var reserve := {"on":"before_discard","action":"technique","kind":"guard_face","name":"护牌","draws":1}
 	var predict := {"on":"before_discard","action":"technique","kind":"predict_wait","name":"猜牌","value":9}
+	var match_suit := {"on":"before_discard","action":"technique","kind":"predict_suit","name":"猜门","value":3,"bonus_name":"同门"}
+	reject([match_suit.merged({"draws":1})])
+	reject([match_suit.merged({"value":0},true)])
+	reject([{"on":"before_discard","action":"technique","kind":"predict_suit","name":"缺番"}])
 	for bad in [edit.merged({"draws":1}),edit.merged({"value":2}),edit.merged({"kind":"other"},true),
 			lead.merged({"draws":0},true),lead.merged({"bonus_name":""},true),reserve.merged({"bonus_name":"坏"}),predict.merged({"value":true},true),
 			predict.merged({"on":"on_listen"},true),reserve.merged({"draws":1.5},true),lead.merged({"if":{}})]:
@@ -22,6 +27,8 @@ func _initialize() -> void:
 	chow = add_pack_card("signal",[lead])
 	guard = add_pack_card("shelter",[reserve])
 	riddle = add_pack_card("guess",[predict])
+	suit = add_pack_card("suit",[match_suit])
+	_suit()
 	check(not Cards.can_add([weave],riddle) and not Cards.can_add([chow],Cards.Id.SOLO),"single skill slot and claim requirement")
 	_river()
 	_chow()
@@ -191,6 +198,47 @@ func _interruptions() -> void:
 	g.drawn = -1
 	g.meld_discard = true
 	check(Skill.act(g,0,11,22,[]) and not g.can_self_win(),"editing after claim still requires a discard")
+
+func _suit() -> void:
+	var g := _game([suit],FIVE+[17])
+	g.wildcard = 8
+	g.locked_tiles = [6]
+	for bad in [[0,-1,17],[4,-1,17],[1,1,17],[1,-1,8],[1,-1,27],[1,-1,6]]:
+		check(not Skill.act(g,0,bad[0],bad[1],[bad[2]]),"reject self, missing seat, extra option and illegal faces")
+	var state := MatchState.new()
+	state.game = g
+	state.stage = "play"
+	g.hands[1] = [17,17,13]
+	check(state.move(0,JSON.parse_string('{"op":"technique","value":1,"tiles":[17]}')),"public target via JSON")
+	for viewer in 4:
+		var info := Skill.status(g,0,viewer)
+		check(info.suit==1 and info.target==1 and info.faces.is_empty(),"only public target and suit")
+	var resumed := MatchState.new()
+	check(resumed.restore(state.save()),"resume pending prediction")
+	g = resumed.game
+	g.resolve({1:{"kind":"pung"}})
+	check(g.turn==1 and g.discard(13) and Skill.bonus(g,0,13)==3,"discard after claiming the marked tile counts")
+	check(not Skill.status(g,0,1).has("target") and g.claims(0).has({"kind":"win"}),"resolve before claims")
+	g.resolve({0:{"kind":"win"}})
+	check(g.winner==0 and g.winning_score.details.get("同门")==3,"pay the pack's configured value exactly once")
+	g.start_hand()
+	check(not g.powers[0].has("technique"),"no carry")
+	for faces in [[27,11],[4,13],[13,4]]:
+		g = _game([suit,Cards.Id.HEROIC],[11,29,3,4,5])
+		g.double_draws = [11,29]
+		check(not Skill.act(g,0,2,-1,[29,11]) and Skill.act(g,0,2,-1,[11,29]),"only first face must be a natural number")
+		g._draw(1)
+		check(g.discard(g.drawn) and Skill.status(g,0,1).has("target"),"other seat cannot settle")
+		g._draw(2)
+		g.hands[2] = faces.duplicate()
+		g.double_draws = faces.duplicate()
+		g.wildcard = 13
+		g.powers[2].listening = true
+		check(g.discard_pickup(),"automatic paired discard")
+		var reward := 3 if faces[0]==13 else 0
+		check(Skill.bonus(g,0,0)==reward and not Skill.status(g,0,2).has("target"),"first printed suit only, including printed joker")
+		Skill.resolve_discard(g,2,11)
+		check(Skill.bonus(g,0,0)==reward,"later discards cannot change the outcome")
 
 func _automatic() -> void:
 	var g := _game([guard],[13,20,29])

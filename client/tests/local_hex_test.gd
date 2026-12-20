@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_play_five(219)
 	_play_five(580)
 	_play_five(701,3)
+	_play_five(1001,5)
 	_play_five(731,1,Round.Difficulty.HARD)
 	print("Offline five-hand matches: %d failures." % failures)
 	quit(1 if failures else 0)
@@ -53,8 +54,7 @@ func _local_character() -> void:
 	var g: Dictionary = session.room.game
 	check(g.stage=="draft" and g.ready==3 and g.characters[0]==Round.Characters.FIRST_PICK,"first checkpoint is already in draft")
 	var roster: Array = g.characters.duplicate()
-	roster.sort()
-	check(roster==[1,2,3,4] and db.progress().rev==1,"bots fill remaining roles before saving")
+	check(roster.size()==4 and roster.all(func(id):return Round.Characters.profiles.has(id) and roster.count(id)==1) and db.progress().rev==1,"bots fill remaining roles before saving")
 	check(session.end_early() and db.set_preferred_character(4),"switch the menu preference")
 	check(session.load_room() and session.enter() and not session.room.game.has("characters"),"off ignores the preference")
 	check(session.load_room() and session.enter(true) and not session.room.game.has("characters"),"resuming cannot turn characters on")

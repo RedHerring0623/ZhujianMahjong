@@ -415,9 +415,11 @@ class OnlineMatch(ServiceCase):
         for _ in range(3):
             room = self.api(0,"add_bot",code=key,rev=room["rev"])["room"]
         room = self.api(0,"start",code=key,rev=room["rev"],characters=True,bot_level=1)["room"]
-        room = self.api(0,"move",code=key,rev=room["rev"],action={"op":"character","value":3})["room"]
+        room = self.api(0,"move",code=key,rev=room["rev"],action={"op":"character","value":5})["room"]
         roster = room["game"]["characters"]
-        self.assertEqual(sorted(roster),[1,2,3,4])
+        self.assertEqual(roster[0],5)
+        self.assertEqual(len(set(roster)),4)
+        self.assertTrue(set(roster) <= set(range(1,6)))
         used = set()
         for _ in range(600):
             game = room["game"]

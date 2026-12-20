@@ -40,13 +40,23 @@ const ROSTER := {
 		"passive":"揭底","effect":"保持这次报听，胡中真牌加 8 番。其他听张照常能胡。",
 		"example":"手里四六筒等五筒，配一张不能胡的八筒。用癞子替代五筒不加番。",
 		"sample":[12,14,13,16],"hint":"报听加番可与揭底同时生效","prefer":{"condition":"listening"},
+	},
+	5: {
+		"name":"朝仓澪","trade":"风铃匠","portrait":"chime","color":"425986",
+		"style":{"value":1.12,"speed":0.98,"defense":1.16,"open":-2.0},
+		"quote":"听得见风铃声吗？……再靠近我一点。",
+		"active":"打出非癞子数牌，选一位对手，记下这门花色。",
+		"passive":"回响","effect":"对方下次出牌同门，本局胡牌加 6 番。双出看首张。",
+		"example":"对家连打三筒、四筒。打五筒给对家系铃，若下一张是九筒，铃就响了。",
+		"sample":[11,12,13,17],"hint":"观察对手的牌河，用同一门的闲牌兼顾出牌奖励","prefer":{"action":"collect_lines"},
 	}
 }
 const RULES := {
 	1: {"kind":"river_complement","name":"织补"},
 	2: {"kind":"show_chow","name":"领拍","draws":2,"value":4,"bonus_name":"夺标"},
 	3: {"kind":"guard_face","name":"挂伞","draws":1},
-	4: {"kind":"predict_wait","name":"卖关子","value":8,"bonus_name":"揭底"}
+	4: {"kind":"predict_wait","name":"卖关子","value":8,"bonus_name":"揭底"},
+	5: {"kind":"predict_suit","name":"系铃","value":6,"bonus_name":"回响"}
 }
 static var profiles := {}
 

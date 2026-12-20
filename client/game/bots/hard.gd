@@ -223,6 +223,7 @@ func _score_route(row: PackedInt64Array, held: Array, face: int, first: int) -> 
 	for tile: int in [first,face]:
 		if tile<0: continue
 		if tile==joker: score -= 28.0
+		if line_finishes.has(tile): score += 1.0
 		score -= patterns[tile]
 		score -= 2.0*suited[tile/9]
 		if marks.get("kind","")=="show_chow" and tile in marks.faces: score -= 5.0

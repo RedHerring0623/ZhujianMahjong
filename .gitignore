@@ -1,10 +1,12 @@
 .godot/
 /build/
+/docs/本地记录/
 /dist/
 /Blender素材/*.blend[0-9]*
 /Blender素材/renders/
 *.tmp
 ~$*.xlsx
+~$*.docx
 /client/addons/mcr/bin/~*.dll
 /client/addons/mcr/bin/*.so
 /server/data/

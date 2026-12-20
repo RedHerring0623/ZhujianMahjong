@@ -33,7 +33,8 @@ class ClientBuildTest(unittest.TestCase):
         project = self.cfg.parent / "mobile"
         stage_project(project, "http://127.0.0.1:8080", [])
         mobile_textures(project)
-        for asset in ("ink/cards1.webp", "ink/cards22.webp", "characters/drummer.webp", "settlement/moon.webp"):
+        for asset in ("ink/cards1.webp", "ink/cards22.webp", "characters/drummer.webp",
+                      "characters/chime.webp", "settlement/moon.webp"):
             path = f"assets/{asset}.import"
             self.assertIn("compress/mode=2", (project/path).read_text(encoding="utf8"))
             self.assertIn("compress/mode=0", (CLIENT/path).read_text(encoding="utf8"))
@@ -41,7 +42,8 @@ class ClientBuildTest(unittest.TestCase):
             path = f"assets/ink/{image}.png.import"
             self.assertIn(f"process/size_limit={limit}", (project/path).read_text(encoding="utf8"))
             self.assertIn("process/size_limit=0", (CLIENT/path).read_text(encoding="utf8"))
-        for asset in ("tiles/hongkong.png", "tiles/jade.png", "ink/lake.png", "characters/poses/weaver_action.webp"):
+        for asset in ("tiles/hongkong.png", "tiles/jade.png", "ink/lake.png",
+                      "characters/poses/weaver_action.webp", "characters/poses/chime_victory.webp"):
             path = f"assets/{asset}.import"
             self.assertEqual((project/path).read_bytes(), (CLIENT/path).read_bytes())
 

@@ -30,9 +30,17 @@ func pickup(seat: int, values: Array, count: int, tiles: Array, amount: int, rig
 
 # Keep the source even if an augment plays between removal and the meld signal.
 # Snapshot at enqueue time, independently of how many HTTP events arrive together.
-func attach_frame(view: Dictionary) -> void:
+func attach_frame(view: Dictionary, bot := false) -> void:
 	var event: Dictionary = queue.back()
 	event.view = view
+	# Thinking time is visual only. The referee can still return the whole
+	# sequence in a single reply, and human turns keep their usual timings.
+	event.bot = bot
+	if bot:
+		match event.kind:
+			Kind.DRAW: event.hold = 0.42
+			Kind.DISCARD: event.hold = 0.39
+			Kind.MELD: event.hold = 0.10
 	match event.kind:
 		Kind.DISCARD:
 			_remember_river(view)
@@ -140,6 +148,16 @@ func caption() -> String:
 		Kind.AUGMENT: return "海克斯生效"
 		Kind.TECHNIQUE: return queue[0].caption
 	return ""
+
+# Reserve enough of the silent beat before a bot acts for the current
+# recording. Never delay a human prompt, a skipped step or a result.
+func pace_voice(seconds: float) -> void:
+	if seconds<=0 or queue.size()<2: return
+	var next: Dictionary = queue[1]
+	if not next.get("bot",false) or next.kind not in [Kind.DISCARD,Kind.MELD,Kind.TECHNIQUE]: return
+	var active: Dictionary = queue[0]
+	var extra := clampf(seconds+0.06-float(active.duration),0.0,2.5)
+	active.hold = maxf(extra,active.get("hold",0.0))
 
 func advance(delta: float) -> bool:
 	if kind() == Kind.DEAL and elapsed < SORT_START and elapsed + delta >= SORT_START:

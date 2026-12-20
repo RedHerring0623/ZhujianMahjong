@@ -24,6 +24,7 @@ var threats := 0
 var has_signals := false
 var joker: int
 var protected_tile: int
+var line_finishes := {}
 
 func _init(g, owner: int, risk: Dictionary) -> void:
 	game = g
@@ -34,6 +35,8 @@ func _init(g, owner: int, risk: Dictionary) -> void:
 	marks = Technique.status(g,seat,seat)
 	joker = g.scoring_wildcard(seat)
 	protected_tile = Technique.protected_face(g,seat)
+	if rule.get("kind")=="predict_suit" and not marks.used:
+		_find_line_finishes()
 	late = g.wall.size()<24
 	var rivals: Array = g.scores.duplicate()
 	rivals.remove_at(seat)
@@ -80,6 +83,20 @@ func _init(g, owner: int, risk: Dictionary) -> void:
 	if protected_tile>=0: danger[protected_tile] = 0
 	has_signals = threats>0 or Array(danger).max()>=1.9 or late
 
+# A small tie-breaker for completing any configured discard line. This
+# reads the same per-card record as the rules, including claimed discards.
+func _find_line_finishes() -> void:
+	for id in game.cards_for(seat):
+		var e := Cards.trait_for(id,"collect_lines")
+		if e.is_empty() or game.Effects.bonus_for(game.powers[seat],id)>=e.max: continue
+		var seen: Array = game.Effects.used_targets(game.powers[seat],id,e)
+		for suit in (3 if e.get("same_suit",false) else 1):
+			for line in e.lines:
+				var missing: Array = line.filter(func(rank): return not seen.has(9*suit+rank-1))
+				if missing.size()==1:
+					for i in (1 if e.get("same_suit",false) else 3):
+						line_finishes[9*(suit+i)+missing[0]-1] = true
+
 func _count(tiles: Array) -> void:
 	for face in tiles:
 		if face<34:
@@ -114,6 +131,7 @@ func _route(held: Array, first := -1, chow := -1) -> Dictionary:
 		if plan.suit>=0 and game._bot_wants_suit(plan,tile): score -= 7
 		if plan.pattern==game.BotPattern.SEVEN_PAIRS and counts[tile]%2==0: score -= 6
 		if tile==protected_tile: score += 1.5
+		if line_finishes.has(tile): score += 1.0
 		if marks.used and marks.kind=="show_chow" and tile in marks.faces and counts[tile]==1: score -= 5
 		if not marks.used and rule.kind=="river_complement" and not late:
 			for target: int in Technique.river_targets(game.rivers,seat,tile,game.wildcard):
@@ -242,6 +260,35 @@ func _predict(data: Dictionary, best: Dictionary) -> Dictionary:
 				result = _skill(pair,row.tiles)
 	return result
 
+# Keep the chosen route and risk checks. For a double discard, either
+# order can be proposed, but only the first face sets the prediction.
+func _predict_suit(data: Dictionary, tiles: Array) -> Dictionary:
+	var result := {}
+	var rating := -INF
+	var reversed := tiles.duplicate()
+	reversed.reverse()
+	for row in data.groups:
+		if row.tiles!=tiles and row.tiles!=reversed: continue
+		var suit := int(row.tiles[0])/9
+		for choice in row.choices:
+			var other: int = choice[0]
+			var distance := posmod(other-seat,4)
+			var value := -0.1*distance
+			if game.listening(other):
+				# A locked hand discards its draw. Only count unseen faces.
+				for face in range(suit*9,suit*9+9): value+=unseen[face]*0.04
+			else:
+				var river: Array = game.rivers[other]
+				for index in mini(5,river.size()):
+					if int(river[-1-index])/9==suit: value+=1.0/(index+1)
+				for meld in game.melds[other]:
+					if meld.kind!="concealed":
+						value += -0.6 if int(meld.tiles[0])/9==suit else 0.2
+			if value>rating:
+				rating = value
+				result = _skill(choice,row.tiles)
+	return result
+
 func choose(fallback: Array, prefer_listen: bool) -> Dictionary:
 	var best := _best(hand)
 	var tiles: Array = fallback if best.tiles.is_empty() else best.tiles
@@ -254,6 +301,9 @@ func choose(fallback: Array, prefer_listen: bool) -> Dictionary:
 				skill = _weave(data.groups[0],best)
 			"predict_wait":
 				skill = _predict(data,best)
+			"predict_suit":
+				if not prefer_listen or game.listen_discards(seat).is_empty():
+					skill = _predict_suit(data,tiles)
 			"guard_face","show_chow":
 				var ordered := tiles.duplicate()
 				ordered.sort()
