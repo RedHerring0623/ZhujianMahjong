@@ -217,7 +217,27 @@ func _exercise() -> void:
 	wire.feed_changed.emit()
 	await settle()
 	check(hub.expanded._at_bottom() and wire.seen_upto==41,"latest messages visible and acknowledged")
+	if Phone.active:
+		var expanded = hub.expanded
+		var full: float = expanded.size.y
+		var old_height: float = expanded.rows.get_parent().size.y
+		expanded.input.grab_focus()
+		expanded.fit_keyboard(338)
+		await settle()
+		check(expanded.size.y<=338 and expanded.input.get_rect().end.y<338 and expanded.send_button.get_rect().end.y<338,"composer above keyboard")
+		check(expanded.rows.get_parent().size.y<old_height and expanded._at_bottom(),"keyboard keeps recent messages visible")
+		check(expanded.input.has_focus() and expanded.input.text=="没有打完的草稿","keyboard preserves draft and focus")
+		expanded.fit_keyboard(INF)
+		await settle()
+		check(expanded.size.y==full and expanded.rows.get_parent().size.y==old_height,"full chat restored")
+		expanded.input.release_focus()
 	hub.expanded.bar.value = 0
+	if Phone.active:
+		hub.expanded.fit_keyboard(338)
+		await settle()
+		check(hub.expanded.bar.value==0,"keyboard keeps reading position")
+		hub.expanded.fit_keyboard(INF)
+		await settle()
 	wire.messages.append({"id":42,"name":"小满","kind":"sticker","avatar":3,"text":"21"})
 	wire.feed_changed.emit()
 	await settle()
@@ -232,6 +252,11 @@ func _exercise() -> void:
 	await capture("characters",hub.pane)
 	tap(hub.pane,"返回聊天")
 	check(hub.expanded.input.text=="没有打完的草稿","stickers preserve draft")
+	wire.inbox.private = 1
+	wire.inbox.threads = [{"name":"小满","avatar":3,"unread":1}]
+	wire.inbox_changed.emit()
+	tap(hub.expanded,"私聊 1")
+	check(hub.drawer!=null and hub.drawer.tab==1,"unread direct messages open the inbox")
 	hub.close()
 	view.free()
 	await process_frame

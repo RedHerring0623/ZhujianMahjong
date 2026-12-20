@@ -526,7 +526,7 @@ func open_chat(channel: Dictionary) -> void:
 	expanded.setup(self,true)
 
 func choose_private() -> void:
-	people_window(0,false)
+	people_window(1 if wire.inbox.private>0 else 0,false)
 
 func private_chat(nickname: String) -> void:
 	if game and room.status=="playing" and not room.has("modset") and room.members.any(func(p): return p.name==nickname):

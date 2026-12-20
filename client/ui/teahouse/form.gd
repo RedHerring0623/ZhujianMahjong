@@ -54,7 +54,7 @@ func setup(host, existing: Dictionary) -> void:
 	_select("bot_level",["一般","困难"],Rect2(x,y+step*5,w,h))
 	error = txt(self,"",Rect2(49,633,size.x-98,52),23 if mobile else 19,FAINT,MIDDLE)
 	if edit:
-		error.text = "修改角色模式或人机难度后，其他玩家需要重新准备"
+		error.text = "修改角色、难度、观战或托管后，其他玩家需要重新准备"
 	elif unavailable:
 		error.text = "五局海克斯　·　安装匹配的扩展包后可创建扩展房"
 	else:

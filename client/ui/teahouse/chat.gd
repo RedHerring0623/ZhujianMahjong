@@ -21,6 +21,7 @@ var timeline := ""
 var last_id := 0
 var ads := {}
 var editing := ""
+var full_height := 0.0
 
 func setup(host, expanded := false) -> void:
 	hub = host
@@ -28,7 +29,9 @@ func setup(host, expanded := false) -> void:
 	wide = size.x>=600
 	var room: Dictionary = hub.room
 	var w := size.x
-	box(self,Rect2(Vector2.ZERO,size))
+	full_height = size.y
+	var panel := box(self,Rect2(Vector2.ZERO,size))
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var x := 15
 	for key in ["world","room","private"]:
 		if key=="room" and room.is_empty(): continue
@@ -48,15 +51,33 @@ func setup(host, expanded := false) -> void:
 	latest.hide()
 	var sw := 116 if mobile else (88 if wide else 62)
 	var pad := 8
-	btn(self,"",Rect2(14,bottom,hit,hit),hub.emotes,"normal","face").tooltip_text = "表情和快捷消息"
+	var emotes := btn(self,"",Rect2(14,bottom,hit,hit),hub.emotes,"normal","face")
+	emotes.tooltip_text = "表情和快捷消息"
 	input = field(self,"输入消息",Rect2(14+hit+pad,bottom,w-28-hit-sw-pad*2,hit),160)
 	input.text_changed.connect(func(v): wire.drafts[editing] = v)
 	input.text_submitted.connect(func(_v): _send())
 	send_button = btn(self,"发送",Rect2(w-sw-14,bottom,sw,hit),_send,"gold","",25 if mobile else 18)
+	rows.get_parent().set_anchor(SIDE_BOTTOM,1.0)
+	for item in [emotes,input,send_button,latest]:
+		item.set_anchor(SIDE_BOTTOM,1.0)
+		item.set_anchor(SIDE_TOP,1.0)
 	wire.inbox_changed.connect(_tabs)
 	wire.feed_changed.connect(sync)
 	wire.sent.connect(_sent)
 	sync()
+
+func fit_keyboard(available: float) -> void:
+	# Keep the channel and the composer in view while the message list shrinks.
+	var height := clampf(floorf(available)-16,hit*3+46,full_height)
+	if is_equal_approx(height,size.y): return
+	var follow := _at_bottom()
+	size.y = height
+	if wire.messages.is_empty():
+		sync()
+	elif follow:
+		await get_tree().process_frame
+		if is_inside_tree() and is_visible_in_tree():
+			_bottom()
 
 static func sticker(n: int) -> AtlasTexture:
 	var art := AtlasTexture.new()

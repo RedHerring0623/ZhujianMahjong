@@ -106,10 +106,18 @@ func _process(_delta: float) -> void:
 	var shift := origin
 	var keyboard := DisplayServer.virtual_keyboard_get_height()
 	var field := get_viewport().gui_get_focus_owner()
+	var top := DisplayServer.window_get_size().y-keyboard
+	if is_instance_valid(hub):
+		for panel in [hub.chat,hub.expanded]:
+			if not is_instance_valid(panel): continue
+			var available := INF
+			if keyboard > 0 and field==panel.input:
+				var screen: Transform2D = get_viewport().get_screen_transform()*panel.get_global_transform_with_canvas()
+				available = (top-screen.origin.y)/screen.y.y + target.position.y-origin
+			panel.fit_keyboard(available)
 	if keyboard > 0 and field is LineEdit:
 		var to_pixels := get_viewport().get_screen_transform()*field.get_global_transform_with_canvas()
 		var bottom := (to_pixels*Vector2(0,field.size.y+26)).y
-		var top := DisplayServer.window_get_size().y-keyboard
 		shift = minf(origin,target.position.y+(top-bottom)/to_pixels.y.y)
 	if absf(shift-target.position.y)>0.5:
 		target.position.y = shift
