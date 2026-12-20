@@ -12,6 +12,7 @@ var previous := ""
 var confirm: Button
 var error: Label
 var watch_button: Button
+var auto_button: Button
 var watch_available := false
 var default_note := ""
 
@@ -60,10 +61,14 @@ func setup(host, existing: Dictionary) -> void:
 		error.text = "五局海克斯　·　前三局各选一张海克斯"
 	default_note = error.text
 	options.allow_watch = bool(existing.get("allow_watch",false))
+	options.auto_play = bool(existing.get("auto_play",false))
+	if hub.session.data.get("auto_play_api",0)==1:
+		auto_button = btn(self,"",Rect2(456,30,168,72),_toggle_auto,"normal","",25 if mobile else 22)
+		auto_button.tooltip_text = "离线满 90 秒后由人机代打，重连自动接手，计分方式不变"
 	if hub.session.data.get("watch_api",0)==1:
 		watch_button = btn(self,"",Rect2(273,30,168,72),_toggle_watch,"normal","",25 if mobile else 22)
 		password.text_changed.connect(func(_v): _options_changed())
-		_options_changed()
+	_options_changed()
 	confirm = btn(self,"保存设置" if edit else "创建房间",Rect2(size.x*0.5-212,693,424,76),_save,"gold","ready" if edit else "plus",29)
 
 func _select(key: String, choices: Array, rect: Rect2, freeze := false, unavailable := false) -> void:
@@ -81,14 +86,23 @@ func _select(key: String, choices: Array, rect: Rect2, freeze := false, unavaila
 		pair.append(b)
 
 func _options_changed() -> void:
-	if not is_instance_valid(watch_button): return
-	watch_available = not options.private and (not locked or clear_pin) and password.text.is_empty()
-	if not watch_available: options.allow_watch = false
-	watch_button.text = "观战 · 开" if options.allow_watch else "观战 · 关"
-	watch_button.tooltip_text = "仅公开无密码房间可开启，观众只能看到公开牌面"
-	button_style(watch_button,"selected" if options.allow_watch else "normal")
+	if is_instance_valid(watch_button):
+		watch_available = not options.private and (not locked or clear_pin) and password.text.is_empty()
+		if not watch_available: options.allow_watch = false
+		watch_button.text = "观战 · 开" if options.allow_watch else "观战 · 关"
+		watch_button.tooltip_text = "仅公开无密码房间可开启，观众只能看到公开牌面"
+		button_style(watch_button,"selected" if options.allow_watch else "normal")
+	if is_instance_valid(auto_button):
+		auto_button.text = "托管 · 开" if options.auto_play else "托管 · 关"
+		button_style(auto_button,"selected" if options.auto_play else "normal")
 	error.text = "允许观众查看牌河、公开副露和分数，不能查看手牌" if options.allow_watch else default_note
+	if options.auto_play:
+		error.text = ("仅观战公开牌面　·　" if options.allow_watch else "")+"离线满 90 秒由人机代打，重连接手"
 	error.add_theme_color_override("font_color",FAINT)
+
+func _toggle_auto() -> void:
+	options.auto_play = not options.auto_play
+	_options_changed()
 
 func _toggle_watch() -> void:
 	if not watch_available:
@@ -102,6 +116,8 @@ func _save() -> void:
 		"characters":options.characters,"bot_level":int(options.bot_level)}
 	if is_instance_valid(watch_button):
 		body.allow_watch = options.allow_watch
+	if is_instance_valid(auto_button):
+		body.auto_play = options.auto_play
 	if not password.text.is_empty() or clear_pin:
 		body.room_password = password.text
 	if edit:

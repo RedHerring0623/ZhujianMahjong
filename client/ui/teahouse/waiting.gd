@@ -78,7 +78,10 @@ func sync() -> void:
 		start.tooltip_text = "四人就座且全部准备后可以开局" if online else "等待离线玩家重新连接"
 	else:
 		var mine: bool = people[0].ready
-		txt(controls,"等待房主开局" if mine else "确认桌上玩法后，请点击准备",Rect2(190,18,620,76),28 if mobile else 24,GOLD)
+		var message := "等待房主开局" if mine else "确认桌上玩法后，请点击准备"
+		if r.get("auto_play",false):
+			message = "离线满 90 秒由人机代打，重连后自动接手"
+		txt(controls,message,Rect2(190,18,620,76),28 if mobile else 24,GOLD)
 		btn(controls,"取消准备" if mine else "准备",Rect2(1044,18,295,76),hub.act.bind("ready",{"ready":not mine}),"normal" if mine else "gold","ready",30)
 	btn(controls,"邀请好友",Rect2(829,18,196,76),hub.invite,"normal","friends").disabled = count==4
 	previous = r

@@ -180,7 +180,10 @@ func sync() -> void:
 	if not previous.is_empty() and previous.code==room.get("code"):
 		for p in room.members:
 			for old in previous.members:
-				if old.name==p.name and old.online!=p.online:
+				if old.name!=p.name: continue
+				if p.get("delegated",false) and not old.get("delegated",false):
+					hint(p.name+" 离线满 90 秒，已由人机代打")
+				elif old.online!=p.online:
 					hint(p.name+(" 已重新连接" if p.online else " 暂时离线"))
 	if room.is_empty():
 		for letter in data.challenges:
@@ -351,7 +354,10 @@ func room_details(r: Dictionary) -> void:
 	txt(p,options,Rect2(36,262,688,58),24,PAPER,MIDDLE)
 	var seats := "%d 名真人　·　%d 名人机　·　%d 个空位" % [r.taken-r.bots,r.bots,4-r.taken]
 	txt(p,seats,Rect2(46,322,668,50),25,FAINT,MIDDLE)
-	if extra: txt(p,extra,Rect2(45,374,670,52),25,GOLD,MIDDLE)
+	if extra:
+		var info := "仅观战公开牌面" if r.get("allow_watch",false) else ""
+		if r.get("auto_play",false): info += "　离线满 90 秒人机代打，重连接手"
+		txt(p,info.strip_edges(),Rect2(45,374,670,52),24,GOLD,MIDDLE)
 	var area := Rect2(171,h-124,418,81)
 	if Rooms.watchable(r):
 		btn(p,"进入观战",area,watch.bind(r),"gold","tiles",28)
@@ -477,7 +483,9 @@ func show_letter(value: Dictionary, full: bool) -> void:
 	txt(p,value.name+" 邀你入座",Rect2(178,135,420,53),28,Ink.INK)
 	txt(p,value.title+"　%d / 4" % value.taken,Rect2(178,192,418,47),25,seal)
 	var detail := ("扩展 · 不计分" if value.modded else "五局海克斯")+("　需密码" if value.locked else "")
-	txt(p,detail,Rect2(57,251,367,52),25,Ink.INK)
+	if value.get("allow_watch",false): detail += "　观战"
+	if value.get("auto_play",false): detail += "　90秒托管"
+	txt(p,detail,Rect2(57,251,383,52),22 if detail.length()>14 else 25,Ink.INK)
 	countdown = txt(p,"",Rect2(444,251,129,52),24,seal,RIGHT)
 	btn(p,"婉拒",Rect2(65,324,209,77),request.bind("dismiss",{"code":value.code,"invitation":value.invitation}))
 	btn(p,"接受邀请",Rect2(297,324,286,77),join.bind(value.code,bool(value.locked),value.invitation),"selected","letter",26)

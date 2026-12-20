@@ -67,7 +67,7 @@ func _lobby_data() -> Dictionary:
 		friends.append({"name":names[i],"avatar":i+1,"presence":["idle","waiting","playing","offline"][mini(i,3)],
 			"accepted":1,"outgoing":0,"points":584-i*83,"room_code":null})
 	return JSON.parse_string(JSON.stringify({"user":{"name":"青竹","avatar":0,"points":1260,"quiet":0},
-		"lobby_api":1,"watch_api":1,"friends":friends,"room":null,"blocked":[],"challenges":[]}))
+		"lobby_api":1,"watch_api":1,"auto_play_api":1,"friends":friends,"room":null,"blocked":[],"challenges":[]}))
 
 func _run() -> void:
 	for dims in [Vector2i(1280,800),Vector2i(960,720),Vector2i(1280,720),Vector2i(1440,720),Vector2i(1600,720),Vector2i(1680,720)]:
@@ -100,7 +100,7 @@ func _exercise() -> void:
 		wire.rooms.append({"code":str(582716+i*1261),"host":state.friends[i].name,"title":titles[i],
 			"locked":i==1,"bots":i%3,"friend":i==0,"online":true,"avatar":i+1,"compatible":true,
 			"modded":i==1,"characters":i%2==0,"bot_level":i%2,"taken":[3,2,4,1,2,3][i],
-			"status":"playing" if i==2 else "waiting","allow_watch":i==2,"hand":3,"removed":false})
+			"status":"playing" if i==2 else "waiting","allow_watch":i==2,"auto_play":i in [1,2],"hand":3,"removed":false})
 	wire.directory_changed.emit()
 	if not Phone.active:
 		wire.messages = [{"id":1,"name":"听雨","kind":"text","created":1700000000,"text":"三缺一，有没有人来？","avatar":1},
@@ -138,10 +138,12 @@ func _exercise() -> void:
 	if hub.dialog!="settings":
 		view.free()
 		return
+	check(not hub.form.options.auto_play,"no implicit delegation")
+	tap(hub.form,"托管 · 关")
 	tap(hub.form,"观战 · 关")
 	check(hub.form.options.allow_watch,"explicit watch opt in")
 	tap(hub.form,"私人 · 不列出")
-	check(not hub.form.options.allow_watch,"private disables spectators")
+	check(not hub.form.options.allow_watch and hub.form.options.auto_play,"private disables spectators only")
 	tap(hub.form,"困难")
 	tap(hub.form,"开启")
 	check(hub.form.options.private and hub.form.options.bot_level and hub.form.options.characters,"form toggles")
@@ -168,7 +170,7 @@ func _exercise() -> void:
 	hub.close()
 	state = state.duplicate(true)
 	var room := {"code":"582716","title":"听雨小阁","locked":true,"private":false,"characters":true,
-		"managed":true,"bot_level":0,"seat":0,"host_seat":0,"members":[],"rev":3,"status":"waiting"}
+		"managed":true,"auto_play":true,"bot_level":0,"seat":0,"host_seat":0,"members":[],"rev":3,"status":"waiting"}
 	for i in 3:
 		room.members.append({"seat":i,"uid":i+1,"is_bot":false,"name":["青竹","听雨","小满"][i],
 			"avatar":[0,1,3][i],"points":[1260,584,418][i],"online":true,"ready":i!=2})

@@ -40,7 +40,7 @@ func _process(delta: float) -> void:
 		return
 	clock += delta
 	if clock >= due.pulse:
-		_start("pulse",{})
+		_start("pulse",{"modset":Cards.signature})
 		due.pulse = clock+10.0
 	if not watching.is_empty() and clock>=poll_watch:
 		_start("watch",{"code":watching,"rev":observed_rev})

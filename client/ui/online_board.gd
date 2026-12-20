@@ -350,7 +350,9 @@ func _update_hover() -> void:
 func _seat_title(owner: int) -> String:
 	var wind: String = Tiles.WINDS[posmod(owner-int(g.dealer),4)]
 	var nickname: String = room.members[owner].name
-	if not room.members[owner].get("online",true):
+	if room.members[owner].get("delegated",false):
+		nickname = "托管·"+nickname
+	elif not room.members[owner].get("online",true):
 		nickname = "离线·"+nickname
 	if room.members[owner].get("is_bot",false) and int(room.game.get("bot_levels",[0,0,0,0])[owner])==Round.Difficulty.HARD:
 		nickname = nickname.replace("人机","困难")

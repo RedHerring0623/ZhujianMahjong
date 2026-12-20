@@ -67,7 +67,7 @@ def roster(db, uid):
 
 
 def invitations(db, uid):
-    return [dict(r) for r in db.execute("""SELECT u.name,u.avatar,c.code,r.title,r.characters,
+    return [dict(r) for r in db.execute("""SELECT u.name,u.avatar,c.code,r.title,r.characters,r.allow_watch,r.auto_play,
         r.pin_hash IS NOT NULL AS locked,r.modset!='' AS modded,c.expires,c.invitation,
         (SELECT count(*) FROM seats s WHERE s.code=r.code) AS taken
         FROM challenges c JOIN rooms r USING(code) JOIN users u ON u.id=c.sender

@@ -58,7 +58,10 @@ static func available(r: Dictionary) -> bool:
 	return r.status=="waiting" and int(r.taken)<4 and bool(r.compatible) and not r.removed
 
 static func features(r: Dictionary) -> String:
-	return "允许观战" if r.get("allow_watch",false) else ""
+	var spectate := bool(r.get("allow_watch",false))
+	if r.get("auto_play",false):
+		return "观战 · 90秒托管" if spectate else "离线90秒托管"
+	return "允许观战" if spectate else ""
 
 static func watchable(r: Dictionary) -> bool:
 	return r.status=="playing" and r.get("allow_watch",false) and not r.locked and not r.removed
@@ -126,7 +129,9 @@ func _room(r: Dictionary) -> void:
 	var bots := "%d 名人机" % r.bots if r.bots else "全真人"
 	txt(line,bots,Rect2(431*unit,h*0.49,108*unit,h*0.42),22 if mobile else 17,FAINT,MIDDLE)
 	txt(line,status(r),Rect2(547*unit,6,175*unit,h*0.48),26 if mobile else 21,JADE if available(r) and r.online else FAINT,MIDDLE)
-	txt(line,"开启角色" if r.characters else "关闭角色",Rect2(547*unit,h*0.49,175*unit,h*0.42),22 if mobile else 17,FAINT,MIDDLE)
+	var note := features(r)
+	if not note: note = "开启角色" if r.characters else "关闭角色"
+	txt(line,note,Rect2(547*unit,h*0.49,175*unit,h*0.42),22 if mobile else 17,FAINT,MIDDLE)
 	var join := available(r)
 	if watchable(r):
 		btn(line,"观战",Rect2(w-124,(h-hit)/2.0,117,hit),hub.watch.bind(r),"normal","tiles")
