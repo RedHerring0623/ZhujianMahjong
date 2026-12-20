@@ -179,9 +179,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(503,{"error":"服务暂时不可用，请重试"})
 
 
-def main(on_ready=None):
+def main(on_ready=None, server=None):
     password = s.initialize()
-    server = ThreadingHTTPServer((os.getenv("HOST","0.0.0.0"), int(os.getenv("PORT","8080"))),Handler)
+    if server is None:
+        server = ThreadingHTTPServer((os.getenv("HOST","0.0.0.0"), int(os.getenv("PORT","8080"))),Handler)
     cert, key = os.getenv("MAHJONG_TLS_CERT"), os.getenv("MAHJONG_TLS_KEY")
     if cert or key:
         import ssl
