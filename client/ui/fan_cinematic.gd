@@ -7,11 +7,7 @@ const Shorts = preload("res://ui/short_film.gd")
 const Phone = preload("res://ui/phone.gd")
 const FRAME := Rect2(108,409,544,340)
 const PAINT = preload("res://ui/fan_painting.gdshader")
-const SHEETS := [
-	preload("res://assets/settlement/winds.webp"), preload("res://assets/settlement/ink.webp"),
-	preload("res://assets/settlement/stars.webp"), preload("res://assets/settlement/moon.webp"),
-	preload("res://assets/settlement/jade.webp")
-]
+const SHEETS := ["winds","ink","stars","moon","jade"]
 # Each entry owns a painting and a motion score. Order matches the 3 × 3 art sheets.
 enum Path { COMPASS, SPIRAL, LEAVES, LAMPS, PILLARS, PAIRS, ORBIT, PEAKS, WAVES, STARS, BLOOM, CUT, FALL, RIPPLE }
 const SCENES := {
@@ -48,6 +44,7 @@ var amount := 0
 var progress := 0.0
 var painting := ColorRect.new()
 var paint := ShaderMaterial.new()
+var sheet := -1
 var sparks := Node2D.new()
 var inscription := Node2D.new()
 var player: VideoStreamPlayer
@@ -110,7 +107,6 @@ func play_at(name_text: String, fan: int, t: float) -> void:
 	if key != name_text or not visible:
 		key = name_text
 		amount = fan
-		paint.set_shader_parameter("paintings",SHEETS[index / 9])
 		paint.set_shader_parameter("cell",Vector2(index % 3, (index % 9) / 3))
 		paint.set_shader_parameter("drift",Vector2.from_angle(index * 2.4) * 0.035)
 		inscription.queue_redraw()
@@ -118,7 +114,13 @@ func play_at(name_text: String, fan: int, t: float) -> void:
 	progress = clampf(t,0,1)
 	if player and player.stream != null and (not player.is_playing() or (progress > 0.22 and player.stream_position <= 0)):
 		_stop_film()
-	paint.set_shader_parameter("progress",progress)
+	# A working film doesn't need its fallback atlas. Load it only when the
+	# painting is actually visible, including a decoder failure mid-playback.
+	if painting.visible:
+		if sheet != index / 9:
+			sheet = index / 9
+			paint.set_shader_parameter("paintings",load("res://assets/settlement/%s.webp"%SHEETS[sheet]))
+		paint.set_shader_parameter("progress",progress)
 	inscription.position = Vector2(736 + 65*(1-smoothstep(0.08,0.32,progress)), 510)
 	inscription.modulate.a = smoothstep(0.08,0.34,progress)
 	if sparks.visible:

@@ -8,6 +8,7 @@ const Choice = preload("res://ui/augment_choice.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
 const Cards = preload("res://game/augments.gd")
 const Motion = preload("res://ui/table_playback.gd")
+const Phone = preload("res://ui/phone.gd")
 var failures := 0
 var page
 var store := Store.new(":memory:")
@@ -49,11 +50,11 @@ func _run() -> void:
 	await _join()
 	check(page.board.g.ready == 3 and page.board.g.offers.size() == 3,"fresh three-bot draft")
 	check(page.board.room.game.bot_levels==[1,1,1,1],"new room inherits difficult bots")
-	_press("牌桌菜单")
+	_press("菜单" if Phone.active else "牌桌菜单")
 	_press("提前结束对局")
 	_press("取消")
 	check(page.board != null and not store.progress().is_empty(),"cancel preserves the active match")
-	_press("牌桌菜单")
+	_press("菜单" if Phone.active else "牌桌菜单")
 	_press("提前结束对局")
 	_press("结束对局")
 	await _join()
@@ -119,6 +120,9 @@ func _match() -> void:
 			for tile in board.controls.get_children():
 				if tile is HandTile and not tile.disabled:
 					tile.pressed.emit()
+					if Phone.active:
+						check(tile.armed and page.worker==null,"first tap only selects the tile")
+						tile.pressed.emit()
 					discarded = true
 					break
 			check(discarded and page.worker != null and page.blocker.visible,"first discard locks repeated input")
@@ -129,7 +133,7 @@ func _match() -> void:
 			continue
 		elif not returned and pickup:
 			var rev: int = board.room.rev
-			_press("牌桌菜单")
+			_press("菜单" if Phone.active else "牌桌菜单")
 			_press("暂离牌桌")
 			check(page.board == null and store.profile().matches == 0,"pause does not settle")
 			_press("继续第 1 局")

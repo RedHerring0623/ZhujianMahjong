@@ -149,6 +149,7 @@ func advance(delta: float) -> bool:
 	return super(delta)
 
 func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
+	var slots: Array[Rect2] = []
 	for owner in range(4):
 		var seat := relative(owner)
 		if seat != 0 and kind() != Kind.DEAL:
@@ -161,9 +162,16 @@ func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
 				if flying and queue[0].indices.has(i):
 					continue
 				if faces.is_empty():
-					Art.back(canvas, Layout.back_slot(seat,i,count))
+					var back := Layout.back_slot(seat,i,count)
+					if Art.Phone.active:
+						slots.append(back)
+					else:
+						Art.back(canvas,back)
 				else:
 					Art.public_face(canvas, Layout.revealed_slot(seat,i,count), faces[i], hovered_face)
+			if not slots.is_empty():
+				Art.static_tiles(canvas,slots)
+				slots.clear()
 		var groups: Array = shown.melds[owner]
 		for i in range(groups.size()):
 			if seat == 0 and hide_own_melds:
@@ -180,9 +188,16 @@ func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
 		var settled := river.size()
 		if kind() == Kind.DISCARD and owner == int(shown.last_river_seat):
 			settled -= 1 if queue[0].companion.is_empty() else 2
+		var sliding: bool = kind() == Kind.MELD and queue[0].has("claim") and queue[0].claim.seat == seat
+		if Art.Phone.active and guarded.is_empty() and not sliding:
+			for i in range(settled):
+				slots.append(Layout.river_slot(seat,i,river.size()))
+			Art.static_tiles(canvas,slots,river,hovered_face)
+			slots.clear()
+			continue
 		for i in range(settled):
 			var rect := Layout.river_slot(seat,i,river.size())
-			if kind() == Kind.MELD and queue[0].has("claim") and queue[0].claim.seat == seat:
+			if sliding:
 				var source: Dictionary = queue[0].claim
 				var old := Layout.river_slot(seat,i if i < source.index else i + 1,source.count)
 				var slide := smoothstep(0.25,Meld.LAND,elapsed / queue[0].duration)

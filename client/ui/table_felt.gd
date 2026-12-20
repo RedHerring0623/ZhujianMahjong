@@ -15,6 +15,9 @@ var table_light := GradientTexture2D.new()
 var layer: Node2D
 var weather: Scenery
 var playing := false
+var backdrop_screen := Rect2()
+var backdrop_area := Rect2()
+var backdrop_texture: Texture2D
 
 func _init() -> void:
 	calligraphy.font_names = PackedStringArray(Ink.BRUSH_FONTS)
@@ -37,8 +40,17 @@ func mount(board: Control) -> void:
 	layer.add_child(weather)
 
 func update_scene(at_table: bool, effects: bool) -> void:
-	playing = at_table
 	weather.visible = at_table and effects
+	# A move changes the pieces and prompts, but rarely the table beneath them.
+	var texture := Scenery.background()
+	var area := Scenery.bounds()
+	if playing==at_table and backdrop_screen==Phone.screen and backdrop_area==area and backdrop_texture==texture:
+		return
+	playing = at_table
+	backdrop_screen = Phone.screen
+	backdrop_area = area
+	backdrop_texture = texture
+	weather.queue_redraw()
 	layer.queue_redraw()
 
 func _backdrop() -> void:

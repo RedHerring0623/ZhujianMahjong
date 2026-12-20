@@ -6,6 +6,8 @@ const Cue = preload("res://ui/character_cue.gd")
 const Portrait = preload("res://ui/character_art.gd")
 const Shorts = preload("res://ui/short_film.gd")
 const Gallery = preload("res://ui/film_gallery.gd")
+const Illustrations = preload("res://ui/augment_art.gd")
+const Cinematic = preload("res://ui/fan_cinematic.gd")
 const PREF := "user://art-check.cfg"
 const Table = preload("res://table.tscn")
 var rendered := DisplayServer.get_name()!="headless"
@@ -28,6 +30,8 @@ func _find(page_root: Node, caption: String) -> Button:
 
 func _run() -> void:
 	set_meta("title_shown",true)
+	await _art_lifetime()
+	_weather_budget()
 	await _choose()
 	await _standard()
 	await _panels()
@@ -46,6 +50,70 @@ func _run() -> void:
 	Scenery.restore()
 	await process_frame
 	finish("Table scenery, poses, score cards and 64/48-fan films")
+
+func _sheets_in_memory() -> int:
+	var count := 0
+	for i in range(1,23):
+		if ResourceLoader.has_cached("res://assets/ink/cards%d.webp"%i):
+			count += 1
+	return count
+
+func _art_lifetime() -> void:
+	check(_sheets_in_memory()==0,"menu scripts do not pin the catalog")
+	for name in Cinematic.SHEETS:
+		check(not ResourceLoader.has_cached("res://assets/settlement/%s.webp"%name),"lazy painting "+name)
+	var menu = Menu.instantiate()
+	menu.store = db
+	root.add_child(menu)
+	menu.catalog_button.pressed.emit()
+	var catalog = menu.overlay
+	for index in range(ceili(float(catalog.ids.size())/catalog.PER_PAGE)):
+		if index:
+			catalog._turn(1)
+		await process_frame
+		for card in catalog.entries.get_children():
+			check(card.illustration!=null and card.illustration.get_width()>0,"visible thumbnail owns art")
+		check(catalog.nearby.sheets.size()<=5,"bounded read-ahead")
+		check(Illustrations._textures.size()<=Illustrations.RECENT_ICONS,"bounded icon cache")
+	catalog._turn(-1)
+	catalog._filter(1)
+	await process_frame
+	# Close even if the next sheet is still being read.
+	menu._back()
+	menu.free()
+	await process_frame
+	await process_frame
+	check(_sheets_in_memory()<=Illustrations.RECENT_ICONS,"page references released on exit")
+	var feature := Cinematic.new()
+	root.add_child(feature)
+	for title in ["大四喜","三杠","清一色","组合龙","七对"]:
+		feature.play_at(title,24,0.4)
+		var index: int = Cinematic.SCENES[title][0]/9
+		var atlas := feature.paint.get_shader_parameter("paintings") as Texture2D
+		check(atlas!=null and atlas.resource_path.ends_with(Cinematic.SHEETS[index]+".webp"),"fallback sheet "+title)
+	feature.free()
+
+func _weather_budget() -> void:
+	var layer := Scenery.new()
+	root.add_child(layer)
+	layer.configure("rain",true)
+	layer._process(1.5)
+	for i in 10:
+		layer._process(0.05)
+	check(not layer.motion_paused,"ignore suspend gaps and brief dips")
+	for i in 11:
+		layer._process(0.05)
+	check(layer.motion_paused==Phone.active and layer.allow_motion,"only pause mobile decoration")
+	var before := layer.clock
+	for i in 120:
+		layer._process(1.0/60)
+	check(not Phone.active or layer.clock==before,"avoid early recovery")
+	for i in 70:
+		layer._process(1.0/60)
+	check(not layer.motion_paused and layer.clock>before,"recover without preference writes")
+	layer.configure("dusk",false)
+	check(not layer.is_processing(),"manual preference wins")
+	layer.free()
 
 func _choose() -> void:
 	var bad := ConfigFile.new()

@@ -1,26 +1,19 @@
 extends RefCounted
 
 const Cards = preload("res://game/augments.gd")
-const ART := [
-	preload("res://assets/ink/cards1.webp"),preload("res://assets/ink/cards2.webp"),
-	preload("res://assets/ink/cards3.webp"),preload("res://assets/ink/cards4.webp"),
-	preload("res://assets/ink/cards5.webp"),preload("res://assets/ink/cards6.webp"),
-	preload("res://assets/ink/cards7.webp"),preload("res://assets/ink/cards8.webp"),
-	preload("res://assets/ink/cards9.webp"),preload("res://assets/ink/cards10.webp"),
-	preload("res://assets/ink/cards11.webp"),preload("res://assets/ink/cards12.webp"),
-	preload("res://assets/ink/cards13.webp"),preload("res://assets/ink/cards14.webp"),
-	preload("res://assets/ink/cards15.webp"),preload("res://assets/ink/cards16.webp"),
-	preload("res://assets/ink/cards17.webp"),preload("res://assets/ink/cards18.webp"),
-	preload("res://assets/ink/cards19.webp"),preload("res://assets/ink/cards20.webp"),
-	preload("res://assets/ink/cards21.webp"),preload("res://assets/ink/cards22.webp"),
-]
+# Controls own visible art. Keep only a draft's worth of recent icons alive
+# between transient draws, rather than retaining every sheet ever visited.
+const RECENT_ICONS := 3
 static var _textures := {}
+
+static func sheet_path(number: int) -> String:
+	return "res://assets/ink/cards%d.webp"%Cards.Catalog.ink_sheet(number)
 
 # All card surfaces, including the small hover image, use the same art source.
 static func ink(number: int) -> AtlasTexture:
 	var sheet := Cards.Catalog.ink_sheet(number)
 	var result := AtlasTexture.new()
-	result.atlas = ART[sheet-1]
+	result.atlas = load(sheet_path(number))
 	var columns := 1 if sheet==15 else 2
 	var rows := 2 if sheet<=15 else 3
 	var cell := result.atlas.get_size()/Vector2(columns,rows)
@@ -31,8 +24,10 @@ static func ink(number: int) -> AtlasTexture:
 
 static func icon(id: int) -> Texture2D:
 	var source: String = Cards.CARDS[id].icon
-	if not _textures.has(source):
-		var texture: Texture2D
+	var texture: Texture2D = _textures.get(source)
+	if texture:
+		_textures.erase(source)
+	else:
 		if Cards.Catalog.valid_ink(source):
 			texture = ink(int(source.trim_prefix("ink:")))
 		elif Cards.CARDS[id].has("image"):
@@ -47,8 +42,10 @@ static func icon(id: int) -> Texture2D:
 		if texture == null:
 			push_warning("找不到海克斯插画：" + source)
 			texture = ink(1)
-		_textures[source] = texture
-	return _textures[source]
+		if _textures.size()>=RECENT_ICONS:
+			_textures.erase(_textures.keys()[0])
+	_textures[source] = texture
+	return texture
 
 static func paint(canvas: CanvasItem, texture: Texture2D, area: Rect2, margin := 0.0) -> void:
 	var extent := texture.get_size()

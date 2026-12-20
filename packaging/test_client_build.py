@@ -27,6 +27,37 @@ class ClientBuildTest(unittest.TestCase):
                 self.cfg.write_text(f'[online]\nserver_url="{value}/" ; 测试\n', encoding="utf-8-sig")
                 self.assertEqual(server_url(self.cfg), value)
 
+    def test_android_imports_are_confined_to_staging(self):
+        from android_tools import mobile_textures
+        from client_build import CLIENT
+        project = self.cfg.parent / "mobile"
+        stage_project(project, "http://127.0.0.1:8080", [])
+        mobile_textures(project)
+        for asset in ("ink/cards1.webp", "ink/cards22.webp", "characters/drummer.webp", "settlement/moon.webp"):
+            path = f"assets/{asset}.import"
+            self.assertIn("compress/mode=2", (project/path).read_text(encoding="utf8"))
+            self.assertIn("compress/mode=0", (CLIENT/path).read_text(encoding="utf8"))
+        for image,limit in (("calls",768), ("brush",1296), ("title",1296)):
+            path = f"assets/ink/{image}.png.import"
+            self.assertIn(f"process/size_limit={limit}", (project/path).read_text(encoding="utf8"))
+            self.assertIn("process/size_limit=0", (CLIENT/path).read_text(encoding="utf8"))
+        for asset in ("tiles/hongkong.png", "tiles/jade.png", "ink/lake.png", "characters/poses/weaver_action.webp"):
+            path = f"assets/{asset}.import"
+            self.assertEqual((project/path).read_bytes(), (CLIENT/path).read_bytes())
+
+    def test_performance_entry_is_isolated(self):
+        from build_android_perf import PACKAGE, prepare
+        project = self.cfg.parent
+        presets = project/"export_presets.cfg"
+        settings = project/"project.godot"
+        presets.write_text('package/unique_name="com.zhujian.mahjong"\npackage/name="竹间麻将"', encoding="utf8")
+        settings.write_text('run/main_scene="res://menu.tscn"', encoding="utf8")
+        prepare(project)
+        self.assertIn(f'package/unique_name="{PACKAGE}"', presets.read_text(encoding="utf8"))
+        self.assertIn('run/main_scene="res://benchmark.tscn"', settings.read_text(encoding="utf8"))
+        self.assertTrue((project/"benchmark.gd").is_file())
+        self.assertTrue((project/"benchmark.tscn").is_file())
+
     def test_rejects_missing_or_ambiguous_address(self):
         with self.assertRaisesRegex(RuntimeError, "override.cfg"):
             server_url(self.cfg)
@@ -155,6 +186,14 @@ class AndroidBuildTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
+
+    def test_export_leaves_connected_devices_available(self):
+        with patch.object(self.build, "stage_project"), patch.object(self.build, "mobile_textures"), \
+                patch.object(self.build, "write_presets"), patch.object(self.build, "copy_licenses"):
+            _, env = self.build.stage_android(self.folder, None, self.folder, self.folder, [], "http://127.0.0.1")
+        settings = next((Path(env["APPDATA"]) / "Godot").glob("editor_settings-*.tres"))
+        self.assertTrue(settings.is_relative_to(self.folder))
+        self.assertIn("export/android/shutdown_adb_on_exit = false", settings.read_text(encoding="utf8"))
 
     @patch("builtins.print")
     @patch("android_tools.time.sleep")

@@ -19,6 +19,7 @@ const SCREEN := Rect2(0,0,1440,900)
 const GROUPS := [88,64,48]
 var player := VideoStreamPlayer.new()
 var fallback := TextureRect.new()
+var timeline := Node2D.new()
 var tabs: Array[Button] = []
 var group_index := 0
 var short_group: bool:
@@ -57,6 +58,8 @@ func _ready() -> void:
 	player.show_behind_parent = true
 	player.finished.connect(_finished)
 	add_child(player)
+	timeline.draw.connect(_draw_progress)
+	add_child(timeline)
 	back = button(self,"返回菜单",_close)
 	back.tooltip_text = "返回菜单  Esc"
 	pause_button = button(self,"暂停",_pause)
@@ -108,6 +111,7 @@ func _build_strip() -> void:
 	_play(0)
 
 func layout_phone() -> void:
+	timeline.queue_redraw()
 	if not Phone.active and not short_group:
 		player.position = Vector2.ZERO
 		player.size = SCREEN.size
@@ -234,6 +238,7 @@ func _sync_controls() -> void:
 		pause_button.tooltip_text = ""
 	for b in cards:
 		b.queue_redraw()
+	timeline.queue_redraw()
 	queue_redraw()
 
 func _close() -> void:
@@ -250,7 +255,8 @@ func _process(_delta: float) -> void:
 		_unavailable()
 	elif player.stream_position >= film_time:
 		_finished()
-	queue_redraw()
+	# Only the playhead changes per frame. Keep the caption and fan notes cached.
+	timeline.queue_redraw()
 
 func _paint_card(b: Button, i: int) -> void:
 	var area := Rect2(Vector2.ZERO,b.size)
@@ -284,14 +290,17 @@ func _draw() -> void:
 	draw_line(Vector2(203,42),Vector2(203,66),Ink.GOLD,1,true)
 	Art.label(self,heading,Vector2(68,609),titles[active],66,Ink.PAPER)
 	Art.label(self,font,Vector2(73,651),Guide.NOTES[titles[active]],23,Color("#e1e9d8"))
-	var start := Vector2(70,686)
-	var length := 1300.0
-	var progress := 1.0 if ended else clampf(player.stream_position/film_time,0,1)
-	var point := start + Vector2.RIGHT * (length*progress)
-	draw_line(start,start+Vector2.RIGHT*length,Ink.LINE,1.3)
-	draw_line(start,point,Ink.GOLD,2)
-	Ink.diamond(self,point,4.8,Ink.PAPER)
 	Art.centered(self,font,Rect2(0,851,1440,36),"←  →  切换番型　　　PgUp / PgDn  切组　　　空格  "+pause_button.text+"　　　Esc  返回菜单",17,Art.DIM)
+
+func _draw_progress() -> void:
+	var compact := Phone.active or short_group
+	var start := Vector2(player.position.x,689) if compact else Vector2(70,686)
+	var length := player.size.x if compact else 1300.0
+	var progress := 1.0 if ended else clampf(player.stream_position/film_time,0,1)
+	var point := start+Vector2.RIGHT*(length*progress)
+	timeline.draw_line(start,start+Vector2.RIGHT*length,Ink.LINE,2 if compact else 1.3)
+	timeline.draw_line(start,point,Ink.GOLD,3 if compact else 2)
+	Ink.diamond(timeline,point,6 if compact else 4.8,Ink.PAPER)
 
 func _draw_side() -> void:
 	var frame := player.get_rect()
@@ -299,12 +308,6 @@ func _draw_side() -> void:
 	if fallback.visible:
 		Ink.stroke(self,Rect2(frame.get_center().x-238,frame.end.y-85,476,63))
 		Art.centered(self,font,Rect2(frame.get_center().x-226,frame.end.y-82,452,56),"短片不可用，当前为封面",24,Ink.PAPER)
-	var start := Vector2(frame.position.x,689)
-	var amount := 1.0 if ended else clampf(player.stream_position/film_time,0,1)
-	var point := start+Vector2.RIGHT*frame.size.x*amount
-	draw_line(start,start+Vector2.RIGHT*frame.size.x,Ink.LINE,2)
-	draw_line(start,point,Ink.GOLD,3)
-	Ink.diamond(self,point,6,Ink.PAPER)
 	var x := side.position.x
 	Art.label(self,heading,Vector2(x,96),"番型鉴赏",36,Ink.PAPER)
 	Art.centered(self,font,Rect2(x+148,46,side.size.x-316,72),"%02d / %02d" % [active+1,cards.size()],24,Ink.GOLD)

@@ -17,6 +17,10 @@ var preview := Rect2()
 var allow_motion := true
 var left_clear := true
 var right_clear := true
+var motion_paused := false
+var sample_time := 0.0
+var sample_frames := 0
+var stable_seconds := 0
 
 static func texture_for(id: String) -> Texture2D:
 	if id == "lake" or not NAMES.has(id):
@@ -90,6 +94,8 @@ func _ready() -> void:
 func configure(id: String, motion: bool) -> void:
 	theme_id = id
 	allow_motion = motion
+	motion_paused = false
+	stable_seconds = 0
 	_listen()
 	queue_redraw()
 
@@ -103,9 +109,35 @@ func reserve_edges(bench: bool, items: bool) -> void:
 	queue_redraw()
 
 func _listen() -> void:
+	sample_time = 0
+	sample_frames = 0
 	set_process(is_visible_in_tree() and allow_motion and theme_id!="lake" and (left_clear or right_clear))
 
+func _sample_motion(delta: float) -> void:
+	# Ignore suspend/resume gaps. Only stop optional effects after a full
+	# slow second, then require three steady seconds to avoid flicker.
+	if delta<=0 or delta>0.25:
+		return
+	sample_time += delta
+	sample_frames += 1
+	if sample_time<1.0:
+		return
+	var fps := sample_frames/sample_time
+	sample_time = 0.0
+	sample_frames = 0
+	stable_seconds = stable_seconds+1 if motion_paused and fps>=29 else 0
+	if not motion_paused and fps<25:
+		motion_paused = true
+		queue_redraw()
+	elif motion_paused and stable_seconds>=3:
+		motion_paused = false
+		queue_redraw()
+
 func _process(delta: float) -> void:
+	if Phone.active and not preview.has_area():
+		_sample_motion(delta)
+		if motion_paused:
+			return
 	clock += delta
 	# Only the table edge redraws. Leave the tiles, names and compass cached.
 	var frame := floori(clock*(18 if Phone.active else 24))
@@ -114,7 +146,7 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 func _draw() -> void:
-	if not allow_motion or theme_id=="lake" or not (left_clear or right_clear):
+	if motion_paused or not allow_motion or theme_id=="lake" or not (left_clear or right_clear):
 		return
 	var area := preview if preview.has_area() else bounds().grow(-7)
 	var h := area.size.y

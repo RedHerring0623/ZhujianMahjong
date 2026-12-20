@@ -24,14 +24,15 @@ func _run() -> void:
 	var menu := Menu.instantiate()
 	menu.store = menu.Store.new(":memory:")
 	root.add_child(menu)
-	var entry: Button = menu.get_child(-1)
+	# The phone layout controller can be the last child of the menu.
+	var entry: Button = menu.get_children().filter(func(child): return child is Button and child.text=="番型鉴赏").front()
 	check(entry.text == "番型鉴赏" and entry.visible and not entry.disabled,"gallery accessible during the opening stroke")
 	var landscape: Node = menu.title_art.get_parent()
 	if DisplayServer.get_name() != "headless":
 		check(menu.stamp == 0.0,"first entrance starts before the seal")
 		check(landscape.find_children("*","AudioStreamPlayer",true,false).size() == 1,"one title cue")
 	entry.pressed.emit()
-	var gallery: Gallery = menu.get_child(-1)
+	var gallery: Gallery = menu.overlay
 	check(not entry.visible and gallery.cards.size() == Limit.FILMS.size(),"one cover per film")
 	check(gallery.player.stream == Limit.FILMS["九莲宝灯"],"opens on the lotus scene")
 	_key(gallery,KEY_LEFT)

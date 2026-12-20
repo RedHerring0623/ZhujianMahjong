@@ -5,6 +5,8 @@ const SCROLL = preload("res://assets/ink/summit.png")
 const Phone = preload("res://ui/phone.gd")
 var clock := 0.0
 var light := GradientTexture2D.new()
+var speck := GradientTexture2D.new()
+var motes := PackedVector4Array()
 
 func _ready() -> void:
 	light.gradient = Gradient.new()
@@ -12,6 +14,17 @@ func _ready() -> void:
 	light.fill = GradientTexture2D.FILL_RADIAL
 	light.fill_from = Vector2(0.5,0.5)
 	light.fill_to = Vector2(1,0.5)
+	if Phone.active:
+		# Keep the soft edges without tessellating dozens of tiny circles per frame.
+		speck.width = 32
+		speck.height = 32
+		speck.gradient = Gradient.new()
+		speck.gradient.offsets = PackedFloat32Array([0,0.55,1])
+		speck.gradient.colors = PackedColorArray([Color.WHITE,Color.WHITE,Color.TRANSPARENT])
+		speck.fill = GradientTexture2D.FILL_RADIAL
+		speck.fill_from = light.fill_from
+		speck.fill_to = light.fill_to
+		motes.resize(56)
 
 func _process(delta: float) -> void:
 	if is_visible_in_tree():
@@ -34,7 +47,15 @@ func _draw() -> void:
 		var p := Vector2(x,1015-810*t)
 		var power := sin(t*PI) * (0.66+0.33*sin(i*14+clock*2.4))
 		draw_texture_rect(light,Rect2(p-Vector2(12,12),Vector2(24,24)),false,Color(Color.WHITE,power*0.38))
-		draw_circle(p,1.4+0.52*sin(i),Color(1,0.97,0.71,power),true,-1,true)
+		var radius := 1.4+0.52*sin(i)
+		if Phone.active:
+			motes[i] = Vector4(p.x,p.y,radius,power)
+		else:
+			draw_circle(p,radius,Color(1,0.97,0.71,power),true,-1,true)
+	# Draw all the mobile cores together so glows and cores form two batches.
+	for mote in motes:
+		var half_size := Vector2.ONE*mote.z*1.3
+		draw_texture_rect(speck,Rect2(Vector2(mote.x,mote.y)-half_size,half_size*2),false,Color(1,0.97,0.71,mote.w))
 	# Independent wind trajectories keep the painting and all of the hit regions still.
 	for i in range(12):
 		var t := fposmod(clock*(0.049+0.0025*(i%6))+i*0.38197,1.0)
