@@ -105,6 +105,34 @@ class Chat(LobbyCase):
         with self.rejected():
             self.say(0,"world","刷屏")
 
+    def test_expiration_without_new_messages(self):
+        self.post(1, "join", code=self.code)
+        self.say(0, "world", "很久以前")
+        self.say(0, "room", "上周的牌局", code=self.code)
+        self.say(0, "private", "上周的私聊", name="茶客1")
+        mid = self.post(1, "feed", channel="world")["messages"][0]["id"]
+        with service.database(True) as db:
+            db.execute("UPDATE messages SET created=created-8*86400")
+        world = self.post(1, "feed", channel="world")
+        self.assertFalse(world["messages"])
+        self.assertFalse(world["unread"]["world"])
+        self.assertFalse(world["unread"]["room"])
+        self.assertFalse(self.post(1, "feed", channel="room", code=self.code)["messages"])
+        with self.rejected():
+            self.post(1, "report", channel="world", id=mid)
+        dm = self.post(1, "feed", channel="private", name="茶客0")
+        self.assertEqual(dm["unread"]["private"], 1)
+        self.assertEqual(dm["messages"][0]["text"], "上周的私聊")
+        with service.database(True) as db:
+            db.execute("UPDATE messages SET created=created-23*86400")
+        dm = self.post(1, "feed", channel="private", name="茶客0")
+        self.assertFalse(dm["messages"])
+        self.assertFalse(dm["unread"]["threads"])
+        self.assertFalse(dm["unread"]["private"])
+        self.post(1, "pulse")
+        with service.database() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)
+
     def test_moderation(self):
         self.say(1,"private","<script>特别消息</script>",name="茶客0")
         post = self.post(0,"feed",channel="private",name="茶客1")["messages"][0]

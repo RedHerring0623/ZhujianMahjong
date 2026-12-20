@@ -17,6 +17,7 @@ import chat
 class ThreadingHTTPServer(BaseServer):
     # Several clients often open their board, chat and lobby connections on the same tick.
     request_queue_size = max(BaseServer.request_queue_size, 64)
+    next_chat_cleanup = 0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -150,6 +151,10 @@ class Handler(BaseHTTPRequestHandler):
                         data = community.read(db,uid,route,body)
                     elif route == "pulse":
                         data = s.pulse(db,uid,token,body)
+                        # Pulse requests already serialize writes, including on quiet tables.
+                        if data["now"] >= self.server.next_chat_cleanup:
+                            chat.clean(db, data["now"])
+                            self.server.next_chat_cleanup = data["now"] + 3600
                     elif route == "logout":
                         db.execute("DELETE FROM sessions WHERE token=?",(s.token_key(token),))
                         data = {}

@@ -7,6 +7,8 @@ from lobby import Rejected, field, plain_text
 
 ROUTES = {"feed", "send", "recruit", "report"}
 WORLD = "world"
+PUBLIC_AGE = 7 * 86400
+PRIVATE_AGE = 30 * 86400
 
 
 def migrate(db):
@@ -77,7 +79,7 @@ def withdraw(db, code):
 
 def clean(db, now):
     db.execute("""DELETE FROM messages WHERE created<? OR
-                  (created<? AND scope NOT LIKE 'dm/%')""", (now-30*86400, now-7*86400))
+                  (created<? AND scope NOT LIKE 'dm/%')""", (now-PRIVATE_AGE, now-PUBLIC_AGE))
     db.execute("DELETE FROM receipts WHERE NOT EXISTS(SELECT 1 FROM messages m WHERE m.scope=receipts.scope)")
     db.execute("DELETE FROM reports WHERE resolved=1 AND created<?", (now-30*86400,))
     db.execute("DELETE FROM removals WHERE until_ts<=?", (now,))
@@ -119,13 +121,11 @@ def post(db, uid, route, body):
     recent = db.execute("SELECT scope,kind,text FROM messages WHERE sender=? AND created>?", (uid, now-5)).fetchall()
     if len(recent) >= 5 or any(tuple(r) == (scope, kind, text) for r in recent):
         raise Rejected("发送太频繁，请稍后重试", 429)
-    row = db.execute("""INSERT INTO messages(scope,sender,kind,text,created,recruit,nonce)
-                        VALUES(?,?,?,?,?,?,?)""", (scope, uid, kind, text, now, recruit, nonce))
-    if row.lastrowid % 128 == 0:
-        clean(db, now)
+    db.execute("""INSERT INTO messages(scope,sender,kind,text,created,recruit,nonce)
+                  VALUES(?,?,?,?,?,?,?)""", (scope, uid, kind, text, now, recruit, nonce))
 
 
-def unread(db, uid):
+def unread(db, uid, now):
     # A conversation remains in the list after it has been read. Messages
     # with a former friend do not appear in counts or previews.
     row = seat(db, uid)
@@ -134,19 +134,20 @@ def unread(db, uid):
     scopes = db.execute("""WITH peers AS (
             SELECT CASE sender WHEN :uid THEN target ELSE sender END AS peer
             FROM friends WHERE accepted AND (sender=:uid OR target=:uid)
-        ), allowed(scope,peer) AS (
-            SELECT 'world',NULL UNION ALL SELECT :room,NULL UNION ALL
-            SELECT 'dm/'||min(:uid,peer)||'/'||max(:uid,peer),peer FROM peers
+        ), allowed(scope,peer,since) AS (
+            SELECT 'world',NULL,:public_after UNION ALL SELECT :room,NULL,:public_after UNION ALL
+            SELECT 'dm/'||min(:uid,peer)||'/'||max(:uid,peer),peer,:private_after FROM peers
         )
         SELECT a.scope,u.name,u.avatar,
-            (SELECT max(id) FROM messages WHERE scope=a.scope) AS last,
+            (SELECT max(id) FROM messages WHERE scope=a.scope AND created>=a.since) AS last,
             (SELECT count(*) FROM (SELECT m.id FROM messages m
-                WHERE m.scope=a.scope AND m.id>coalesce(r.upto,0) AND m.sender IS NOT :uid
+                WHERE m.scope=a.scope AND m.created>=a.since AND m.id>coalesce(r.upto,0) AND m.sender IS NOT :uid
                 AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
                     (b.uid=:uid AND b.other=m.sender) OR (b.uid=m.sender AND b.other=:uid))
                 LIMIT 100)) AS unread
         FROM allowed a LEFT JOIN receipts r ON r.uid=:uid AND r.scope=a.scope
-            LEFT JOIN users u ON u.id=a.peer ORDER BY last DESC""", {"uid":uid,"room":room_key})
+            LEFT JOIN users u ON u.id=a.peer ORDER BY last DESC""",
+        {"uid":uid, "room":room_key, "public_after":now-PUBLIC_AGE, "private_after":now-PRIVATE_AGE})
     for item in scopes:
         if item["scope"] == WORLD:
             inbox["world"] = item["unread"]
@@ -162,11 +163,14 @@ def dispatch(db, uid, route, body):
     if route in ("send", "recruit"):
         post(db, uid, route, body)
         return {"ok":True}
+    # Expiration must also hold on a quiet server between cleanup passes.
+    now = int(time.time())
+    since = now - (PRIVATE_AGE if body.get("channel") == "private" else PUBLIC_AGE)
     if route == "report":
         scope = scope_for(db, uid, body)
         mid = sequence(body, "id")
         row = db.execute("""SELECT sender,kind,text FROM messages WHERE scope=? AND id=?
-                            AND sender IS NOT NULL AND sender!=?""", (scope, mid, uid)).fetchone()
+                            AND sender IS NOT NULL AND sender!=? AND created>=?""", (scope, mid, uid, since)).fetchone()
         if not row:
             raise Rejected("无法举报此消息", 403)
         db.execute("""INSERT OR IGNORE INTO reports(reporter,author,message,excerpt,created)
@@ -179,7 +183,7 @@ def dispatch(db, uid, route, body):
         scope = scope_for(db, uid, body)
         after = sequence(body, "after")
         ack = sequence(body, "ack")
-        if ack and db.execute("SELECT 1 FROM messages WHERE scope=? AND id=?", (scope, ack)).fetchone():
+        if ack and db.execute("SELECT 1 FROM messages WHERE scope=? AND id=? AND created>=?", (scope, ack, since)).fetchone():
             db.execute("""INSERT INTO receipts(uid,scope,upto) VALUES(?,?,?)
                           ON CONFLICT(uid,scope) DO UPDATE SET upto=max(receipts.upto,excluded.upto)""",
                        (uid, scope, ack))
@@ -189,18 +193,18 @@ def dispatch(db, uid, route, body):
                 r.modset!='' AS modded
             FROM messages m LEFT JOIN users u ON u.id=m.sender
             LEFT JOIN rooms r ON r.code=m.recruit AND r.status='waiting' AND r.private=0
-            WHERE m.scope=? AND m.id>? AND NOT EXISTS (
+            WHERE m.scope=? AND m.id>? AND m.created>=? AND NOT EXISTS (
                 SELECT 1 FROM blocks b WHERE (b.uid=? AND b.other=m.sender) OR (b.uid=m.sender AND b.other=?))
-            ORDER BY m.id DESC LIMIT 100""", (scope, after, uid, uid))
+            ORDER BY m.id DESC LIMIT 100""", (scope, after, since, uid, uid))
         messages = [dict(r) for r in rows][::-1]
         if scope == WORLD and "first_ad" in body:
             # A full room or revoked advertisement can change without a new message.
             first = sequence(body,"first_ad")
             live = [dict(r) for r in db.execute("""SELECT m.id,count(s.seat) AS taken FROM messages m
                     JOIN rooms r ON r.code=m.recruit JOIN seats s ON s.code=r.code AND s.active
-                    WHERE m.id BETWEEN ? AND ? AND m.scope='world' AND r.status='waiting' AND NOT r.private
-                    GROUP BY m.id HAVING count(s.seat)<4""", (first, after))]
-    return {"messages":messages, "live":live, "unread":unread(db, uid)}
+                    WHERE m.id BETWEEN ? AND ? AND m.scope='world' AND m.created>=? AND r.status='waiting' AND NOT r.private
+                    GROUP BY m.id HAVING count(s.seat)<4""", (first, after, since))]
+    return {"messages":messages, "live":live, "unread":unread(db, uid, now)}
 
 
 def room_change(db, uid, route, body, before):
