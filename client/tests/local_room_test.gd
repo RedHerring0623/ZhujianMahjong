@@ -7,6 +7,7 @@ const Driver = preload("res://tests/local_hex_test.gd")
 const Choice = preload("res://ui/augment_choice.gd")
 const HandTile = preload("res://ui/hand_tile.gd")
 const Cards = preload("res://game/augments.gd")
+const Motion = preload("res://ui/table_playback.gd")
 var failures := 0
 var page
 var store := Store.new(":memory:")
@@ -114,6 +115,7 @@ func _match() -> void:
 			check(store.profile().matches == 0,"no early posting from the results page")
 			_press("继续下一局" if g.carry.is_empty() else "跳过留牌")
 		elif not discarded:
+			board.set_process(false)
 			for tile in board.controls.get_children():
 				if tile is HandTile and not tile.disabled:
 					tile.pressed.emit()
@@ -121,6 +123,10 @@ func _match() -> void:
 					break
 			check(discarded and page.worker != null and page.blocker.visible,"first discard locks repeated input")
 			board.play.emit({"op":"discard","value":g.hand[0]})
+			await _join()
+			_check_discard_audio(board)
+			board.set_process(true)
+			continue
 		elif not returned and pickup:
 			var rev: int = board.room.rev
 			_press("牌桌菜单")
@@ -136,3 +142,32 @@ func _match() -> void:
 		await _join()
 	check(discarded and pickup and returned,"discard through three bots to another draw and resume")
 	check(picks == 3 and settlements == 5,"three picks, five settlements")
+
+func _check_discard_audio(board) -> void:
+	var motion: Motion = board.motion
+	# The headless display normally leaves the table's effects channel unmounted.
+	if not motion.landing:
+		motion.landing = AudioStreamPlayer.new()
+		motion.add_child(motion.landing)
+	var player := motion.landing
+	check(motion.kind() == Motion.Kind.DISCARD and motion.queue[0].owner == 0,"first accepted discard is ours")
+	board._process(0.05)
+	check(player.playing and player.stream == Motion.SLIDE_SOUND,"hear the tile leave our hand")
+	player.stop()
+	board.refresh()
+	board._process(0.35)
+	check(not player.playing,"refresh does not repeat the slide")
+	# One slow frame crosses both the impact and the end of the hold.
+	board._process(0.32)
+	check(player.playing and player.stream == Motion.LAND_SOUND,"own tile still lands audibly on a slow frame")
+	player.stop()
+	check(motion.kind() == Motion.Kind.DRAW,"next bot draws after our discard")
+	board._process(1.0)
+	check(motion.kind() == Motion.Kind.DISCARD and motion.queue[0].owner == 1,"next bot discards")
+	board._process(0.1)
+	check(not player.playing,"other seats do not play our slide")
+	board._process(0.34)
+	check(player.playing and player.stream == Motion.LAND_SOUND,"bot keeps its landing sound")
+	player.stop()
+	board._process(0.15)
+	check(not player.playing,"impact plays only once")

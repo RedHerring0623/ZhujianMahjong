@@ -70,6 +70,9 @@ func _local_match() -> void:
 	check(session.play({"op":"pick","value":session.room.game.offers[0]},1),"choose an augment")
 	board.update_room(session.room)
 	_expect(board.voice,"QL05","accepted draft pick")
+	if session.room.game.has("suits"):
+		check(session.play({"op":"choose_suit","value":session.room.game.suits[0]},session.room.rev),"finish the pre-deal choice")
+		board.update_room(session.room)
 	board._process(0.05)
 	board.update_room(session.room.duplicate(true))
 	board.refresh()

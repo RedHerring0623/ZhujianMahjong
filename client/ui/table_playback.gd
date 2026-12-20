@@ -36,6 +36,8 @@ func attach_frame(view: Dictionary) -> void:
 	match event.kind:
 		Kind.DISCARD:
 			_remember_river(view)
+			# A revealed opponent's hand also sets from_player on the flying tile.
+			event.own_discard = offered_seat == int(view.seat)
 		Kind.MELD:
 			if event.meld_kind in ["chow","pung","kong"] and offered_seat >= 0:
 				var seat := posmod(offered_seat - int(view.seat),4)
@@ -99,7 +101,7 @@ func present(live: Dictionary) -> void:
 		wildcard = int(shown.wildcard)
 		var owner := int(shown.get("last_river_seat", -1))
 		if kind() == Kind.DISCARD:
-			if elapsed >= THROW_DURATION * CONTACT:
+			if elapsed >= LAND_TIME:
 				marker = discard_landing()
 		elif owner >= 0:
 			var count: int = shown.rivers[owner].size()

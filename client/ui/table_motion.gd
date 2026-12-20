@@ -21,9 +21,11 @@ const SORT_TIME := 0.50
 
 const THROW_DURATION := 0.49
 const CONTACT := 0.86
+const LAND_TIME := THROW_DURATION * CONTACT
 # Leave a short reading beat on the settled tile before either mode advances.
 const DISCARD_HOLD := 0.22
 const OPPONENT_DRAW_HOLD := 0.18
+const SLIDE_SOUND := preload("res://assets/audio/tile_slide.wav")
 const LAND_SOUND := preload("res://assets/audio/tile_land.wav")
 
 var bench_flips := {}
@@ -118,8 +120,11 @@ func _sound_cues(event: Dictionary, end: float) -> void:
 			if index >= 0 and index < event.tiles.size() and elapsed < first_land+index*DEAL_STEP:
 				_play(LAND_SOUND,0.95+0.04*((index*3)%7),-18.0)
 		Kind.DISCARD:
-			if elapsed < THROW_DURATION*CONTACT and end >= THROW_DURATION*CONTACT:
-				_play(LAND_SOUND)
+			var own: bool = event.get("own_discard",false)
+			if elapsed < LAND_TIME and end >= LAND_TIME:
+				_play(LAND_SOUND,1.0,-4.0 if own else -7.0)
+			elif own and elapsed == 0.0 and end > 0.0:
+				_play(SLIDE_SOUND)
 		Kind.MELD:
 			var join_time: float = event.duration * Meld.LAND
 			if elapsed < join_time and end >= join_time:
@@ -135,13 +140,15 @@ func _sound_cues(event: Dictionary, end: float) -> void:
 # Finish at most one event per frame so the table can swap in its settled tiles.
 func advance(delta: float) -> bool:
 	if not queue.is_empty():
-		var contact_time := THROW_DURATION * CONTACT
 		var end_time: float = queue[0].duration + queue[0].get("hold",0.0)
-		if landing != null and is_visible_in_tree() and elapsed+delta < end_time:
+		# A slow frame can finish an in-flight throw and cross the impact.
+		# Only a step large enough to skip the entire throw should mute it.
+		var skipped := delta >= end_time if kind() == Kind.DISCARD else elapsed+delta >= end_time
+		if landing != null and is_visible_in_tree() and not skipped:
 			_sound_cues(queue[0],elapsed+delta)
 		elapsed += delta
 		queue_redraw()
-		if kind() == Kind.DISCARD and elapsed >= contact_time:
+		if kind() == Kind.DISCARD and elapsed >= LAND_TIME:
 			marker = discard_landing()
 		if elapsed >= end_time:
 			queue.pop_front()

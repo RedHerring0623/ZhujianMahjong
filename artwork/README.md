@@ -86,6 +86,8 @@ godot --headless --path client --import
 
 运行 `python artwork/encode.py menu` 可以重新合成题字落印和选卡两段短音。题字只在游戏第一次进入主菜单时播放。发牌沿用牌落桌的采样，随可见手牌的落点播放，海克斯提示从选卡音降调得到。
 
+运行 `python artwork/encode.py tile_slide` 可重新合成自己出牌时的滑牌声。滑牌声随出手动画开始，落桌时仍播放原来的 `tile_land.wav`。
+
 编码时还会生成鉴赏页的 WebP 封面。只更新封面可运行 `python artwork/encode.py lotus --poster-only`。
 
 《一色四同顺》和《一色四节高》正片使用 `--samples 28`。如果编码后报 `unpack_block_qpis`，可用 `--ffmpeg` 指定 `imageio-ffmpeg==0.6.0` 在 Windows 提供的 FFmpeg 7.1。保留完整解码检查。

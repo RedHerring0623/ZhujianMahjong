@@ -202,6 +202,23 @@ def drum_cue():
     write_audio(HERE.parent / "client/assets/audio/drum.wav", np.column_stack((stroke, stroke)))
 
 
+def tile_slide():
+    """Felt friction as a tile leaves the hand. The table times the impact separately."""
+    t = np.arange(round(SAMPLE_RATE * 0.32)) / SAMPLE_RATE
+    noise = np.random.default_rng(419).standard_normal(len(t))
+
+    def smooth(width):
+        window = np.hanning(width)
+        return np.convolve(noise, window / window.sum(), "same")
+
+    # A brief rough edge gives way to a softer swish as the tile lifts.
+    felt = smooth(26)
+    grain = (smooth(9) - felt) * np.exp(-t * 25)
+    slide = ((felt - smooth(94)) + 0.54 * grain) * (1 - np.exp(-t * 320))
+    slide *= np.exp(-t * 9) * np.minimum(1, (0.32 - t) / 0.08)
+    write_audio(HERE.parent / "client/assets/audio/tile_slide.wav", np.column_stack((slide, slide)))
+
+
 def write_audio(destination, stereo):
     samples = (stereo * (10500 / np.max(abs(stereo)))).astype("<i2")
     with wave.open(str(destination), "wb") as file:
@@ -302,7 +319,7 @@ def find_ffmpeg():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("name", choices=[*MELODIES, *SHORTS, "win", "menu", "drum"])
+    parser.add_argument("name", choices=[*MELODIES, *SHORTS, "win", "menu", "drum", "tile_slide"])
     parser.add_argument("--ffmpeg")
     parser.add_argument(
         "--frames-dir",
@@ -318,6 +335,8 @@ if __name__ == "__main__":
         menu_cues()
     elif opt.name == "drum":
         drum_cue()
+    elif opt.name == "tile_slide":
+        tile_slide()
     elif opt.poster_only:
         poster(opt.name, opt.ffmpeg or find_ffmpeg(), frames)
     else:
