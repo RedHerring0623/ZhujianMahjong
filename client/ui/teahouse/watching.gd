@@ -2,11 +2,13 @@ extends "res://ui/teahouse/widgets.gd"
 
 # Read-only river view. No player Board, private seat or room subscription.
 const Tiles = preload("res://game/tiles.gd")
+const Round = preload("res://game/round.gd")
 const PHASE := {"characters":"选择角色","draft":"选择海克斯","play":"对局中","between":"本局结算"}
 const WINDS := ["东","南","西","北"]
 const STEP := Vector2(42,56)
 var hub
 var code := ""
+var bot_level := 0
 var revision := -1
 var table := {}
 var players := []
@@ -18,6 +20,7 @@ var seats := []
 func setup(host, target: Dictionary) -> void:
 	hub = host
 	code = target.code
+	bot_level = int(target.get("bot_level",0))
 	var w := size.x
 	box(self,Rect2(Vector2.ZERO,size),Color("#061f22fa"))
 	txt(self,"观战",Rect2(35,11,125,84),49,GOLD,LEFT,true)
@@ -46,6 +49,9 @@ func _failure(reason: String, terminal: bool) -> void:
 		status.text = reason+"　·　正在重连"
 		status.add_theme_color_override("font_color",CORAL)
 
+func _nickname(p: Dictionary) -> String:
+	return Round.bot_name(p.name,bot_level) if p.is_bot else p.name
+
 func _sync(value: Dictionary) -> void:
 	if not is_inside_tree() or value.code!=code: return
 	if reconnecting:
@@ -66,7 +72,8 @@ func _sync(value: Dictionary) -> void:
 				var icon_area := Rect2(21,14,65,65)
 				if p.is_bot: glyph(panel,"bots",icon_area)
 				else: picture(panel,Scenery.portrait(int(p.avatar)),icon_area)
-				txt(panel,p.name,Rect2(103,12,panel.size.x-330,46),27,PAPER).tooltip_text = p.name
+				var nickname := _nickname(p)
+				txt(panel,nickname,Rect2(103,12,panel.size.x-330,46),27,PAPER).tooltip_text = nickname
 			panel.queue_redraw()
 	if table.is_empty(): return
 	status.text = "仅展示公开牌面　·　暗杠以牌背表示　·　观众不能参与房间聊天"
@@ -74,7 +81,7 @@ func _sync(value: Dictionary) -> void:
 		status.text = "本局癞子　"+Tiles.title(int(table.wildcard))+"　　·　　"+status.text
 	if table.stage=="between":
 		var winner := int(table.winner)
-		status.text = ("本局流局" if winner<0 else players[winner].name+" 胡牌")+"　·　等待牌友继续"
+		status.text = ("本局流局" if winner<0 else _nickname(players[winner])+" 胡牌")+"　·　等待牌友继续"
 
 func _draw_seat(panel: Control, owner: int) -> void:
 	if table.is_empty(): return

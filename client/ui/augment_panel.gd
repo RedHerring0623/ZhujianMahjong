@@ -68,7 +68,7 @@ func _draw() -> void:
 			var id: int = characters[seat]
 			Portrait.avatar(self,Rect2(x,y,43,43),id)
 			var who: String = "我" if own else players[seat]
-			if who.length()>4: who=who.left(3)+"…"
+			if who.length()>7: who=who.left(6)+"…"
 			Portrait.line(self,font,Rect2(x+52,y,205,43),who+" · "+Portrait.Characters.ROSTER[id].name,22 if Phone.active else 19,Ink.GOLD if own else Art.IVORY)
 
 func _label(value: String, pos: Vector2, extent: Vector2, font_size: int, ink: Color) -> Label:

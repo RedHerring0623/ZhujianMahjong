@@ -26,13 +26,14 @@ func _run() -> void:
 	set_meta("title_shown",true)
 	var menu = Menu.instantiate()
 	var db := Store.new(":memory:")
+	check(db.set_enabled(Store.VOICES,false),"manual auditions remain available with local speech off")
 	check(db.set_preferred_character(5),"save new selection")
 	menu.store = db
 	root.add_child(menu)
 	await process_frame
 	await _capture("menu-voices")
 	var last := Rect2()
-	for b in [menu.character_button,menu.history_button,menu.scenery_button,menu.bot_button,menu.voice_button,menu.fans_button,menu.catalog_button]:
+	for b in [menu.character_button,menu.history_button,menu.voice_button,menu.fans_button,menu.catalog_button,menu.settings_button]:
 		check(Phone.bounds().encloses(b.get_rect()) and not last.intersects(b.get_rect()),"separate menu buttons "+str(b.name))
 		last = b.get_rect()
 	menu.voice_button.pressed.emit()

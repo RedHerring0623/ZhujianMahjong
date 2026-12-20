@@ -37,15 +37,12 @@ func _join() -> void:
 
 func _run() -> void:
 	page = Room.instantiate()
+	store.set_bot_level(1)
 	page.store = store
 	root.add_child(page)
 	check(page.find_children("*","HTTPRequest",true,false).is_empty(),"no login, polling or network client")
-	_press("人机难度 · 一般")
-	_press("取消")
-	check(store.bot_level()==0,"cancel keeps the original level")
-	_press("人机难度 · 一般")
-	_press("困难")
-	check(store.bot_level()==1,"room and home use the same preference")
+	check(not page.panel.has_node("BotDifficulty") and not page.panel.has_node("CharacterSwitch"),"only settings edits preferences")
+	check(page.find_children("*","Label",true,false).filter(func(l): return l.text.ends_with("·困难")).size()==3,"three difficult names")
 	_press("开始五局对战")
 	await _join()
 	check(page.board.g.ready == 3 and page.board.g.offers.size() == 3,"fresh three-bot draft")
@@ -61,7 +58,7 @@ func _run() -> void:
 	check(page.board == null and store.profile().matches == 0,"leave the draft without a charge")
 	await _match()
 	page.free()
-	await process_frame
+	await create_timer(0.25).timeout
 	print("Offline room UI: %d failures." % failures)
 	quit(1 if failures else 0)
 
@@ -76,7 +73,7 @@ func _match() -> void:
 	store.save_hex("board",0,state.save())
 	page._reload()
 	check(not page.find_child("BotDifficulty",true,false),"a resumed game does not offer a level switch")
-	check(page.find_children("*","Label",true,false).filter(func(label): return label.text=="一般 · 已就座").size()==3,
+	check(page.find_children("*","Label",true,false).filter(func(label): return label.text.ends_with("·一般")).size()==3,
 		"the saved level takes precedence over the current preference")
 	_press("继续第 1 局")
 	await _join()
@@ -116,6 +113,7 @@ func _match() -> void:
 			check(store.profile().matches == 0,"no early posting from the results page")
 			_press("继续下一局" if g.carry.is_empty() else "跳过留牌")
 		elif not discarded:
+			check(board._seat_title(1).contains("人机 1·一般") and board._player_title(3)=="人机 3·一般","saved bot names on the board and results")
 			board.set_process(false)
 			for tile in board.controls.get_children():
 				if tile is HandTile and not tile.disabled:
@@ -155,8 +153,11 @@ func _check_discard_audio(board) -> void:
 		motion.add_child(motion.landing)
 	var player := motion.landing
 	check(motion.kind() == Motion.Kind.DISCARD and motion.queue[0].owner == 0,"first accepted discard is ours")
+	board.voice.stop()
 	board._process(0.05)
 	check(player.playing and player.stream == Motion.SLIDE_SOUND,"hear the tile leave our hand")
+	var take := "XMP%02d.mp3" % (motion.queue[0].tile+1)
+	check(not board.g.has("characters") and board.voice.player.playing and board.voice.player.stream.resource_path.ends_with(take),"announce the exact tile even without skills")
 	player.stop()
 	board.refresh()
 	board._process(0.35)

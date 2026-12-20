@@ -1,8 +1,6 @@
 extends "res://ui/menu_style.gd"
 
 const Scenery = preload("res://ui/teahouse/scenery.gd")
-const Icons = preload("res://assets/teahouse/icons.svg")
-const GLYPHS := ["search","refresh","plus","close","lock","copy","chat","person","friends","letter","gear","play","quick","back","exit","crown","bots","pin","flag","history","cup","expand","face","ready","add","rank","send","notice","hint","sort","tiles","ban"]
 const PLATE := Color("#09272bf5")
 const JADE := Color("#83decc")
 const FAINT := Color("#b0c8be")
@@ -16,15 +14,6 @@ const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
 const LEFT := HORIZONTAL_ALIGNMENT_LEFT
 var mobile := Phone.active
 var hit := 74 if Phone.active else 48
-
-static func icon(key: String) -> AtlasTexture:
-	var index := GLYPHS.find(key)
-	assert(index >= 0)
-	var texture := AtlasTexture.new()
-	texture.atlas = Icons
-	texture.region = Rect2(index%8*64,floori(index/8.0)*64,64,64)
-	texture.filter_clip = true
-	return texture
 
 static func wipe(contents: Node) -> void:
 	for child in contents.get_children():

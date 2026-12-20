@@ -40,7 +40,7 @@ func _ready() -> void:
 		tile.mouse_exited.connect(tile.queue_redraw)
 		add_child(tile)
 		options[id] = tile
-	back = button(self,"返回主菜单",_close)
+	back = button(self,"返回设置",_close)
 	toggle = button(self,"",_toggle)
 	confirm = button(self,"使用此桌景",_save)
 	Ink.primary_button(confirm)

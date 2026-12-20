@@ -31,10 +31,24 @@ func _run() -> void:
 	root.add_child(menu)
 	current_scene = menu
 	check(menu.balance.text.contains("player") and menu.balance.text.ends_with(" 0"),"new player shown")
-	check(menu.bot_button.text.ends_with("一般"),"original bots are the default")
-	menu.bot_button.pressed.emit()
+	check(menu.settings_button.icon and not menu.has_node("BotDifficulty"),"gear replaces the home difficulty control")
+	menu.settings_button.pressed.emit()
+	check(menu.overlay.levels.get_pressed_button().text=="一般","original bots are the default")
+	store._db.query("PRAGMA query_only=ON",[])
+	menu.overlay.switches[Store.SKILLS].button_pressed = true
+	check(menu.overlay.has_node("PhoneDialog") and not menu.overlay.switches[Store.SKILLS].button_pressed,"a failed write rolls back the switch")
+	menu._back()
+	menu.overlay.levels.get_buttons()[1].button_pressed = true
 	_press("困难")
-	check(menu.bot_button.text.ends_with("困难"),"set difficulty without leaving the menu")
+	check(menu.overlay.has_node("PhoneDialog") and menu.overlay.levels.get_pressed_button().text=="一般","restore the saved difficulty after a failed write")
+	menu._back()
+	store._db.query("PRAGMA query_only=OFF",[])
+	_press("困难")
+	menu.overlay.switches[Store.SKILLS].button_pressed = true
+	menu.overlay.switches[Store.VOICES].button_pressed = false
+	check(store.bot_level()==1 and store.enabled(Store.SKILLS) and not store.enabled(Store.VOICES),"save all three local choices")
+	_press("返回主菜单")
+	await process_frame
 	var version: String = ProjectSettings.get_setting("application/config/version")
 	check(not version.is_empty() and menu.version_label.text == version and menu.version_label.is_visible_in_tree(),"menu shows the project version")
 	menu.character_button.pressed.emit()
@@ -50,6 +64,7 @@ func _run() -> void:
 	var game: Round = table.game
 	check(game.hard_bot(1) and game.hard_bot(2) and game.hard_bot(3),"all three standard bots use the menu choice")
 	check(game.characters==[0,0,0,0],"the menu preference does not enable roles in standard mode")
+	check(table._seat_title(1)=="右家·困难","show difficulty on standard seat labels")
 	game.wildcard = 33
 	game.turn = 0
 	game.opening_draw = false
@@ -58,6 +73,7 @@ func _run() -> void:
 	game.hands[0] = [0,0,0,3,3,3,10,10,10,25,25,25,30,30]
 	table._refresh()
 	_press("自摸胡牌")
+	check(table.settlement.seat_titles[2]=="对家·困难" and not table.voice.player,"silent standard result, original levels")
 	var points: int = game.scores[0]
 	check(points > 0 and store.profile().points == points,"real win is immediately persistent")
 	_press("主菜单")
@@ -68,13 +84,15 @@ func _run() -> void:
 	await scene_changed
 	check(current_scene.scene_file_path == "res://local_room.tscn" and current_scene.session.room.members[0].points == points,"hex uses the same account")
 	check(current_scene.session.preferred_character==3,"the hex room reads the same choice")
-	var difficulty: Button = current_scene.panel.get_node("BotDifficulty")
-	check(difficulty.text.ends_with("困难"),"local rooms share the selected difficulty")
-	difficulty.pressed.emit()
-	_press("一般")
-	check(store.bot_level()==0,"switch difficulty back in the room")
+	check(not current_scene.panel.has_node("BotDifficulty") and _has_text(current_scene.panel,"人机 3·困难"),"show the shared difficulty on names only")
+	check(current_scene.session.room.character==3,"skill setting applies to a fresh hex room")
 	_press("返回主菜单")
 	await scene_changed
+	_press("设置")
+	check(current_scene.overlay.levels.get_pressed_button().text=="困难","settings reopen with the current level")
+	_press("一般")
+	_press("返回主菜单")
+	await process_frame
 	_add_records()
 	_press("本地战绩")
 	await process_frame
@@ -93,6 +111,7 @@ func _run() -> void:
 			break
 	await process_frame
 	check(view.selected == 1 and _has_text(view,"四暗刻"),"read real fan breakdown")
+	check(_has_text(view,"人机难度　困难"),"history retains the played level")
 	_press("上一页")
 	_press("返回主菜单")
 	await process_frame

@@ -29,6 +29,7 @@ func _run() -> void:
 	var voice := Voice.new()
 	root.add_child(voice)
 	_resources(voice)
+	_standard_match()
 	_local_match()
 	_weave_win()
 	_actions(voice)
@@ -72,10 +73,48 @@ func _resources(voice: Voice) -> void:
 	voice.preview(0)
 	_expect(voice,"","no voice in an ordinary game")
 
+func _standard_match() -> void:
+	var db := Store.new(":memory:")
+	check(db.set_preferred_character(5) and db.set_enabled(Store.SKILLS,true),"select the chime and enable hex skills")
+	for enabled in [true,false]:
+		check(db.set_enabled(Store.VOICES,enabled),"set local speech")
+		var table = preload("res://table.tscn").instantiate()
+		table.store = db
+		root.add_child(table)
+		table.set_process(false)
+		var g: Store.Round = table.game
+		check(g.characters==[0,0,0,0] and g.technique_for(0).is_empty(),"speech cannot grant standard skills")
+		table._process(0.05)
+		_expect(table.voice,"AM04" if enabled else "","standard dealer greeting")
+		table.voice.stop()
+		table.motion.reset()
+		g.wildcard = 33
+		g.hands = [[0,1,3,4,7,8,10,12,15,19,25,27,32],[],[],[2]]
+		g.turn = 3
+		table._play_discard(2,Board.Layout.back_slot(3,0,1))
+		table._process(0.05)
+		_expect(table.voice,"TYP03" if enabled else "","left bot calls its own public discard")
+		table._process(1)
+		table._resolve({"kind":"chow","first":1})
+		table._process(0.05)
+		_expect(table.voice,"AM06" if enabled else "","chosen voice for a chow")
+		table._process(1)
+		table.voice.stop()
+		table._play_discard(32,Board.Layout.hand_slot(10,11,0))
+		table._process(0.05)
+		_expect(table.voice,"AMP33" if enabled else "","chosen voice for the player's tile")
+		table._process(1)
+		g.wall.clear()
+		g._draw(1)
+		table._refresh()
+		_expect(table.voice,"AM27" if enabled else "","standard draw result")
+		check(not db.records(1)[0].history[0].has("characters"),"no voice roster in standard history")
+		table.free()
+
 func _local_match() -> void:
 	var db := Store.new(":memory:")
 	var session := Hex.new(db)
-	check(db.set_preferred_character(1) and session.load_room() and session.enter(true),"start as the weaver")
+	check(db.set_preferred_character(1) and db.set_enabled(Store.SKILLS,true) and session.load_room() and session.enter(),"start as the weaver")
 	var board := Board.new()
 	board.room = session.room
 	root.add_child(board)

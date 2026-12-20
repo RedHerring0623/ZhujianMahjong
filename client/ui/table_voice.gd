@@ -3,6 +3,8 @@ extends "res://ui/character_voice.gd"
 const Motion = preload("res://ui/table_motion.gd")
 const Characters = preload("res://game/characters.gd")
 const Round = preload("res://game/round.gd")
+var _enabled := true
+var _local_voices := []
 var _listening := [false,false,false,false]
 var _opened_hand := [-1,-1,-1,-1]
 var _last_beat := [false,false,false,false]
@@ -13,12 +15,28 @@ var _final := false
 var _pending_suit := ""
 const BELL := preload("res://assets/audio/chime.wav")
 
+# Voice-only seats never enter the rules, the saved roster or the online view.
+func configure_local(preferred: int, enabled: bool) -> void:
+	stop()
+	_enabled = enabled
+	_local_voices.clear()
+	if enabled:
+		var ids := Characters.ROSTER.keys()
+		var first := maxi(0,ids.find(preferred))
+		for seat in 4:
+			_local_voices.append(ids[(first+seat)%ids.size()])
+
+func _speakers(view: Dictionary) -> Array:
+	return view.get("characters",_local_voices) if _enabled else []
+
 func _suit_response(cue: String) -> void:
 	say(CHIME,cue,false,BELL if cue=="echo" else null)
 
 # A room snapshot can be a reconnect. Only subsequent accepted changes
 # acknowledge the player's selection, never a button click or a retry.
 func update(previous: Dictionary, view: Dictionary) -> void:
+	if not _enabled:
+		return
 	var me := int(view.seat)
 	if previous.is_empty():
 		if view.has("settlement"):
@@ -34,13 +52,14 @@ func update(previous: Dictionary, view: Dictionary) -> void:
 		if id:
 			stop()
 			say(id,"confirm",true)
-	if not view.has("characters"):
+	var speakers := _speakers(view)
+	if speakers.is_empty():
 		return
 	if previous.stage=="between" and view.number!=previous.number:
 		_pending_suit = ""
 		stop()
 	if previous.stage=="draft" and not previous.offers.is_empty() and view.get("offers",[]).is_empty():
-		say(int(view.characters[me]),"pick")
+		say(int(speakers[me]),"pick")
 
 # Track public marks even during skipped steps. A show-chow mark can also
 # vanish on a discard or a meld; only expiration on the second draw speaks.
@@ -65,10 +84,11 @@ func _track_marks(frame: Dictionary, owner: int, pickup: bool, audible: bool) ->
 # including when the viewer is not east or several players chose the same role.
 func step(event: Dictionary, audible: bool, leads_to_result: bool, pending_claim := false) -> void:
 	var frame: Dictionary = event.view
-	if not frame.has("characters"):
+	var speakers := _speakers(frame)
+	if speakers.is_empty():
 		return
 	var owner := int(event.owner)
-	var id := int(frame.characters[owner])
+	var id := int(speakers[owner])
 	var me := int(frame.seat)
 	_woven_by = -1
 	var kind := int(event.kind)
@@ -79,22 +99,23 @@ func step(event: Dictionary, audible: bool, leads_to_result: bool, pending_claim
 		_pending_suit = ""
 	# An exchange can take over an active draw before a pickup is animated.
 	var pickup := kind==Motion.Kind.DRAW or (kind==Motion.Kind.AUGMENT and int(frame.phase)==Round.Phase.EXCHANGE)
-	_track_marks(frame,owner,pickup,audible)
+	if frame.has("characters"):
+		_track_marks(frame,owner,pickup,audible)
 	match kind:
 		Motion.Kind.DEAL:
 			_listening.fill(false)
 			_last_beat.fill(false)
 			if audible:
 				if int(frame.dealer)==me:
-					say(int(frame.characters[me]),"dealer",true)
+					say(int(speakers[me]),"dealer",true)
 				elif int(frame.number)==1:
-					say(int(frame.characters[me]),"opening",true)
+					say(int(speakers[me]),"opening",true)
 		Motion.Kind.MELD:
 			# Added kongs only emit a meld after the rob-kong window closes.
 			if audible and not event.get("with_technique",false):
 				say(id,event.meld_kind)
 		Motion.Kind.DISCARD:
-			var declared: bool = frame.listening_seats[owner]
+			var declared: bool = frame.has("listening_seats") and frame.listening_seats[owner]
 			if audible and not leads_to_result and not event.get("with_technique",false):
 				if declared and not _listening[owner]:
 					say(id,"listen")
@@ -102,6 +123,8 @@ func step(event: Dictionary, audible: bool, leads_to_result: bool, pending_claim
 					announce_tiles(id,int(event.get("tile",-1)),int(event.get("companion",{}).get("tile",-1)))
 			_listening[owner] = declared
 		Motion.Kind.TECHNIQUE:
+			if not frame.has("characters"):
+				return
 			if id==WEAVER and event.skill=="river_complement":
 				_woven_by = owner
 				if audible and not leads_to_result:
@@ -124,12 +147,14 @@ func step(event: Dictionary, audible: bool, leads_to_result: bool, pending_claim
 					else: _suit_response(cue)
 
 func ready_to_act(view: Dictionary) -> void:
-	if not view.has("characters"):
+	if _speakers(view).is_empty():
 		return
 	if not _pending_suit.is_empty() and int(view.get("phase",-1))!=Round.Phase.CLAIM:
 		_suit_response(_pending_suit)
 		_pending_suit = ""
-	_listening = view.listening_seats.duplicate()
+	_listening = view.get("listening_seats",[false,false,false,false]).duplicate()
+	if not view.has("characters"):
+		return
 	var me := int(view.seat)
 	var skill: Dictionary = view.get("technique",{})
 	if int(view.characters[me])==WEAVER and _hinted_hand!=int(view.number) and not skill.get("groups",[]).is_empty():
@@ -137,42 +162,49 @@ func ready_to_act(view: Dictionary) -> void:
 		say(WEAVER,"thread",_active in ["pick","dealer","opening"])
 
 func result(view: Dictionary) -> void:
-	if not view.has("characters") or _settled_hand==int(view.number):
+	var speakers := _speakers(view)
+	if speakers.is_empty() or _settled_hand==int(view.number):
 		return
 	_settled_hand = int(view.number)
 	_pending_suit = ""
-	stop()
 	_final = view.stage=="finished" and int(view.number)==5 and int(view.total_hands)==5
-	var me := int(view.seat)
-	var mine := int(view.characters[me])
 	var last: Dictionary = view.history.back()
-	var winner := int(last.winner)
 	var data: Dictionary = view.settlement
+	_speak_result(speakers,int(view.seat),int(last.winner),int(data.turn),data.rob_kong,data.score)
+
+func standard_result(game: Round) -> void:
+	if not _local_voices.is_empty():
+		_speak_result(_local_voices,0,game.winner,game.turn,game.rob_kong,game.winning_score)
+
+func _speak_result(speakers: Array, me: int, winner: int, turn: int, rob_kong: bool, score: Dictionary) -> void:
+	stop()
+	var mine := int(speakers[me])
 	# A player may press Win before the spoken weave line has finished.
-	if winner>=0 and winner==_woven_by and winner==int(data.turn):
+	if winner>=0 and winner==_woven_by and winner==turn:
 		say(WEAVER,"woven_win")
 		return
 	if winner<0:
 		say(mine,"draw",true)
 		return
-	var id := int(view.characters[winner])
+	var id := int(speakers[winner])
 	# Only the public, settled bonus proves a correct prediction. Do not use
 	# the two signs or the owner's secret choice to infer a reveal.
-	var revealed: bool = id==STORYTELLER and data.score.details.has(Characters.RULES[id].bonus_name)
+	var details: Dictionary = score.get("details",{})
+	var revealed: bool = id==STORYTELLER and details.has(Characters.RULES[id].bonus_name)
 	var cue := ""
-	if winner==int(data.turn):
+	if winner==turn:
 		if revealed:
 			cue = "reveal_self"
-		elif data.score.details.has("杠上开花"):
+		elif details.has("杠上开花"):
 			cue = "kong_win"
 		else:
 			cue = "self_draw"
-	elif data.rob_kong:
+	elif rob_kong:
 		cue = "reveal_rob" if revealed else "rob_kong"
 	else:
 		cue = "reveal_win" if revealed else "win"
 	say(id,cue,true)
-	if winner!=int(data.turn) and not data.rob_kong and me==int(data.turn):
+	if winner!=turn and not rob_kong and me==turn:
 		say(mine,"discard_loss",true)
 
 func final_scores(view: Dictionary) -> void:
@@ -183,4 +215,4 @@ func final_scores(view: Dictionary) -> void:
 	var scores := PackedInt32Array(view.scores)
 	var top: int = Array(scores).max()
 	var cue := "other" if scores[me]!=top else ("tied" if scores.count(top)>1 else "first")
-	say(int(view.characters[me]),cue,true)
+	say(int(_speakers(view)[me]),cue,true)

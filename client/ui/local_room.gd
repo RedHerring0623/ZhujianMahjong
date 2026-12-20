@@ -15,7 +15,6 @@ var blocker := Control.new()
 var thinking: Label
 var worker: Thread
 var elapsed := 0.0
-var enable_characters := false
 
 func _ready() -> void:
 	super()
@@ -81,24 +80,24 @@ func _lobby() -> void:
 		return
 	var room := session.room
 	var saved := room.has("resume_hand")
-	if not saved:
-		place(difficulty_button(panel,store.bot_level(),store.set_bot_level),287,34,205,75)
-	var character := int(room.character) if saved else session.preferred_character
+	var character := int(room.character)
+	var skills := label(panel,"角色技能已开启" if character else "角色技能已关闭",24,Ink.JADE if character else Art.DIM)
+	skills.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	place(skills,308,38,196,74)
 	var role_name := label(panel,"",26 if Phone.active else 23,Ink.JADE)
 	role_name.name = "LocalCharacterName"
 	role_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	place(role_name,288,148,115,58)
 	if character:
 		role_name.text = Board.Round.Characters.ROSTER[character].name
-	role_name.visible = character!=0 and (saved or enable_characters)
+	role_name.visible = character!=0
 	for member in room.members:
 		var y: int = 148+member.seat*69
-		var name_label := label(panel,member.name,31 if Phone.active else 28)
+		var nickname: String = Board.Round.bot_name(member.name,room.bot_level) if member.is_bot else member.name
+		var name_label := label(panel,nickname,31 if Phone.active else 28)
 		name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		place(name_label,126,y,155 if not member.is_bot else 292,58)
 		var status := "已就座" if member.is_bot else "本地积分  %d" % member.points
-		if member.is_bot and saved:
-			status = Board.Round.difficulty_name(room.bot_level)+" · 已就座"
 		var detail := label(panel,status,27 if Phone.active else 23,Art.DIM if member.is_bot else Ink.GOLD)
 		detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -121,15 +120,11 @@ func _lobby() -> void:
 	var start := button(panel,caption,_enter)
 	start.add_theme_font_size_override("font_size",32)
 	Ink.primary_button(start)
-	place(start,301,675,417,86)
 	if saved:
+		place(start,301,675,417,86)
 		place(button(panel,"提前结束",_confirm_end),50,675,226,86)
 	else:
-		var toggle := character_switch(panel,enable_characters,func(on):
-			enable_characters = on
-			role_name.visible = on)
-		toggle.tooltip_text = "使用主菜单选定的角色，五局固定。可在主菜单点击头像切换。"
-		place(toggle,50,675,226,86)
+		place(start,50,675,668,86)
 
 func _draw_panel(room: Dictionary) -> void:
 	Ink.panel(panel,Rect2(Vector2.ZERO,PANEL_SIZE))
@@ -154,7 +149,7 @@ func _draw_panel(room: Dictionary) -> void:
 			panel.draw_line(Vector2(x+57,477),Vector2(x+81,477),Ink.LINE,2,true)
 
 func _enter() -> void:
-	_run(session.enter.bind(enable_characters))
+	_run(session.enter)
 
 func _play(action: Dictionary) -> void:
 	if not has_node("PhoneDialog"):
@@ -205,6 +200,7 @@ func _complete(ok: bool) -> void:
 		landscape.hide()
 		board = Board.new()
 		board.local_fans = store.scored_fans()
+		board.voice.configure_local(session.preferred_character,store.enabled(Store.VOICES))
 		board.room = session.room
 		board.play.connect(_play)
 		board.leave.connect(_reload)

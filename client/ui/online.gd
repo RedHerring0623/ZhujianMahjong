@@ -516,10 +516,15 @@ func render() -> void:
 						[["结束对局",func(): request("end_match",{"code":room.code,"rev":int(room.rev)})]],"取消"))
 			button(left,"退出账号",func(): request("logout"))
 			return
+		var host: bool = room.get("host_seat",room.members[0].seat)==room.seat
 		for p in room.members:
 			var detail := "" if p.get("is_bot", false) else "　·　%d 积分" % p.points
-			label(left,"%d 号位　%s%s" % [p.seat+1,p.name,detail])
-		if room.get("host_seat", room.members[0].seat) == room.seat:
+			var nickname: String = p.name
+			if p.get("is_bot",false) and (host or room.has("bot_level")):
+				var level := int(hard_bots_for_room==room.code) if host else int(room.bot_level)
+				nickname = Board.Round.bot_name(nickname,level)
+			label(left,"%d 号位　%s%s" % [p.seat+1,nickname,detail])
+		if host:
 			var can_set: bool = data.get("bot_level_api",0)==1 and room.members.any(func(p): return p.get("is_bot",false))
 			if room.members.size() < 4 or can_set:
 				var bots := HBoxContainer.new()
@@ -530,8 +535,9 @@ func render() -> void:
 				if can_set:
 					var save_level := func(value):
 						hard_bots_for_room = room.code if value else ""
+						render.call_deferred()
 						return true
-					var level := difficulty_button(bots,int(hard_bots_for_room==room.code),save_level,true)
+					var level := difficulty_button(bots,int(hard_bots_for_room==room.code),save_level)
 					level.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation",16)

@@ -36,6 +36,7 @@ var font := SystemFont.new()
 var heading := SystemFont.new()
 var controls := Control.new()
 var motion := Motion.new()
+var voice := preload("res://ui/table_voice.gd").new()
 var felt := Felt.new()
 var rules_open := false
 var book: FanBook
@@ -65,6 +66,8 @@ func _ready() -> void:
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	controls.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(motion)
+	add_child(voice)
+	voice.configure_local(store.preferred_character(),store.enabled(Store.VOICES))
 	motion.font = font
 	tray.changed.connect(_on_tray_changed)
 	_connect_round(game)
@@ -176,6 +179,7 @@ func _view() -> Dictionary:
 		if game.can_see_hand(0,seat):
 			revealed[seat] = game.hands[seat]
 	return {"stage":"finished" if game.phase == Round.Phase.FINISHED else "play", "seat":0,
+		"number":game.number,"dealer":game.dealer,"listening_seats":game.powers.map(func(p): return p.get("listening",false)),
 		"actor":game.actor(),"guarded":game.powers.map(func(p): return p.guarded),
 		"bench":game.bench, "wildcard":game.wildcard, "wall":game.wall.size(), "last":game.last_play,
 		"last_river_seat":game.last_river_seat, "counts":game.hands.map(func(h): return h.size()),
@@ -189,9 +193,11 @@ func _capture_frame() -> void:
 	view.locks = _hand_locks(view.values)
 	var event: Dictionary = motion.queue.back()
 	var actor := int(view.last_river_seat) if event.kind==Motion.Kind.DISCARD else int(event.get("seat",0))
+	event.owner = actor
 	motion.attach_frame(view,actor>0)
 
 func _show_tests() -> void:
+	voice.stop()
 	choosing_augment = true
 	_refresh()
 
@@ -221,6 +227,7 @@ func _leave_tests() -> void:
 	_refresh()
 
 func _new_hand() -> void:
+	voice.stop()
 	_clear_settlement()
 	pair_selection.clear()
 	tray.game = game
@@ -277,7 +284,7 @@ func _on_draw(seat: int, pickup: Array) -> void:
 func _on_meld(seat: int, meld: Dictionary) -> void:
 	var groups: Array = game.melds[seat]
 	var index := groups.rfind(meld)
-	motion.show_meld(seat, index, SEATS[seat] + " · " + ACTIONS[meld.kind],
+	motion.show_meld(seat, index, _seat_title(seat) + " · " + ACTIONS[meld.kind],
 		meld, Layout.meld_slot(seat, groups, index))
 	_capture_frame()
 
@@ -290,6 +297,10 @@ func _process(delta: float) -> void:
 		if in_limit_opening and not settlement.intro.visible and not settlement.finished():
 			_refresh()
 		return
+	if normal_game == null and not motion.actions_ready() and motion.elapsed==0 and delta>0:
+		var step: Dictionary = motion.queue[0]
+		var audible := is_visible_in_tree() and delta < float(step.duration)+float(step.get("hold",0.0))
+		voice.step(step,audible,game.phase==Round.Phase.FINISHED and game.winner>=0)
 	if motion.advance(delta):
 		_refresh()
 		return
@@ -595,8 +606,12 @@ func _refresh() -> void:
 			_button("返回牌桌", Rect2(735, 643, 190, 48), _toggle_rules, true)
 		return
 	if game.phase == Round.Phase.FINISHED and not busy and settlement == null:
+		if normal_game == null:
+			voice.standard_result(game)
 		settlement = Settlement.new()
 		settlement.game = game
+		for seat in range(1,4):
+			settlement.seat_titles[seat] = _seat_title(seat)
 		settlement.account_text = _account_text()
 		settlement.font = font
 		settlement.heading = heading
@@ -1029,9 +1044,12 @@ func _draw_rules_overlay() -> void:
 		return
 	_draw_rules()
 
+func _seat_title(seat: int) -> String:
+	return SEATS[0] if seat==0 else Round.bot_name(SEATS[seat],game.bot_levels[seat])
+
 func _draw_opponent(seat: int, pos: Vector2) -> void:
 	var active: bool = seat == motion.active_seat() and game.phase != Round.Phase.FINISHED
-	var text := "%s · %s   %d 花   %d 分" % [SEATS[seat], game.seat_name(seat), motion.shown.flowers[seat].size(), game.scores[seat]]
+	var text := "%s  %s  %d花  %d分" % [_seat_title(seat), game.seat_name(seat), motion.shown.flowers[seat].size(), game.scores[seat]]
 	Felt.opponent(self,font,pos,text,active)
 
 func _draw_rules() -> void:

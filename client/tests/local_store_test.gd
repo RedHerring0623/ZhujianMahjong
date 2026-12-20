@@ -22,6 +22,9 @@ func _run(path: String) -> void:
 	check(store.profile() == {"id":"player","points":0,"matches":0},"create one player")
 	check(store.preferred_character()==Round.Characters.FIRST_PICK,"initial character")
 	check(store.bot_level()==Round.Difficulty.NORMAL,"fresh profiles use the original policy")
+	check(not store.enabled(Store.SKILLS) and store.enabled(Store.VOICES),"local defaults")
+	check(store.set_enabled(Store.SKILLS,true) and store.enabled(Store.VOICES),"skills independent from speech")
+	check(store.set_enabled(Store.VOICES,false) and not store.set_enabled("invalid",true),"only supported options")
 	check(store.set_bot_level(Round.Difficulty.HARD),"remember difficult bots")
 	check(not store.set_bot_level(-1) and not store.set_bot_level(2),"reject unknown bot levels")
 	check(store.set_preferred_character(4),"remember a character")
@@ -50,6 +53,7 @@ func _run(path: String) -> void:
 	store = Store.new(path)
 	check(store.profile() == {"id":"player","points":31,"matches":3},"reopen database")
 	check(store.preferred_character()==4,"the selected character survives a restart")
+	check(store.enabled(Store.SKILLS) and not store.enabled(Store.VOICES),"local options survive a restart")
 	check(store.bot_level()==Round.Difficulty.HARD,"bot level survives a restart without affecting points")
 	var records := store.records(2,1)
 	check(records.size() == 2 and records[0].match_id == "two" and records[1].match_id == "one","page in insertion order")
@@ -90,7 +94,9 @@ func _run(path: String) -> void:
 	# Recreate a version-one ledger from before local character settings.
 	db.query("DROP TABLE local_characters",[])
 	db.query("DROP TABLE local_bot_preferences",[])
+	db.query("DROP TABLE local_options",[])
 	var legacy := Store.new(path)
+	check(not legacy.enabled(Store.SKILLS) and legacy.enabled(Store.VOICES),"load defaults for older installations")
 	check(legacy.preferred_character()==Round.Characters.FIRST_PICK and legacy.set_preferred_character(1),"upgrade an existing database")
 	check(legacy.bot_level()==Round.Difficulty.NORMAL and legacy.set_bot_level(Round.Difficulty.HARD),
 		"a database without preferences starts on normal and can change difficulty")

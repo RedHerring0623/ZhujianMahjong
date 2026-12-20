@@ -24,6 +24,15 @@ func _room(points: int, rev: int) -> Dictionary:
 		members.append({"name":NAMES[seat],"seat":seat,"is_bot":seat != 0,"points":points if seat == 0 else 0})
 	return {"local":true,"code":"本地","seat":0,"members":members,"status":"waiting","rev":rev}
 
+func _new_options(lobby: Dictionary) -> bool:
+	lobby.bot_level = store.bot_level()
+	if not store.error.is_empty():
+		return _fail(store.error)
+	lobby.character = preferred_character if store.enabled(Store.SKILLS) else 0
+	if not store.error.is_empty():
+		return _fail(store.error)
+	return true
+
 func load_room() -> bool:
 	error = ""
 	room = {}
@@ -49,6 +58,8 @@ func load_room() -> bool:
 		lobby.completed = state.history.size()
 		lobby.pending_points = state.game.scores[0]
 		lobby.between = state.stage == "between"
+	elif not _new_options(lobby):
+		return false
 	room = lobby
 	return true
 
@@ -67,7 +78,7 @@ func _restore() -> LocalState:
 			return null
 	return state
 
-func enter(enable_characters := false) -> bool:
+func enter() -> bool:
 	error = ""
 	if room.get("status") != "waiting":
 		return _fail("请先返回人机房间。")
@@ -75,10 +86,7 @@ func enter(enable_characters := false) -> bool:
 	if state == null:
 		return false
 	if _saved.is_empty():
-		var level := store.bot_level()
-		if not store.error.is_empty():
-			return _fail(store.error)
-		state.start(NAMES,enable_characters,level)
+		state.start(NAMES,room.character!=0,room.bot_level)
 	elif state.stage!="characters":
 		_show(state,null,_saved.rev,room.members[0].points)
 		return true
@@ -136,11 +144,16 @@ func end_early() -> bool:
 	var state := _restore()
 	if state == null:
 		return false
+	# A preference read failure must not look like a failed settlement after commit.
+	var lobby := _room(0,0)
+	if not _new_options(lobby):
+		return false
 	var receipt := store.settle_hex(_saved.match_id,_saved.rev,state.history)
 	if receipt.is_empty():
 		return _fail(store.error)
 	_saved = {}
-	room = _room(receipt.balance,0)
+	room = lobby
+	room.members[0].points = receipt.balance
 	room.ended_hands = state.history.size()
 	room.net = receipt.net
 	return true

@@ -4,8 +4,19 @@ const Art = preload("res://ui/art.gd")
 const Ink = preload("res://ui/ink.gd")
 const Summit = preload("res://ui/summit.gd")
 const Phone = preload("res://ui/phone.gd")
+const Icons = preload("res://assets/teahouse/icons.svg")
+const GLYPHS := ["search","refresh","plus","close","lock","copy","chat","person","friends","letter","gear","play","quick","back","exit","crown","bots","pin","flag","history","cup","expand","face","ready","add","rank","send","notice","hint","sort","tiles","ban"]
 var font := SystemFont.new()
 var heading := SystemFont.new()
+
+static func icon(key: String) -> AtlasTexture:
+	var index := GLYPHS.find(key)
+	assert(index >= 0)
+	var texture := AtlasTexture.new()
+	texture.atlas = Icons
+	texture.region = Rect2(index%8*64,floori(index/8.0)*64,64,64)
+	texture.filter_clip = true
+	return texture
 
 func _ready() -> void:
 	font.font_names = PackedStringArray(["Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC"])
@@ -60,16 +71,16 @@ func place(node: Control, x: float, y: float, w: float, h: float) -> void:
 	node.position = Vector2(x,y)
 	node.size = Vector2(w,h)
 
-func difficulty_button(parent: Control, level: int, save: Callable, online := false) -> Button:
+func difficulty_button(parent: Control, level: int, save: Callable) -> Button:
 	var b := Button.new()
 	b.name = "BotDifficulty"
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	b.custom_minimum_size = Vector2(172,72 if Phone.active else 48)
 	b.add_theme_font_size_override("font_size",22 if Phone.active else 21)
-	b.tooltip_text = "设置本房间的人机难度" if online else "设置新开的标准场和海克斯场的人机难度"
+	b.tooltip_text = "设置本房间的人机难度"
 	b.pressed.connect(func():
 		var message := "「一般」多等到 8 番，「困难」会择机胡小牌。\n"
-		message += "本房间下次开局时生效，五局内固定。" if online else "新开的标准场和海克斯场生效，续局沿用原难度。"
+		message += "本房间下次开局时生效，五局内固定。"
 		Phone.dialog(self,"人机难度",message,[
 			["一般",_select_level.bind(b,0,save)],["困难",_select_level.bind(b,1,save)]],"取消"))
 	parent.add_child(b)
@@ -86,17 +97,14 @@ func _select_level(b: Button, level: int, save: Callable) -> void:
 	else:
 		Phone.dialog(self,"人机难度未保存","请检查设备存储空间后重试。",[],"返回")
 
-func character_switch(parent: Control, enabled: bool, changed: Callable) -> Button:
+func switch_button(parent: Control, enabled: bool, changed: Callable) -> Button:
 	var b := Button.new()
-	b.name = "CharacterSwitch"
-	b.text = "启用角色"
 	b.toggle_mode = true
 	b.button_pressed = enabled
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(219,80 if Phone.active else 52)
 	b.add_theme_font_size_override("font_size",26 if Phone.active else 23)
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	b.tooltip_text = "先选角色再选海克斯，五局固定，每局可用一次主动技能。"
 	b.draw.connect(func():
 		var center := b.size-Vector2(51,b.size.y/2)
 		var on := b.button_pressed
@@ -104,4 +112,11 @@ func character_switch(parent: Control, enabled: bool, changed: Callable) -> Butt
 		b.draw_circle(center+Vector2(15 if on else -15,0),12,Ink.INK if on else Art.DIM,true,-1,true))
 	b.toggled.connect(changed)
 	parent.add_child(b)
+	return b
+
+func character_switch(parent: Control, enabled: bool, changed: Callable) -> Button:
+	var b := switch_button(parent,enabled,changed)
+	b.name = "CharacterSwitch"
+	b.text = "启用角色"
+	b.tooltip_text = "先选角色再选海克斯，五局固定，每局可用一次主动技能。"
 	return b

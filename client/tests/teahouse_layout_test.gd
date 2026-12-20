@@ -191,6 +191,16 @@ func _exercise() -> void:
 			{"id":4,"name":"青竹","kind":"text","created":1700000000,"text":"好呀，我邀请一下好友。","avatar":0}]
 		wire.feed_changed.emit()
 	await capture("waiting",hub)
+	var with_bot: Dictionary = state.duplicate(true)
+	with_bot.room.members.append({"seat":3,"is_bot":true,"name":"人机 4","online":true,"ready":true})
+	for level in [0,1]:
+		with_bot.room.bot_level = level
+		view.data = JSON.parse_string(JSON.stringify(with_bot))
+		view.render()
+		var expected := "人机 4·一般" if not level else "人机 4·困难"
+		check(hub.waiting.find_children("*","Label",true,false).any(func(l):return l.text==expected),"bot label follows room settings")
+	view.data = JSON.parse_string(JSON.stringify(state))
+	view.render()
 	tap(hub.waiting,"邀请好友")
 	await settle()
 	check(hub.dialog=="people" and hub.drawer.inviting,"invite by touch")

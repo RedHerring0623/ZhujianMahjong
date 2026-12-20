@@ -10,10 +10,17 @@ const CHARACTER_TABLE := """CREATE TABLE IF NOT EXISTS local_characters(
 	player_id TEXT PRIMARY KEY REFERENCES players(id), character_id INTEGER NOT NULL)"""
 const BOT_TABLE := """CREATE TABLE IF NOT EXISTS local_bot_preferences(
 	player_id TEXT PRIMARY KEY REFERENCES players(id), level INTEGER NOT NULL CHECK(level IN (0,1)))"""
+const SKILLS := "character_skills"
+const VOICES := "character_voices"
+const DEFAULTS := {SKILLS:false, VOICES:true}
+const OPTION_TABLE := """CREATE TABLE IF NOT EXISTS local_options(
+	player_id TEXT REFERENCES players(id), option TEXT, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+	PRIMARY KEY(player_id,option))"""
 const SCHEMA := [
 	"CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, points INTEGER NOT NULL DEFAULT 0)",
 	CHARACTER_TABLE,
 	BOT_TABLE,
+	OPTION_TABLE,
 	"""CREATE TABLE IF NOT EXISTS settlements(
 		seq INTEGER PRIMARY KEY, match_id TEXT NOT NULL UNIQUE, player_id TEXT NOT NULL REFERENCES players(id),
 		mode TEXT NOT NULL CHECK(mode IN ('standard','hex')), settled_at TEXT NOT NULL,
@@ -84,6 +91,7 @@ func _open() -> bool:
 				# Existing version-one databases may predate the menu preference.
 				_query(CHARACTER_TABLE)
 				_query(BOT_TABLE)
+				_query(OPTION_TABLE)
 				if error.is_empty():
 					return true
 			0:
@@ -128,6 +136,27 @@ func set_bot_level(level: int) -> bool:
 		ON CONFLICT(player_id) DO UPDATE SET level=excluded.level""",[PLAYER,level])
 	if not error.is_empty():
 		error = "无法保存人机难度，请检查设备存储空间后重试。"
+	return error.is_empty()
+
+func enabled(option: String) -> bool:
+	if not DEFAULTS.has(option):
+		error = "设置项无效。"
+		return false
+	if not _open():
+		return DEFAULTS[option]
+	var rows := _query("SELECT enabled FROM local_options WHERE player_id=? AND option=?",[PLAYER,option])
+	return DEFAULTS[option] if rows.is_empty() else bool(rows[0].enabled)
+
+func set_enabled(option: String, value: bool) -> bool:
+	if not DEFAULTS.has(option):
+		error = "设置项无效。"
+		return false
+	if not _open():
+		return false
+	_query("""INSERT INTO local_options(player_id,option,enabled) VALUES(?,?,?)
+		ON CONFLICT(player_id,option) DO UPDATE SET enabled=excluded.enabled""",[PLAYER,option,int(value)])
+	if not error.is_empty():
+		error = "无法保存设置，请检查设备存储空间后重试。"
 	return error.is_empty()
 
 func preferred_character() -> int:

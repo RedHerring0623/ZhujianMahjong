@@ -249,6 +249,9 @@ func _run() -> void:
 	_test_listen_controls()
 	_test_pair_listen_preview()
 	print("Table mouse-input checks: %d failures." % failures)
+	table.free()
+	# Allow the dummy mixer to release the last settlement recording.
+	await create_timer(0.25).timeout
 	quit(1 if failures else 0)
 
 func _test_account() -> void:

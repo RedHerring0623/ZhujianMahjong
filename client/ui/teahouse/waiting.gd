@@ -1,5 +1,6 @@
 extends "res://ui/teahouse/widgets.gd"
 
+const Round = preload("res://game/round.gd")
 const READY_SOUND := preload("res://assets/audio/pung_land.wav")
 var hub
 var previous := {}
@@ -39,7 +40,7 @@ func sync() -> void:
 	for i in 4:
 		var spot: Control = slots[i]
 		var player: Dictionary = people.get(i,{})
-		var mark := {"player":player,"host":r.host_seat,"my_seat":r.seat}
+		var mark := {"player":player,"host":r.host_seat,"my_seat":r.seat,"level":r.bot_level}
 		if spot.get_meta("current",{})==mark:
 			continue
 		var last: Dictionary = spot.get_meta("current",{}).get("player",{})
@@ -95,17 +96,16 @@ func _occupied(spot: Control, p: Dictionary, r: Dictionary) -> void:
 	var is_host: bool = p.seat==r.host_seat
 	var pad := box(spot,Rect2(0,0,294,130),Color("#174140fa") if mine else Color("#09282afa"))
 	var button := btn(pad,"",Rect2(5,5,284,120),hub.seat_actions.bind(p),"flat")
-	button.tooltip_text = p.name
-	button.accessibility_name = p.name+"的座位"
+	var nickname: String = Round.bot_name(p.name,int(r.bot_level)) if p.is_bot else p.name
+	button.tooltip_text = nickname
+	button.accessibility_name = nickname+"的座位"
 	if p.is_bot:
 		glyph(pad,"bots",Rect2(16,22,81,82),GOLD)
 	else:
 		picture(pad,Scenery.portrait(int(p.avatar)),Rect2(13,20,84,84))
-	txt(pad,p.name,Rect2(105,10,177,40),26 if mobile else 23,PAPER)
-	var tag := "困难" if r.bot_level else "一般"
+	txt(pad,nickname,Rect2(105,25 if p.is_bot else 10,177,40),26 if mobile else 23,PAPER)
 	if not p.is_bot:
-		tag = "%d 分" % p.points
-	txt(pad,tag+(" · 我" if mine else ""),Rect2(105,49,177,33),21 if mobile else 18,FAINT)
+		txt(pad,"%d 分" % p.points+(" · 我" if mine else ""),Rect2(105,49,177,33),21 if mobile else 18,FAINT)
 	var status := "房主" if is_host else ("已准备" if p.ready else "未准备")
 	var tint := GOLD if is_host else (JADE if p.ready else FAINT)
 	if not p.online:

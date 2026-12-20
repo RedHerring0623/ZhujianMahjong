@@ -157,7 +157,7 @@ func _draw() -> void:
 	var subtitle := "五局固定　·　每局一次主动技能　·　已选 %d / 4"%ready_count
 	if current:
 		Art.label(self,font,Vector2(78,69),"当前角色　"+Characters.ROSTER[current].name,27 if Phone.active else 23,Ink.GOLD)
-		subtitle = "在本地房间启用角色后生效，续局保留原角色"
+		subtitle = "在设置中开启角色技能，续局保留原角色"
 	Art.centered(self,font,Rect2(220,74,1000,36),subtitle,24 if Phone.active else 21,Art.IVORY)
 	var hero: Dictionary = Characters.ROSTER[selected]
 	var rules: Dictionary = Characters.RULES[selected]

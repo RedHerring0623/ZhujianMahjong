@@ -158,8 +158,11 @@ func _detail(row: Dictionary) -> void:
 	lines.add_theme_constant_override("separation",13)
 	scroll.add_child(lines)
 	var hand: Dictionary = row.history[hand_index]
-	var names := STANDARD_NAMES if row.mode == Store.STANDARD else Hex.NAMES
-	_line(lines,"人机难度　"+Store.Round.difficulty_name(int(hand.get("bot_level",0))),Art.DIM)
+	var names := (STANDARD_NAMES if row.mode == Store.STANDARD else Hex.NAMES).duplicate()
+	var level := int(hand.get("bot_level",0))
+	for seat in range(1,4):
+		names[seat] = Store.Round.bot_name(names[seat],level)
+	_line(lines,"人机难度　"+Store.Round.difficulty_name(level),Art.DIM)
 	var winner := int(hand.winner)
 	_line(lines,hand.result if winner < 0 else names[winner]+"　·　"+hand.result,Ink.GOLD,34)
 	_line(lines,"四家各计 0 分" if winner < 0 else hand.payment,Art.IVORY)

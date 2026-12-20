@@ -77,18 +77,19 @@ func _run() -> void:
 	menu.overlay.confirm.pressed.emit()
 	check(menu.overlay==null and menu.voice.player.stream.resource_path.ends_with("QL02.mp3"),"confirmation survives closing the picker")
 	db.set_preferred_character(4)
+	menu.settings_button.pressed.emit()
+	var toggle: Button = menu.overlay.switches[Store.SKILLS]
+	check(not toggle.button_pressed,"skills off by default")
+	toggle.button_pressed = true
+	check(db.enabled(Store.SKILLS),"enable the selected role from settings")
+	await _capture("settings")
+	menu._back()
 	menu.free()
 	page = Room.instantiate()
 	page.store = db
 	root.add_child(page)
-	var toggle: Button = page.panel.get_node("CharacterSwitch")
 	var role: Label = page.panel.get_node("LocalCharacterName")
-	check(not toggle.button_pressed and not role.visible,"off by default")
-	toggle.button_pressed = true
-	check(role.visible and role.text=="白砚生","enabled room previews the menu choice")
-	toggle.button_pressed = false
-	check(not role.visible,"switch off hides the role")
-	toggle.button_pressed = true
+	check(role.visible and role.text=="白砚生" and not page.panel.has_node("CharacterSwitch"),"room previews the saved choice")
 	await _capture("lobby")
 	page._enter()
 	await _join()
@@ -96,13 +97,18 @@ func _run() -> void:
 	check(board.gallery==null and board.g.stage=="draft" and board.g.characters[0]==4 and board.g.ready==3,"direct local draft with the selected role")
 	await _capture("draft")
 	var roster: Array = board.g.characters.duplicate()
-	check(db.set_preferred_character(1),"change preference before resuming")
+	check(db.set_preferred_character(1) and db.set_enabled(Store.SKILLS,false) and db.set_enabled(Store.VOICES,false),"change preferences before resuming")
 	page._reload()
 	check(page.panel.get_node("LocalCharacterName").text=="白砚生" and not page.panel.has_node("CharacterSwitch"),"resume shows the original character")
 	page._enter()
 	await _join()
 	board = page.board
 	check(board.g.characters==roster and board.draft_panel.characters==roster,"matched draft on resume")
+	check(board.draft_panel.players[1]=="人机 1·一般","draft includes bot levels")
+	board.play.emit({"op":"pick","value":board.g.offers[0]})
+	await _join()
+	board._process(0.05)
+	check(board.room.game.characters==roster and not board.voice.player,"saved roles stay active but pick and deal respect mute")
 	page.free()
 	await process_frame
 	await _lobby()
@@ -221,11 +227,16 @@ func _board() -> void:
 	root.add_child(host)
 	host.size = Phone.BASE
 	Phone.mount(host,func():pass,func():pass)
-	board.room = _room(_fixture(1),1)
+	var initial := _fixture(1)
+	initial.game.bot_levels = [1,0,1,0]
+	board.room = _room(initial,1)
 	board.play.connect(func(cmd):sent.append(cmd))
 	host.add_child(board)
 	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await _capture("table")
+	check(board._seat_title(1).contains("人机 1·一般") and board._seat_title(2).contains("人机 2·困难"),"read per-seat levels from JSON")
+	check(board._nickname(0)=="player" and board.room.members[2].name=="人机 2","preserve player and server identities")
+	check(board._player_title(2).ends_with("·困难") and board.badges[1].accessibility_name.contains("·一般"),"levels on score cards and badges")
 	board.room.members[1].name = "春风又绿江南岸明月何时照我还"
 	var long_name := board._player_title(1)
 	check(long_name.begins_with("唐小满 · 春") and long_name.ends_with("…") and board.font.get_string_size(long_name,HORIZONTAL_ALIGNMENT_LEFT,-1,28).x<=264,"long character and player title fits the smallest score card")

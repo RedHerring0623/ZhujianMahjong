@@ -93,6 +93,9 @@ func hard_bot(seat: int) -> bool:
 static func difficulty_name(level: int) -> String:
 	return "困难" if level == Difficulty.HARD else "一般"
 
+static func bot_name(nickname: String, level: int) -> String:
+	return nickname+"·"+difficulty_name(level)
+
 func ability(seat: int, action: String) -> int:
 	return Augments.find(cards_for(seat),action)
 

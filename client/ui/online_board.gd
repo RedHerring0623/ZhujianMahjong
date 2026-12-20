@@ -285,9 +285,9 @@ func _enqueue_event(event: Dictionary, previous: Dictionary) -> void:
 		"meld":
 			var groups: Array = frame.melds[owner]
 			var meld: Dictionary = groups[int(event.index)]
-			motion.show_meld(seat,event.index,room.members[owner].name+" · "+ACTIONS[meld.kind],meld,Layout.meld_slot(seat,groups,event.index))
+			motion.show_meld(seat,event.index,_nickname(owner)+" · "+ACTIONS[meld.kind],meld,Layout.meld_slot(seat,groups,event.index))
 		"augment":
-			var caption := str(event.caption) if seat == 0 else str(room.members[owner].name)+" · "+str(event.caption)
+			var caption := str(event.caption) if seat == 0 else _nickname(owner)+" · "+str(event.caption)
 			motion.show_augment(int(event.id),caption,event.before if seat == 0 else [],event.after if seat == 0 else [])
 		"technique":
 			var id := int(frame.characters[owner]) if frame.has("characters") else 0
@@ -385,15 +385,25 @@ func _update_hover() -> void:
 		motion.queue_redraw()
 		queue_redraw()
 
+# Replay frames may omit difficulty. Use the match roster without changing
+# server identities or applying the local preference to an online table.
+func _nickname(owner: int) -> String:
+	var member: Dictionary = room.members[owner]
+	if not member.get("is_bot",false):
+		return member.name
+	var levels: Array = room.game.get("bot_levels",[])
+	var level := int(levels[owner]) if owner<levels.size() else int(room.get("bot_level",0))
+	return Round.bot_name(member.name,level)
+
 func _seat_title(owner: int) -> String:
 	var wind: String = Tiles.WINDS[posmod(owner-int(g.dealer),4)]
-	var nickname: String = room.members[owner].name
+	var nickname := _nickname(owner)
+	if room.members[owner].get("is_bot",false):
+		return "%s %s  %d分 %d花" % [wind,nickname,g.scores[owner],g.flowers[owner].size()]
 	if room.members[owner].get("delegated",false):
 		nickname = "托管·"+nickname
 	elif not room.members[owner].get("online",true):
 		nickname = "离线·"+nickname
-	if room.members[owner].get("is_bot",false) and int(room.game.get("bot_levels",[0,0,0,0])[owner])==Round.Difficulty.HARD:
-		nickname = nickname.replace("人机","困难")
 	if Phone.active:
 		var available := 125 if owner == int(g.seat) else 105
 		if font.get_string_size(nickname,HORIZONTAL_ALIGNMENT_LEFT,-1,24).x > available:
@@ -415,7 +425,7 @@ func _update_badges() -> void:
 		badge.visible = g.stage == "play" and not picking_win
 		if not badge.visible:
 			continue
-		badge.accessibility_name = "%s的海克斯" % room.members[owner].name
+		badge.accessibility_name = "%s的海克斯" % _nickname(owner)
 		if not Phone.active:
 			badge.tooltip_text = badge.accessibility_name
 		badge.cards_available = own or owner < pools.size()
@@ -481,7 +491,7 @@ func hint() -> String:
 	if g.get("pass_locked",false): return "已锁手 · 仅可自摸"
 	if g.get("listening",false): return "已听牌 · 可自摸或跳过" if g.get("win",false) else "已听牌 · 等待胡牌"
 	if g.phase == Round.Phase.CLAIM: return "等待其他玩家应牌"
-	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
+	if g.actor != g.seat: return "等待 "+_nickname(int(g.actor))+" 操作"
 	if g.get("technique",{}).get("kind")=="river_complement" and motion.hovered_face>=0:
 		var targets := Round.Technique.river_targets(g.rivers,int(g.seat),motion.hovered_face,int(g.wildcard))
 		if not targets.is_empty(): return "若留在河尾，下巡可织"+SkillPicker.names(targets)
@@ -522,7 +532,7 @@ func draft_controls() -> void:
 	if g.has("characters"):
 		panel.characters = Array(PackedInt32Array(g.characters))
 		panel.player_seat = int(g.seat)
-		panel.players = room.members.map(func(member): return member.name)
+		panel.players = range(4).map(_nickname)
 	for card in g.get("cards",[]):
 		panel.owned_titles.append(Cards.CARDS[int(card)].title)
 	panel.font = font
@@ -633,7 +643,7 @@ func _inspect_skill(seat: int, id: int) -> void:
 	if not motion.actions_ready() or controls.has_node("TechniquePicker"): return
 	var reason := "轮到自己出牌时可用"
 	if g.get("listening",false): reason="已报听或锁手，无法发动主动技能"
-	SkillPicker.open(controls,g.techniques[seat],g.get("technique",{}),id,seat==int(g.seat),play.emit,reason,int(g.seat),room.members)
+	SkillPicker.open(controls,g.techniques[seat],g.get("technique",{}),id,seat==int(g.seat),play.emit,reason,int(g.seat),range(4).map(_nickname))
 
 func table_controls() -> void:
 	_guide_button()
@@ -975,7 +985,7 @@ func _history_line(index: int) -> String:
 	var deltas := PackedStringArray()
 	for value in row.delta:
 		deltas.append("%+d" % value)
-	var who: String = "" if row.winner<0 else room.members[row.winner].name+"　"
+	var who := "" if row.winner<0 else _nickname(int(row.winner))+"　"
 	return "第 %d 局　%s%s　　%s" % [index+1,who,row.result,"  /  ".join(deltas)]
 
 func _last_payment() -> String:
@@ -1039,7 +1049,7 @@ func _update_rematch() -> void:
 		again.text = "等待牌友 %d / %d" % [confirmed.size(),players.size()]
 
 func _player_title(index: int) -> String:
-	var nickname: String = room.members[index].name
+	var nickname := _nickname(index)
 	if not g.has("characters"): return nickname
 	var prefix: String = Round.Characters.ROSTER[int(g.characters[index])].name+" · "
 	var title := prefix+nickname

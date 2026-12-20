@@ -9,7 +9,7 @@ var data := {}
 var status := {}
 var hero := 0
 var viewer := 0
-var members := []
+var nicknames := []
 var own := false
 var reason := ""
 var hand := []
@@ -31,7 +31,7 @@ static func open(parent: Control, state: Dictionary, view: Dictionary, id: int, 
 	picker.own = mine
 	picker.reason = why
 	picker.viewer = me
-	picker.members = players
+	picker.nicknames = players
 	picker.submitted.connect(send)
 	parent.add_child(picker)
 	return picker
@@ -209,8 +209,8 @@ func _render() -> void:
 		for offset in range(1,4):
 			var seat := (viewer+offset)%4
 			var caption := direction(seat,viewer)
-			if members.size()==4:
-				caption += "  ·  "+str(members[seat].name).left(7)
+			if nicknames.size()==4:
+				caption += "  ·  "+str(nicknames[seat]).left(7)
 			var b := button(choices,caption,_pick_face.bind(seat))
 			b.name = "Seat%d"%seat
 			b.disabled = seat not in values

@@ -126,11 +126,13 @@ func _choose() -> void:
 	var menu = Menu.instantiate()
 	menu.store = db
 	root.add_child(menu)
-	check(not menu.scenery_button.get_rect().intersects(menu.history_button.get_rect()),"separate history button")
-	check(not menu.scenery_button.get_rect().intersects(menu.fans_button.get_rect()),"separate guide button")
+	check(not menu.settings_button.get_rect().intersects(menu.catalog_button.get_rect()),"separate gear button")
 	await _shot("home")
-	menu.scenery_button.pressed.emit()
-	var picker = menu.overlay
+	menu.settings_button.pressed.emit()
+	var settings = menu.overlay
+	await _shot("settings")
+	settings.scenery_button.pressed.emit()
+	var picker = settings.picker
 	picker.path = PREF
 	check(picker.options.size()==3 and picker.confirm.disabled,"three scenes, current marked")
 	picker.options.rain.pressed.emit()
@@ -142,10 +144,12 @@ func _choose() -> void:
 	await process_frame
 	Scenery.restore(PREF)
 	check(Scenery.selected=="rain" and not Scenery.animated,"remember both choices")
-	menu.scenery_button.pressed.emit()
-	menu.overlay.options.dusk.pressed.emit()
+	check(menu.overlay==settings and settings.panel.visible and settings.scenery_button.text=="雨打竹窗","save returns to updated settings")
+	settings.scenery_button.pressed.emit()
+	settings.picker.options.dusk.pressed.emit()
 	menu._back()
-	check(Scenery.selected=="rain","cancel preview")
+	check(Scenery.selected=="rain" and settings.picker==null and settings.panel.visible,"cancel preview returns to settings")
+	menu._back()
 	await process_frame
 	menu.character_button.pressed.emit()
 	await _shot("roster")

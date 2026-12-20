@@ -14,8 +14,7 @@ var character_button := BaseButton.new()
 var balance: Label
 var history_button: Button
 var voice_button: Button
-var scenery_button: Button
-var bot_button: Button
+var settings_button: Button
 var catalog_button: Button
 var fans_button: Button
 var version_label: Label
@@ -51,22 +50,25 @@ func _ready() -> void:
 	balance.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	place(balance,93,4,234,38)
 	history_button = button(self,"本地战绩",_history)
-	place(history_button,410,38,135,54)
-	scenery_button = button(self,"牌桌场景",func(): _open(preload("res://ui/table_picker.gd").new()))
-	place(scenery_button,559,38,135,54)
-	bot_button = difficulty_button(self,store.bot_level(),store.set_bot_level)
-	place(bot_button,708,38,190,54)
-	voice_button = button(self,"角色语音",_voices)
+	place(history_button,410,38,145,54)
+	voice_button = button(self,"语音试听",_voices)
 	voice_button.name = "CharacterVoices"
-	place(voice_button,912,38,137,54)
+	place(voice_button,742,38,147,54)
 	catalog_button = button(self,"海克斯图鉴",func(): _open(Catalog.new()))
 	if Phone.active:
 		var first_page := Catalog.PageArt.new()
 		catalog_button.add_child(first_page)
 		first_page.prepare(Catalog.Cards.CARDS.keys().slice(0,Catalog.PER_PAGE))
 	fans_button = button(self,"番型表",_fans)
-	place(fans_button,1063,38,138,54)
-	place(catalog_button,1215,38,165,54)
+	place(fans_button,903,38,138,54)
+	place(catalog_button,1055,38,165,54)
+	settings_button = button(self,"设置",_settings)
+	settings_button.name = "SettingsButton"
+	settings_button.icon = icon("gear")
+	settings_button.add_theme_constant_override("icon_max_width",36 if Phone.active else 29)
+	settings_button.add_theme_color_override("icon_normal_color",Ink.GOLD)
+	settings_button.tooltip_text = "本地对战与牌桌场景设置"
+	place(settings_button,1234,38,146,54)
 	version_label = label(self,ProjectSettings.get_setting("application/config/version"),26 if Phone.active else 21,Ink.PAPER)
 	version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	version_label.add_theme_color_override("font_outline_color",Ink.SHADE)
@@ -87,9 +89,9 @@ func _layout_phone() -> void:
 	place(character_button,start,4,344,84)
 	place(balance,96,0,243,41)
 	var x := start+354
-	var widths := [148,148,187,148,126,179]
-	var buttons := [history_button,scenery_button,bot_button,voice_button,fans_button,catalog_button]
-	var gap := (Phone.bounds().end.x-18-x-936)/5.0
+	var widths := [163,163,138,190,154]
+	var buttons := [history_button,voice_button,fans_button,catalog_button,settings_button]
+	var gap := (Phone.bounds().end.x-18-x-808)/4.0
 	for i in buttons.size():
 		buttons[i].add_theme_font_size_override("font_size",27)
 		place(buttons[i],x,7,widths[i],72)
@@ -184,6 +186,11 @@ func _choose_character() -> void:
 			voice.stop()
 			Phone.dialog(self,"角色未保存",store.error,[],"返回"))
 	_open(picker)
+
+func _settings() -> void:
+	var settings := preload("res://ui/settings.gd").new()
+	settings.store = store
+	_open(settings)
 
 func _voices() -> void:
 	var viewer := preload("res://ui/voice_gallery.gd").new()
