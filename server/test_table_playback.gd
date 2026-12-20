@@ -186,6 +186,7 @@ func _run() -> void:
 
 	net.free()
 	local.free()
+	_check_character_calls()
 	for member in range(3):
 		var src := Motion.Meld.claim_origin([4,2+member,7],[4,7],[2,3,4],"chow",3)
 		check(src.get("member",-1) == member and src.index == 1,"double throw lands in matching chow slot")
@@ -198,6 +199,49 @@ func _run() -> void:
 	await create_timer(0.35).timeout
 	print("Local / JSON playback parity: %d failures." % failures)
 	quit(1 if failures else 0)
+
+func _check_character_calls() -> void:
+	# A single referee reply includes four throws and the next human pickup.
+	# Decode both sides of the request as JSON, as the HTTP service does.
+	var state := MatchState.new()
+	state.stage = "play"
+	var game := state.game
+	game.multiplayer_names = MEMBERS.map(func(member): return member.name)
+	game.characters = [1,3,4,2]
+	game.rng.seed = 16
+	game.start_hand()
+	state.events = [[],[],[],[]]
+	var board := Board.new()
+	board.room = packet(state,1)
+	root.add_child(board)
+	board.set_process(false)
+	var cmd := {"state":state.save(),"seat":0,"action":{"op":"discard","value":game.drawn},"bots":[1,2,3]}
+	var reply := MatchState.new().process_command(JSON.parse_string(JSON.stringify(cmd)))
+	var view: Dictionary = JSON.parse_string(JSON.stringify(reply.views[0]))
+	for event in view.events:
+		event.rev = 2.0
+	var room := {"code":"TEST","rev":2,"members":MEMBERS,"game":view}
+	board.update_room(room)
+	check(view.events.size()==8 and view.turn==0 and view.drawn==4,"one player and three bots return to the human draw")
+	for expected in ["QLP02","","TYP09","","YSP02","","XMP09",""]:
+		# A long frame crossing the landing still leaves the tile visible.
+		board._process(0.55 if expected=="QLP02" else 0.1)
+		board.update_room(room.duplicate(true))
+		var player: AudioStreamPlayer = board.voice.player
+		var playing := player.stream.resource_path.get_file().get_basename() if player and player.playing else ""
+		check(playing==expected,"only the current public throw speaks: expected "+expected+" got "+playing)
+		if player and player.playing:
+			player.stop()
+			player.finished.emit()
+			check(not player.playing,"a repeated JSON revision never queues another call")
+		board._process(1.0)
+	check(board.motion.actions_ready() and board.g.drawn==4,"calls do not delay the next decision")
+	board.free()
+	var resumed := Board.new()
+	resumed.room = room
+	root.add_child(resumed)
+	check(resumed.motion.actions_ready() and not resumed.voice.player,"no old discard calls on reconnect")
+	resumed.free()
 
 func _check_meld(style: String) -> void:
 	var state := MatchState.new()

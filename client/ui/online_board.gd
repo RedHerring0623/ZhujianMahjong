@@ -184,7 +184,8 @@ func _process(delta: float) -> void:
 		return
 	if not motion.actions_ready() and motion.elapsed==0 and delta>0:
 		var step: Dictionary = motion.queue[0]
-		voice.step(step,is_visible_in_tree() and delta<step.duration,motion.queue.size()==1 and room.game.has("settlement"))
+		var audible := is_visible_in_tree() and delta < float(step.duration) + float(step.get("hold",0.0))
+		voice.step(step,audible,motion.queue.size()==1 and room.game.has("settlement"))
 	if motion.advance(delta):
 		_reset_controls()
 
@@ -281,8 +282,17 @@ func _enqueue_event(event: Dictionary, previous: Dictionary) -> void:
 			motion.show_augment(int(event.id),caption,event.before if seat == 0 else [],event.after if seat == 0 else [])
 		"technique":
 			var id := int(frame.characters[owner]) if frame.has("characters") else 0
+			var skill: String = frame.techniques[owner].kind
 			var public_faces: Array = event.get("faces",frame.techniques[owner].faces)
-			motion.show_technique(id,frame.techniques[owner].kind,event.caption,event.before if seat==0 else [],event.after if seat==0 else [],public_faces)
+			# A single action can emit a discard or chow and then its skill.
+			# Only the skill should speak, at the start of its own visible step.
+			if not motion.queue.is_empty():
+				var prior: Dictionary = motion.queue.back()
+				var rewarded_chow: bool = prior.kind==Motion.Kind.MELD and prior.meld_kind=="chow" and skill=="show_chow" and event.has("faces")
+				if prior.owner==owner and (prior.kind==Motion.Kind.DISCARD or rewarded_chow):
+					prior.with_technique = true
+			motion.show_technique(id,skill,event.caption,event.before if seat==0 else [],event.after if seat==0 else [],public_faces)
+			motion.queue.back().resolved = event.has("faces")
 		_: return
 	motion.attach_frame(frame)
 	motion.queue.back().owner = owner

@@ -32,7 +32,13 @@ func _run() -> void:
 	_local_match()
 	_weave_win()
 	_actions(voice)
+	_discards(voice)
+	_claim_during_throw()
+	_drummer()
+	_chow_then_weave()
+	_umbrella()
 	_wins(voice)
+	_reveal(voice)
 	_final_scores()
 	voice.free()
 	if OS.get_cmdline_user_args().has("--mix"):
@@ -43,20 +49,26 @@ func _run() -> void:
 	quit(int(failures>0))
 
 func _resources(voice: Voice) -> void:
-	var remaining := []
-	for i in range(1,31):
-		remaining.append("%02d"%i)
-	for takes in Voice.BANKS[1].lines.values():
-		for take in takes:
-			var path := Voice.path_for("QL",take[0])
-			var clip := load(path) as AudioStreamMP3
-			check(clip!=null and not clip.loop and clip.get_length()>take[1]+0.35,"usable non-looping recording "+path)
-			check(remaining.has(take[0]),"unique take "+take[0])
-			remaining.erase(take[0])
-	check(remaining.is_empty(),"every recording has a cue")
-	for id in [0,2,3,4]:
+	var roles := {1:"QL",2:"XM",3:"TY",4:"YS"}
+	for id in roles:
+		var prefix: String = roles[id]
+		var remaining := []
+		for i in range(1,31):
+			remaining.append("%02d"%i)
+		for i in range(1,35):
+			remaining.append("P%02d"%i)
+		for takes in Voice.BANKS[id].lines.values():
+			for take in takes:
+				var path := Voice.path_for(prefix,take[0])
+				var clip := load(path) as AudioStreamMP3
+				check(clip!=null and not clip.loop and clip.get_length()>take[1]+0.35,"usable non-looping recording "+path)
+				check(remaining.has(take[0]),"unique take "+path)
+				remaining.erase(take[0])
+		check(remaining.is_empty(),"every recording has a cue for "+prefix)
 		voice.preview(id)
-	_expect(voice,"","no character or missing recording")
+		_expect(voice,prefix+"01","role preview")
+	voice.preview(0)
+	_expect(voice,"","no voice in an ordinary game")
 
 func _local_match() -> void:
 	var db := Store.new(":memory:")
@@ -189,6 +201,204 @@ func _actions(voice: Voice) -> void:
 	voice.step(e,false,false)
 	_expect(voice,"","skipped motion is quiet")
 
+func _discards(voice: Voice) -> void:
+	var frame := {"seat":2,"characters":[3,4,1,2],"wildcard":18,"number":2,"listening_seats":[false,false,false,false]}
+	var e: Dictionary = JSON.parse_string(JSON.stringify({"kind":Motion.Kind.DISCARD,"owner":0,"view":frame,"tile":0}))
+	voice.ready_to_act(e.view)
+	for owner in 4:
+		e.owner = float(owner)
+		for tile in 34:
+			e.tile = float(tile)
+			voice.step(e,true,false)
+			_expect(voice,["TY","YS","QL","XM"][owner]+"P%02d"%(tile+1),"printed discard, including joker")
+			_finish_line(voice)
+	e.owner = 0.0
+	e.tile = 34.0
+	voice.step(e,true,false)
+	_expect(voice,"","flowers have no call")
+	e.tile = 18.0
+	e.companion = {"tile":0.0}
+	voice.step(e,false,false)
+	_expect(voice,"","skipped throw is silent")
+	voice.step(e,true,false)
+	_expect(voice,"TYP19","double discard first face")
+	voice.step({"view":e.view,"owner":1.0,"kind":Motion.Kind.MELD,"meld_kind":"pung"},true,false)
+	_finish_line(voice)
+	_expect(voice,"TYP01","double discard second face")
+	_finish_line(voice)
+	_expect(voice,"YS08","claim follows both faces")
+	voice.step(e,true,false)
+	_expect(voice,"YS08","an ordinary throw cannot cut off speech")
+	_finish_line(voice)
+	_expect(voice,"","do not queue late discard names")
+	e.owner = 1.0
+	e.companion.tile = e.tile
+	e.view.listening_seats[1] = true
+	voice.step(e,true,false)
+	_expect(voice,"YS13","listen replaces both names")
+	_finish_line(voice)
+	_expect(voice,"","no reports after the declaration")
+	voice.step(e,true,false)
+	for i in 2:
+		_expect(voice,"YSP19","automatic discard calls identical copies in order")
+		_finish_line(voice)
+	_expect(voice,"","no third tile")
+
+func _claim_during_throw() -> void:
+	var voice := Voice.new()
+	root.add_child(voice)
+	var view := _outcome(1,1,0)
+	view.listening_seats = [false,false,false,false]
+	voice.step({"view":view,"owner":0,"kind":Motion.Kind.DISCARD,"tile":9.0,"companion":{"tile":33.0}},true,true)
+	voice.result(view)
+	voice.result(view)
+	for take in ["QLP10","QLP34","TY22","QL26"]:
+		_expect(voice,take,"double throw, win and payer in sequence")
+		_finish_line(voice)
+	_expect(voice,"","no repeat after the settlement")
+	voice.free()
+
+func _drummer() -> void:
+	for outcome in ["chow","expire","break"]:
+		var state := Hex.LocalState.new()
+		var g := state.game
+		g.characters = [2,3,4,1]
+		g.multiplayer_names = Hex.NAMES
+		g.rng.seed = 146
+		g.start_hand()
+		g.wildcard = 33
+		g.hands[0] = [0,1,2,3,4,5,11,12,21,23,26,29,31,31]
+		g.drawn = 29
+		g.wall = [9,8,7,6]
+		state.stage = "play"
+		state.events = [[],[],[],[]]
+		check(state.move(0,{"op":"technique","value":11,"extra":12,"tiles":[29]}),"lead with three and four dots")
+		state.events = [[],[],[],[]]
+		if outcome=="chow":
+			g.turn = 2
+			g.offered = 13
+			g.rivers[2] = [13]
+			g.last_river_seat = 2
+		else:
+			g._draw(0)
+		var board := Board.new()
+		board.room = _packet(state,1,1)
+		root.add_child(board)
+		board.set_process(false)
+		_expect(board.voice,"","reconnect with a live pair is silent")
+		state.events = [[],[],[],[]]
+		if outcome=="chow":
+			g.resolve({0:{"kind":"chow","first":11}})
+			board.update_room(_packet(state,1,2))
+			board._process(0.1)
+			_expect(board.voice,"","rewarded chow skips the ordinary chow line")
+			board._process(1.0)
+			board._process(0.1)
+			_expect(board.voice,"XM17","the skill speaks on the reward animation")
+			_finish_line(board.voice)
+			_expect(board.voice,"","no second chow")
+		else:
+			check(g.discard(11 if outcome=="break" else 6),"retain or break the marked pair")
+			board.update_room(_packet(state,1,2))
+			board._process(0.1)
+			_expect(board.voice,"XMP12" if outcome=="break" else "XMP07","ordinary discard during the countdown")
+			_finish_line(board.voice)
+			board._process(1.0)
+			state.events = [[],[],[],[]]
+			g._draw(0)
+			var packet := _packet(state,1,3)
+			board.update_room(packet)
+			board._process(0.1)
+			board.update_room(packet)
+			_expect(board.voice,"XM19" if outcome=="expire" else "","only natural expiration on the second active pickup speaks")
+		board.free()
+
+func _chow_then_weave() -> void:
+	# A bot can chow and choose an unrelated hand edit in a single reply.
+	var state := Hex.LocalState.new()
+	var g := state.game
+	g.characters = [1,3,4,2]
+	g.multiplayer_names = Hex.NAMES
+	g.rng.seed = 146
+	g.start_hand()
+	g.wildcard = 33
+	g.hands[0] = [0,1,2,3,4,5,11,12,21,23,26,31,31]
+	g.turn = 3
+	g.drawn = -1
+	g.phase = g.Phase.CLAIM
+	g.rivers = [[4],[13],[],[13]]
+	g.offered = 13
+	g.last_river_seat = 3
+	state.stage = "play"
+	state.events = [[],[],[],[]]
+	var board := Board.new()
+	board.room = _packet(state,1,1)
+	root.add_child(board)
+	board.set_process(false)
+	g.resolve({0:{"kind":"chow","first":11}})
+	check(state.move(0,{"op":"technique","value":g.hands[0].find(26),"extra":22}),"weave after ordinary chow")
+	board.update_room(_packet(state,1,2))
+	board._process(0.1)
+	_expect(board.voice,"QL06","a separate skill does not suppress an ordinary chow")
+	board._process(1.0)
+	board._process(0.1)
+	_expect(board.voice,"QL16","the next independent skill keeps its own line")
+	board.free()
+
+func _umbrella() -> void:
+	var state := Hex.LocalState.new()
+	var g := state.game
+	g.characters = [3,4,3,1]
+	g.multiplayer_names = Hex.NAMES
+	g.rng.seed = 332
+	g.start_hand()
+	g.wildcard = 33
+	g.hands[0] = [0,1,4,6,8,10,13,17,20,26,27,28,29,31]
+	g.drawn = 29
+	state.stage = "play"
+	state.events = [[],[],[],[]]
+	var board := Board.new()
+	board.room = _packet(state,1,1)
+	root.add_child(board)
+	board.set_process(false)
+	check(state.move(0,{"op":"technique","value":13,"tiles":[29]}),"hang the umbrella")
+	board.update_room(_packet(state,1,2))
+	board._process(0.1)
+	_expect(board.voice,"","no tile name before the hanging cue")
+	board._process(1.0)
+	board._process(0.1)
+	_expect(board.voice,"TY15","hang when the public mark appears")
+	_finish_line(board.voice)
+	board._process(1.0)
+	state.events = [[],[],[],[]]
+	g._draw(0)
+	var packet := _packet(state,1,3)
+	board.update_room(packet)
+	board._process(0.1)
+	board.update_room(packet)
+	_expect(board.voice,"TY17","the next active draw opens the umbrella")
+	var active: Dictionary = board.motion.queue.front()
+	var resumed := Voice.new()
+	root.add_child(resumed)
+	resumed.update({},packet.game)
+	resumed.step(active,true,false)
+	_expect(resumed,"","no second opening on a later pickup after reconnect")
+	resumed.free()
+	board._process(1.0)
+	state.events = [[],[],[],[]]
+	check(g.discard(13),"use the guard")
+	board.update_room(_packet(state,1,4))
+	board._process(0.1)
+	board._process(1.0)
+	board._process(0.1)
+	_expect(board.voice,"TY17","immediate shelter does not cut off the opening")
+	_finish_line(board.voice)
+	_expect(board.voice,"TY18","shelter replaces the protected throw")
+	_finish_line(board.voice)
+	board.voice.step(active,true,false)
+	_expect(board.voice,"","one opening per hand")
+	board.free()
+
 func _outcome(number: int, winner: int, turn: int) -> Dictionary:
 	return JSON.parse_string(JSON.stringify({
 		"characters":[1,3,1,4],"seat":0,"number":number,"total_hands":5,
@@ -231,6 +441,22 @@ func _wins(voice: Voice) -> void:
 	voice.result(_outcome(3,-1,1))
 	_expect(voice,"","refreshing a settlement is silent")
 
+func _reveal(voice: Voice) -> void:
+	for item in [[1,3,false,"YS17"],[2,0,false,"YS18"],[3,1,true,"YS19"]]:
+		var view := _outcome(item[0],3,item[1])
+		view.settlement.rob_kong = item[2]
+		view.settlement.score.details["揭底"] = 8.0
+		voice.result(view)
+		_expect(voice,item[3],"rewarded prediction follows the actual win method")
+		_finish_line(voice)
+		if item[1]==0:
+			_expect(voice,"QL26","only the payer reacts, after the reveal")
+			_finish_line(voice)
+		_expect(voice,"","no second ordinary win after a reveal")
+	voice.result(_outcome(4,3,1))
+	_expect(voice,"YS22","unrewarded win keeps the answer secret")
+	voice.stop()
+
 func _final_scores() -> void:
 	for item in [[20,"QL28"],[10,"QL29"],[-4,"QL30"]]:
 		var voice := Voice.new()
@@ -246,6 +472,8 @@ func _final_scores() -> void:
 		root.add_child(voice)
 		voice.result(view)
 		voice.final_scores(view)
+		_expect(voice,"TY20","winning character speaks before the final score")
+		_finish_line(voice)
 		_expect(voice,item[1],"private final score")
 		voice.stop()
 		voice.final_scores(view)
@@ -259,17 +487,20 @@ func _mix() -> void:
 	AudioServer.add_bus_effect(0,capture)
 	var voice := Voice.new()
 	root.add_child(voice)
-	for cue in Voice.BANKS[1].lines:
-		for take in Voice.BANKS[1].lines[cue]:
-			capture.clear_buffer()
-			voice.say(1,cue)
-			var peak := 0.0
-			var deadline := Time.get_ticks_msec()+7500
-			while voice.player.playing and Time.get_ticks_msec()<deadline:
-				await process_frame
-				for frame in capture.get_buffer(capture.get_frames_available()):
-					peak = maxf(peak,absf(frame.x))
-			print("QL%s  peak %.1f dB"%[take[0],linear_to_db(peak)])
-			check(not voice.player.playing and peak>0.05 and peak<1.0,"complete audible take "+take[0])
+	for id in Voice.BANKS:
+		var bank: Dictionary = Voice.BANKS[id]
+		for cue in bank.lines:
+			for take in bank.lines[cue]:
+				capture.clear_buffer()
+				voice.say(id,cue)
+				_expect(voice,bank.prefix+take[0],"mix the expected take")
+				var peak := 0.0
+				var deadline := Time.get_ticks_msec()+7500
+				while voice.player.playing and Time.get_ticks_msec()<deadline:
+					await process_frame
+					for frame in capture.get_buffer(capture.get_frames_available()):
+						peak = maxf(peak,absf(frame.x))
+				print("%s%s  peak %.1f dB"%[bank.prefix,take[0],linear_to_db(peak)])
+				check(not voice.player.playing and peak>0.05 and peak<1.0,"complete audible take "+bank.prefix+take[0])
 	voice.free()
 	AudioServer.remove_bus_effect(0,AudioServer.get_bus_effect_count(0)-1)
