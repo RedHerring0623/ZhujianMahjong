@@ -56,6 +56,10 @@ def initialize():
         community.migrate(db)
         chat.migrate(db)
         chat.clean(db, int(time.time()))
+        # Give everyone a full reconnection window after a server restart.
+        db.execute("""UPDATE seats SET active_at=? WHERE active AND uid IS NOT NULL
+                      AND code IN (SELECT code FROM rooms WHERE auto_play AND status='playing')""",
+                   (int(time.time()),))
     password = os.getenv("MAHJONG_ADMIN_PASSWORD")
     if password:
         return password
@@ -134,7 +138,7 @@ def dashboard(db, uid, modset="", known=None):
                 game["seat_cards"] = [v["cards"] if "cards" in v else [v["card"]] for v in views]
             info["game"] = game
     return {"user":user,"friends":friends,"challenges":challenges,"room":info,"blocked":blocked,
-            "lobby_api":1,"watch_api":1,"augment_api":1,"character_api":1,"bot_level_api":1}
+            "lobby_api":1,"auto_play_api":1,"watch_api":1,"augment_api":1,"character_api":1,"bot_level_api":1}
 
 
 def watch(db, uid, body):
@@ -171,6 +175,51 @@ def requested_modset(body):
     return catalog["signature"]
 
 
+def _awaiting_delegate(views, players):
+    delegated = {p["seat"] for p in players if p["delegated"]}
+    if not delegated:
+        return False
+    stage = views[0]["stage"]
+    if stage == "characters":
+        # Only fill missing roles after all connected humans have picked.
+        return any(not views[i]["character"] for i in delegated) and all(
+            p["is_bot"] or p["delegated"] or views[p["seat"]]["character"] for p in players)
+    if stage == "draft":
+        return any(views[i]["offers"] for i in delegated)
+    if stage == "between":
+        return any(not views[i]["confirmed"] for i in delegated)
+    if stage == "play":
+        if any(v["claims"] for v in views):
+            return any(views[i]["claims"] for i in delegated)
+        return views[0]["actor"] in delegated
+    return False
+
+
+def _automated(players):
+    return [p["seat"] for p in players if p["is_bot"] or p["delegated"]]
+
+
+def pulse(db, uid, token, body):
+    """Only a seated human's own heartbeat can resume a stalled table."""
+    now = int(time.time())
+    db.execute("UPDATE sessions SET seen=? WHERE token=?", (now, token_key(token)))
+    info = lobby.summary(db, uid)
+    if info and info["auto_play"] and info["status"]=="playing":
+        code = info["code"]
+        db.execute("UPDATE seats SET active_at=? WHERE code=? AND uid=?", (now, code, uid))
+        players = members(db, code)
+        if any(p["delegated"] for p in players) and (not info["modset"] or info["modset"]==body.get("modset")):
+            room = active(db, uid)
+            views = json.loads(room["views"])
+            if _awaiting_delegate(views, players):
+                result = engine.run({"state":room["state"], "resume_bots":True, "bots":_automated(players),
+                                     "modset":room["modset"], "publish":bool(room["allow_watch"])})
+                _store_result(db, room, players, views, result)
+    online = db.execute("SELECT count(DISTINCT uid) FROM sessions WHERE seen>=? AND expires>?",
+                        (now-lobby.ONLINE_WINDOW,now)).fetchone()[0]
+    return {"now":now, "online":online}
+
+
 def room_action(db, uid, route, body):
     room = active(db,uid)
     _apply_action(db, uid, room, route, body)
@@ -199,6 +248,8 @@ def _apply_action(db, uid, room, route, body):
     revision = body.get("rev")
     if type(revision) is not int or not oldest <= revision <= room["rev"]:
         raise Rejected("牌桌已更新，请重新选择",409)
+    if room["auto_play"] and route=="move":
+        db.execute("UPDATE seats SET active_at=? WHERE code=? AND uid=?", (int(time.time()),code,uid))
     players = members(db,code)
     host = room_host(db,code)
     if route == "end_match":
@@ -214,11 +265,13 @@ def _apply_action(db, uid, room, route, body):
         lobby.reset(db, code)
         return
     require_modset(room["modset"],body)
-    bots = [p["seat"] for p in players if p["is_bot"]]
+    bots = _automated(players)
     if route == "start":
         if status != "waiting" or len(players)!=4 or host["uid"]!=uid:
             raise Rejected("需坐满四人，由房主开局")
         characters, bot_level = lobby.start_options(room, players, host, body)
+        if room["auto_play"]:
+            db.execute("UPDATE seats SET active_at=? WHERE code=? AND uid IS NOT NULL", (int(time.time()),code))
         result = engine.run({"names":[p["name"] for p in players],"bots":bots,"modset":room["modset"],
                              "characters":characters,"bot_level":bot_level,"publish":bool(room["allow_watch"])})
         db.execute("DELETE FROM challenges WHERE code=?", (code,))

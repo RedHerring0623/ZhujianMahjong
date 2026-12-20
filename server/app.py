@@ -145,9 +145,7 @@ class Handler(BaseHTTPRequestHandler):
                     elif route in community.PROFILE_ROUTES:
                         data = community.read(db,uid,route,body)
                     elif route == "pulse":
-                        db.execute("UPDATE sessions SET seen=? WHERE token=?", (int(time.time()),s.token_key(token)))
-                        data = {"now":int(time.time()), "online":db.execute("SELECT count(DISTINCT uid) FROM sessions WHERE seen>=? AND expires>?",
-                                (int(time.time())-lobby.ONLINE_WINDOW,int(time.time()))).fetchone()[0]}
+                        data = s.pulse(db,uid,token,body)
                     elif route == "logout":
                         db.execute("DELETE FROM sessions WHERE token=?",(s.token_key(token),))
                         data = {}

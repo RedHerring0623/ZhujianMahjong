@@ -20,7 +20,9 @@ func process_command(cmd: Dictionary) -> Dictionary:
 			return {"error":restore_error if not restore_error.is_empty() else "牌局存档无法读取"}
 		if ruleset != cmd.get("modset",""):
 			return {"error":"房间与牌局规则不一致"}
-		if not move(cmd.seat,cmd.action):
+		# resume_bots is internal to the referee connection. Client actions
+		# are nested under cmd.action and never choose the controlled seats.
+		if not cmd.get("resume_bots",false) and not move(cmd.seat,cmd.action):
 			return {"error":"该操作不符合当前牌局规则"}
 	var result := run_bots(Array(PackedInt32Array(cmd.get("bots",[]))))
 	if result.has("error"):
