@@ -69,7 +69,8 @@ func _ready() -> void:
 
 func update_room(value: Dictionary) -> void:
 	if not g.is_empty() and room.rev == value.rev:
-		if room.members!=value.members: queue_redraw()
+		if room.get("members", []) != value.get("members", []):
+			queue_redraw()
 		room = value
 		if g.stage=="finished":
 			_update_rematch()
