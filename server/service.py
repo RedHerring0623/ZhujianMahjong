@@ -134,7 +134,29 @@ def dashboard(db, uid, modset="", known=None):
                 game["seat_cards"] = [v["cards"] if "cards" in v else [v["card"]] for v in views]
             info["game"] = game
     return {"user":user,"friends":friends,"challenges":challenges,"room":info,"blocked":blocked,
-            "lobby_api":1,"augment_api":1,"character_api":1,"bot_level_api":1}
+            "lobby_api":1,"watch_api":1,"augment_api":1,"character_api":1,"bot_level_api":1}
+
+
+def watch(db, uid, body):
+    """Check admission on every poll, including unchanged versions."""
+    code = field(body, "code", 6)
+    room = db.execute("""SELECT code,title,rev,audience FROM rooms
+        WHERE code=? AND status='playing' AND managed=1 AND allow_watch=1
+        AND private=0 AND pin_hash IS NULL AND audience IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM removals WHERE code=? AND uid=? AND until_ts>?)
+        AND NOT EXISTS(SELECT 1 FROM seats WHERE uid=? AND active=1)""",
+        (code, code, uid, int(time.time()), uid)).fetchone()
+    if not room:
+        raise Rejected("本桌暂不可观战", 403)
+    players = members(db, code)
+    if any(community.blocked(db, uid, p["uid"]) for p in players if p["uid"] is not None):
+        raise Rejected("本桌暂不可观战", 403)
+    result = {"code":code, "rev":room["rev"]}
+    if body.get("rev") != room["rev"]:
+        result["title"] = room["title"]
+        result["players"] = [{k:p[k] for k in ("name","avatar","is_bot")} for p in players]
+        result["table"] = json.loads(room["audience"])
+    return result
 
 
 def requested_modset(body):
@@ -198,7 +220,7 @@ def _apply_action(db, uid, room, route, body):
             raise Rejected("需坐满四人，由房主开局")
         characters, bot_level = lobby.start_options(room, players, host, body)
         result = engine.run({"names":[p["name"] for p in players],"bots":bots,"modset":room["modset"],
-                             "characters":characters,"bot_level":bot_level})
+                             "characters":characters,"bot_level":bot_level,"publish":bool(room["allow_watch"])})
         db.execute("DELETE FROM challenges WHERE code=?", (code,))
     elif route == "move" and status == "playing":
         action = body.get("action")
@@ -215,11 +237,16 @@ def _apply_action(db, uid, room, route, body):
         if not isinstance(tiles,list) or len(tiles)>7 or any(type(t) is not int or not 0<=t<=33 for t in tiles):
             raise Rejected("无效牌面")
         result = engine.run({"state":room["state"],"seat":room["seat"],"action":action,
-                             "bots":bots,"modset":room["modset"]})
+                             "bots":bots,"modset":room["modset"],"publish":bool(room["allow_watch"])})
     else:
         raise Rejected("当前无法执行此操作")
+    _store_result(db, room, players, previous_views, result)
+
+
+def _store_result(db, room, players, previous_views, result):
     if "error" in result:
         raise Rejected(result["error"])
+    code = room["code"]
     # Keep independent selections valid until the player's private decision changes.
     for seat, view in enumerate(result["views"]):
         oldest = room["rev"] + 1
@@ -240,9 +267,10 @@ def _apply_action(db, uid, room, route, body):
         view["events"] = (backlog + recent)[-max(32,len(recent)):] if view["stage"] not in ("characters","draft") else []
         view["input_rev"] = oldest
     finished = result["stage"]=="finished"
-    db.execute("UPDATE rooms SET state=?, views=?, rev=rev+1,status=?,hand=? WHERE code=?",
+    audience = json.dumps(result["audience"]) if room["allow_watch"] and "audience" in result else None
+    db.execute("UPDATE rooms SET state=?, views=?, rev=rev+1,status=?,hand=?,audience=? WHERE code=?",
                (result["state"],json.dumps(result["views"],ensure_ascii=False),"finished" if finished else "playing",
-                result["views"][0]["number"],code))
+                result["views"][0]["number"],audience,code))
     if finished:
         community.save_result(db, room, players, result["views"][0]["history"], False)
     if finished and not room["modset"]:

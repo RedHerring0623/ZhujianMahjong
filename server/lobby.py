@@ -25,7 +25,8 @@ def migrate(db):
                   "private": "INTEGER DEFAULT 1", "managed": "INTEGER DEFAULT 0",
                   "host_uid": "INTEGER REFERENCES users", "pin_salt": "BLOB", "pin_hash": "BLOB",
                   "characters": "INTEGER DEFAULT 0", "bot_level": "INTEGER DEFAULT 0",
-                  "hand": "INTEGER DEFAULT 0"},
+                  "hand": "INTEGER DEFAULT 0", "allow_watch": "INTEGER DEFAULT 0",
+                  "audience": "TEXT"},
         "seats": {"ready": "INTEGER DEFAULT 0", "again": "INTEGER DEFAULT 0", "ready_rev": "INTEGER DEFAULT 0"},
         "sessions": {"seen": "INTEGER DEFAULT 0"},
         "users": {"avatar": "INTEGER NOT NULL DEFAULT 0"},
@@ -67,7 +68,7 @@ def active(db, uid):
 
 def summary(db, uid):
     # Frequent polls never need the referee checkpoint.
-    return db.execute("""SELECT code,title,seat,status,rev,private,managed,characters,bot_level,
+    return db.execute("""SELECT code,title,seat,status,rev,private,managed,characters,bot_level,allow_watch,
         pin_hash IS NOT NULL AS locked,views IS NOT NULL AS has_game,modset
         FROM seats JOIN rooms USING(code) WHERE uid=? AND active=1""", (uid,)).fetchone()
 
@@ -97,7 +98,7 @@ def room_info(db, room):
             "seat": room["seat"], "status": room["status"], "rev": room["rev"],
             "locked": bool(room["locked"]), "private": bool(room["private"]),
             "managed": bool(room["managed"]), "characters": bool(room["characters"]),
-            "bot_level": room["bot_level"], "can_end_match":
+            "bot_level": room["bot_level"], "allow_watch": bool(room["allow_watch"]), "can_end_match":
                 room["status"] == "playing" and room["seat"] == host["seat"]}
 
 
@@ -109,7 +110,7 @@ def directory(db, uid, modset):
             SELECT CASE sender WHEN ? THEN target ELSE sender END AS id
             FROM friends WHERE accepted AND (sender=? OR target=?)
         ), listed AS (
-            SELECT r.code, r.title, r.status, r.characters, r.bot_level, r.hand,
+            SELECT r.code, r.title, r.status, r.characters, r.bot_level, r.hand, r.allow_watch,
             r.pin_hash IS NOT NULL AS locked, r.modset!='' AS modded,
             (r.modset='' OR r.modset=?) AS compatible, count(s.seat) AS taken,
             sum(s.uid IS NULL) AS bots, max(s.uid IN (SELECT id FROM friends_of)) AS friend,
@@ -119,7 +120,7 @@ def directory(db, uid, modset):
             FROM rooms r JOIN seats s ON s.code=r.code AND s.active
             WHERE r.private=0 AND r.status IN ('waiting','playing') GROUP BY r.code
         )
-        SELECT l.code,l.title,l.status,l.characters,l.bot_level,l.hand,l.locked,l.modded,
+        SELECT l.code,l.title,l.status,l.characters,l.bot_level,l.hand,l.locked,l.modded,l.allow_watch,
                l.compatible,l.taken,l.bots,l.friend,l.removed,u.name AS host,u.avatar,
                EXISTS(SELECT 1 FROM sessions t WHERE t.uid=u.id AND t.seen>=? AND t.expires>?) AS online
         FROM listed l JOIN users u ON u.id=coalesce(l.host_uid,l.first_uid)
@@ -158,10 +159,13 @@ def configure(db, uid, code, body):
         salt = secrets.token_bytes(16) if pin else None
         digest = password_hash(pin, salt) if pin else None
     chars, level = rules(body, bool(old["characters"]), old["bot_level"])
-    if (chars, level) != (old["characters"], old["bot_level"]):
+    watch = body.get("allow_watch", bool(old["allow_watch"]) and not private and digest is None)
+    if type(watch) is not bool or (watch and (private or digest is not None)):
+        raise Rejected("只有公开且无密码的房间可以开启观战")
+    if (chars, level, watch) != (old["characters"], old["bot_level"], old["allow_watch"]):
         db.execute("UPDATE seats SET ready=0,ready_rev=? WHERE code=?", (old["rev"]+1, code))
-    db.execute("""UPDATE rooms SET title=?,private=?,pin_salt=?,pin_hash=?,characters=?,bot_level=?
-                  WHERE code=?""", (title, private, salt, digest, chars, level, code))
+    db.execute("""UPDATE rooms SET title=?,private=?,pin_salt=?,pin_hash=?,characters=?,bot_level=?,
+                  allow_watch=? WHERE code=?""", (title, private, salt, digest, chars, level, watch, code))
 
 
 # A failed request rolls back its database transaction. Keep the short-lived
@@ -197,7 +201,7 @@ def enter(db, uid, route, body, modset):
                 break
         # Legacy clients cannot ready up or specify visibility. Keep their rooms off the list.
         managed = body.get("lobby_api") == 1 or any(k in body for k in (
-            "title", "room_password", "private", "characters", "bot_level"))
+            "title", "room_password", "private", "characters", "bot_level", "allow_watch"))
         db.execute("""INSERT INTO rooms(code,status,modset,managed,private,host_uid)
                       VALUES(?,'waiting',?,?,?,?)""", (code, modset, managed, not managed, uid))
         configure(db, uid, code, body)
@@ -235,7 +239,7 @@ def enter(db, uid, route, body, modset):
 
 
 def close(db, code):
-    updated = db.execute("""UPDATE rooms SET status='closed',rev=rev+1, pin_hash=NULL, pin_salt=NULL
+    updated = db.execute("""UPDATE rooms SET status='closed',rev=rev+1,audience=NULL, pin_hash=NULL, pin_salt=NULL
                             WHERE code=? AND status IN ('waiting','playing')""", (code,))
     if updated.rowcount:
         db.execute("UPDATE seats SET active=0 WHERE code=?", (code,))
@@ -243,7 +247,7 @@ def close(db, code):
 
 
 def reset(db, code):
-    db.execute("""UPDATE rooms SET status='waiting',state=NULL,views=NULL,hand=0,rev=rev+1 WHERE code=?""",
+    db.execute("""UPDATE rooms SET status='waiting',state=NULL,views=NULL,audience=NULL,hand=0,rev=rev+1 WHERE code=?""",
                (code,))
     db.execute("""UPDATE seats SET ready=0,again=0,ready_rev=(SELECT rev FROM rooms WHERE code=?)
                   WHERE code=?""", (code, code))

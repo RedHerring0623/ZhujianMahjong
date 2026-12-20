@@ -28,4 +28,28 @@ func process_command(cmd: Dictionary) -> Dictionary:
 	var views := []
 	for seat in range(4):
 		views.append(view(seat,result.pending))
-	return {"state":save(),"views":views,"stage":stage,"scores":game.scores}
+	var output := {"state":save(),"views":views,"stage":stage,"scores":game.scores}
+	if cmd.get("publish",false) and stage!="finished":
+		output.audience = public_table()
+	return output
+
+# Spectators have no seat, private abilities, hand history or replay backlog.
+# Copy only public fields, including at settlement. Concealed kongs stay face down.
+func public_table() -> Dictionary:
+	var number := maxi(1, game.number+(1 if stage=="draft" else 0))
+	var table := {"stage":stage,"number":number,"total_hands":total_hands,"scores":game.scores}
+	if stage not in ["play","between"]:
+		return table
+	var exposed := [[],[],[],[]]
+	for seat in 4:
+		for meld in game.melds[seat]:
+			if meld.kind in ["pung","chow","kong","added"]:
+				exposed[seat].append(meld.tiles)
+			else:
+				exposed[seat].append([-1,-1,-1,-1])
+	table.merge({"rivers":game.rivers,"melds":exposed,"dealer":game.dealer,"wall":game.wall.size(),
+		"wildcard":game.wildcard,"turn":game.turn,"last_river_seat":game.last_river_seat})
+	if stage=="between":
+		table.winner = game.winner
+		table.delta = history.back().delta
+	return table

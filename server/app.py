@@ -23,7 +23,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "Mahjong"
 
     def log_request(self, code="-", size="-"):
-        if self.path not in ("/api/state","/api/lobby","/api/feed","/api/pulse") or code != 200:
+        if self.path not in ("/api/state","/api/lobby","/api/feed","/api/pulse","/api/watch") or code != 200:
             super().log_request(code, size)
 
     def send_body(self, status, data, mime="application/json", headers=()):
@@ -128,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw)
             if not isinstance(body,dict):
                 raise s.Rejected("请求格式无效")
-            readonly = route in ("state","lobby") or route in community.PROFILE_ROUTES or (
+            readonly = route in ("state","lobby","watch") or route in community.PROFILE_ROUTES or (
                 route == "feed" and not body.get("ack"))
             with s.database(not readonly) as db:
                 if route in ("register","login"):
@@ -138,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
                     uid = s.identify(db,token)
                     if route == "lobby":
                         data = {"rooms":lobby.directory(db,uid,body.get("modset",""))}
+                    elif route == "watch":
+                        data = s.watch(db,uid,body)
                     elif route in chat.ROUTES:
                         data = chat.dispatch(db,uid,route,body)
                     elif route in community.PROFILE_ROUTES:
