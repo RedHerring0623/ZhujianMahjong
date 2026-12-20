@@ -1,6 +1,6 @@
 """Export and verify a signed universal APK from Windows."""
+from contextlib import contextmanager
 import json
-import msvcrt
 import os
 from pathlib import Path
 import secrets
@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 import zlib
 
-from android_tools import ABIS, BUILD, BUILD_TOOLS, TOOLS, android_sdk, java_home, native_extensions
+from android_tools import ABIS, BUILD, BUILD_TOOLS, TOOLS, android_sdk, java_home, mobile_textures, native_extensions
 from client_build import (
     CLIENT, ROOT, VERSION, check_project, copy_licenses, godot_editor, release_template, run, run_godot, server_url,
     stage_project, write_presets,
@@ -49,10 +49,17 @@ def signing_key(java):
     return key, alias, secret.read_text(encoding="ascii").strip()
 
 
-def export_game(stage, editor, template, java, sdk, extensions, endpoint):
+def android_template():
+    return release_template("android_release.apk", TOOLS, 125835048, 103949600,
+                            "6d1bb2cfa126a1b1c87e064a35b3cbd181bef0ec784dec1efd1d64dffa8be6cb")
+
+
+def stage_android(stage, template, java, sdk, extensions, endpoint, *, optimize_textures=True):
     project = stage / "project"
     # Godot parses scripts with the Windows scorer, then packs only the matching Android libraries.
     stage_project(project, endpoint, [CLIENT / "addons/mcr/bin/mahjong_mcr.dll", *extensions])
+    if optimize_textures:
+        mobile_textures(project)
     write_presets(project, 1, template)
     copy_licenses(project)
     # Keep SDK paths and generated editor settings out of the developer's Godot profile.
@@ -62,10 +69,17 @@ def export_game(stage, editor, template, java, sdk, extensions, endpoint):
     version = VERSION.rsplit(".", 1)[0]
     (settings / f"editor_settings-{version}.tres").write_text(
         '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
+        # The benchmark may use an existing wireless or emulator connection.
+        'export/android/shutdown_adb_on_exit = false\n'
         f'export/android/java_sdk_path = {json.dumps(java.as_posix(), ensure_ascii=False)}\n'
         f'export/android/android_sdk_path = {json.dumps(sdk.as_posix(), ensure_ascii=False)}\n', encoding="utf-8")
     env = {**os.environ, "APPDATA": str(profile), "LOCALAPPDATA": str(profile),
            "JAVA_HOME": str(java), "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk)}
+    return project, env
+
+
+def export_game(stage, editor, template, java, sdk, extensions, endpoint):
+    project, env = stage_android(stage, template, java, sdk, extensions, endpoint)
     check_project(editor, project, env, phone=True)
     unsigned = stage / "unsigned.apk"
     run_godot(editor, project, "--export-release", "Android", unsigned, env=env)
@@ -95,11 +109,11 @@ def verify_contents(apk, endpoint):
             raise RuntimeError("APK 联机地址与 client/override.cfg 不一致。")
 
 
-def sign_and_verify(unsigned, java, sdk, endpoint):
+def sign_and_verify(unsigned, java, sdk, endpoint, *, signing=None):
     tools = sdk / "build-tools" / BUILD_TOOLS
     aligned = unsigned.with_name("aligned.apk")
     signed = unsigned.with_name("signed.apk")
-    key, alias, password = signing_key(java)
+    key, alias, password = signing if signing is not None else signing_key(java)
     signer = [java / "bin/java.exe", "-jar", tools / "lib/apksigner.jar"]
     # Windows aapt and zipalign can misread non-ASCII paths. Pass only the
     # short temporary filenames and let Windows set the working directory.
@@ -115,9 +129,10 @@ def sign_and_verify(unsigned, java, sdk, endpoint):
     return signed
 
 
-def build():
-    endpoint = server_url()
-    print(f"客户端联机地址：{endpoint}", flush=True)
+@contextmanager
+def package_lock():
+    import msvcrt
+
     TOOLS.mkdir(parents=True, exist_ok=True)
     (ROOT / "build/.gdignore").touch()
     with (BUILD / "package.lock").open("a+b") as lock:
@@ -126,11 +141,17 @@ def build():
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             raise RuntimeError("已有 APK 打包任务正在运行。") from None
+        yield
+
+
+def build():
+    endpoint = server_url()
+    print(f"客户端联机地址：{endpoint}", flush=True)
+    with package_lock():
         print("[1/4] 准备 Godot 和 Android 工具", flush=True)
         editor = godot_editor()
         java, sdk = java_home(), android_sdk()
-        template = release_template("android_release.apk", TOOLS, 125835048, 103949600,
-                                    "6d1bb2cfa126a1b1c87e064a35b3cbd181bef0ec784dec1efd1d64dffa8be6cb")
+        template = android_template()
         print("[2/4] 编译 Android 原生算番扩展", flush=True)
         extensions = native_extensions(sdk)
         with tempfile.TemporaryDirectory(prefix="apk-", dir=BUILD) as tmp:

@@ -10,15 +10,13 @@ import time
 from contextlib import contextmanager
 
 from engine import Engine
+import lobby
+import community
+import chat
+from lobby import Rejected, active, field, members, password_hash, require_modset, room_host
 
 DATA = Path(os.getenv("MAHJONG_DATA", Path(__file__).resolve().parent / "data"))
 engine = Engine()
-
-
-class Rejected(Exception):
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.status = status
 
 
 @contextmanager
@@ -54,8 +52,14 @@ def initialize():
         CREATE TABLE IF NOT EXISTS challenges(code TEXT REFERENCES rooms, sender INTEGER REFERENCES users,
             target INTEGER REFERENCES users, PRIMARY KEY(code,target));
         """)
-        if "modset" not in {r["name"] for r in db.execute("PRAGMA table_info(rooms)")}:
-            db.execute("ALTER TABLE rooms ADD COLUMN modset TEXT NOT NULL DEFAULT ''")
+        lobby.migrate(db)
+        community.migrate(db)
+        chat.migrate(db)
+        chat.clean(db, int(time.time()))
+        # Give everyone a full reconnection window after a server restart.
+        db.execute("""UPDATE seats SET active_at=? WHERE active AND uid IS NOT NULL
+                      AND code IN (SELECT code FROM rooms WHERE auto_play AND status='playing')""",
+                   (int(time.time()),))
     password = os.getenv("MAHJONG_ADMIN_PASSWORD")
     if password:
         return password
@@ -70,10 +74,6 @@ def issue_invite(db):
     code = secrets.token_hex(8).upper()
     db.execute("INSERT INTO invites(code) VALUES(?)", (code,))
     return code
-
-
-def password_hash(password, salt):
-    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 350000)
 
 
 def credentials(db, route, body):
@@ -91,6 +91,7 @@ def credentials(db, route, body):
         uid = db.execute("INSERT INTO users(name,salt,password) VALUES(?,?,?)",
                          (name,salt,password_hash(password,salt))).lastrowid
         db.execute("UPDATE invites SET used_by=? WHERE code=?",(uid,code))
+        db.execute("UPDATE users SET avatar=? WHERE id=?", ((uid-1)%12,uid))
     else:
         user = db.execute("SELECT * FROM users WHERE name=?", (name,)).fetchone()
         digest = password_hash(password, user["salt"] if user else bytes(16))
@@ -99,7 +100,7 @@ def credentials(db, route, body):
         uid = user["id"]
     token = secrets.token_urlsafe(32)
     db.execute("DELETE FROM sessions WHERE expires<=?", (time.time(),))
-    db.execute("INSERT INTO sessions VALUES(?,?,?)", (token_key(token),uid,int(time.time())+7*86400))
+    db.execute("INSERT INTO sessions(token,uid,expires,seen) VALUES(?,?,?,?)", (token_key(token),uid,int(time.time())+7*86400,int(time.time())))
     return {"token":token}
 
 
@@ -114,58 +115,52 @@ def identify(db, token):
     return row[0]
 
 
-def field(body, key, limit, strip=True):
-    value = body.get(key)
-    if not isinstance(value,str) or not value or len(value)>limit:
-        raise Rejected("请检查输入内容")
-    return value.strip() if strip else value
-
-
-def active(db, uid):
-    return db.execute("SELECT rooms.*, seats.seat FROM seats JOIN rooms USING(code) WHERE uid=? AND active=1",(uid,)).fetchone()
-
-
-def members(db, code):
-    return [dict(row) for row in db.execute("""SELECT seat, COALESCE(name, '人机 ' || (seat+1)) AS name,
-        COALESCE(points, 0) AS points, uid, uid IS NULL AS is_bot FROM seats
-        LEFT JOIN users ON users.id=seats.uid WHERE code=? ORDER BY seat""",(code,))]
-
-
-def room_host(db, code):
-    return db.execute("SELECT seat,uid FROM seats WHERE code=? AND uid IS NOT NULL ORDER BY rowid LIMIT 1",
-                      (code,)).fetchone()
-
-
-def dashboard(db, uid, modset=""):
-    user = dict(db.execute("SELECT name,points FROM users WHERE id=?", (uid,)).fetchone())
-    friends = [dict(row) for row in db.execute("""SELECT name,points,accepted,sender=? AS outgoing
-        FROM friends JOIN users ON id=CASE WHEN sender=? THEN target ELSE sender END
-        WHERE sender=? OR target=? ORDER BY name""",(uid,uid,uid,uid))]
-    challenges = [dict(row) for row in db.execute("""SELECT name,code FROM challenges JOIN rooms USING(code)
-        JOIN users ON users.id=challenges.sender WHERE target=? AND rooms.status='waiting'""",(uid,))]
-    room = active(db,uid)
+def dashboard(db, uid, modset="", known=None):
+    user = dict(db.execute("SELECT name,points,avatar,quiet FROM users WHERE id=?", (uid,)).fetchone())
+    friends = community.roster(db, uid)
+    challenges = community.invitations(db, uid)
+    blocked = [r[0] for r in db.execute("SELECT name FROM blocks JOIN users ON users.id=other WHERE uid=?", (uid,))]
+    room = lobby.summary(db,uid)
     info = None
     if room:
-        info = {k:room[k] for k in ("code","seat","status","rev")}
-        info["members"] = members(db,room["code"])
-        info["host_seat"] = room_host(db,room["code"])["seat"]
-        info["can_end_match"] = room["status"] == "playing" and room["seat"] == info["host_seat"]
+        info = lobby.room_info(db, room)
         if room["modset"]:
             info["modset"] = room["modset"]
             info["incompatible"] = modset != room["modset"]
-        if room["views"] and not info.get("incompatible"):
-            views = json.loads(room["views"])
+        visible = room["has_game"] and not info.get("incompatible")
+        if visible and known == [room["code"],room["seat"],room["rev"]]:
+            info["same_game"] = True
+        elif visible:
+            views = json.loads(db.execute("SELECT views FROM rooms WHERE code=?", (room["code"],)).fetchone()[0])
             game = views[room["seat"]]
             if game["stage"] == "play" and "seat_cards" not in game:
                 # Older saved views carry the same public picks on each owner's board.
                 game["seat_cards"] = [v["cards"] if "cards" in v else [v["card"]] for v in views]
             info["game"] = game
-    return {"user":user,"friends":friends,"challenges":challenges,"room":info,"augment_api":1}
+    return {"user":user,"friends":friends,"challenges":challenges,"room":info,"blocked":blocked,
+            "lobby_api":1,"auto_play_api":1,"watch_api":1,"augment_api":1,"character_api":1,"bot_level_api":1}
 
 
-def require_modset(required, body):
-    if required and required != body.get("modset"):
-        raise Rejected("扩展包与房间不一致，请安装相同版本并重启游戏", 412)
+def watch(db, uid, body):
+    """Check admission on every poll, including unchanged versions."""
+    code = field(body, "code", 6)
+    room = db.execute("""SELECT code,title,rev,audience FROM rooms
+        WHERE code=? AND status='playing' AND managed=1 AND allow_watch=1
+        AND private=0 AND pin_hash IS NULL AND audience IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM removals WHERE code=? AND uid=? AND until_ts>?)
+        AND NOT EXISTS(SELECT 1 FROM seats WHERE uid=? AND active=1)""",
+        (code, code, uid, int(time.time()), uid)).fetchone()
+    if not room:
+        raise Rejected("本桌暂不可观战", 403)
+    players = members(db, code)
+    if any(community.blocked(db, uid, p["uid"]) for p in players if p["uid"] is not None):
+        raise Rejected("本桌暂不可观战", 403)
+    result = {"code":code, "rev":room["rev"]}
+    if body.get("rev") != room["rev"]:
+        result["title"] = room["title"]
+        result["players"] = [{k:p[k] for k in ("name","avatar","is_bot")} for p in players]
+        result["table"] = json.loads(room["audience"])
+    return result
 
 
 def requested_modset(body):
@@ -180,46 +175,71 @@ def requested_modset(body):
     return catalog["signature"]
 
 
+def _awaiting_delegate(views, players):
+    delegated = {p["seat"] for p in players if p["delegated"]}
+    if not delegated:
+        return False
+    stage = views[0]["stage"]
+    if stage == "characters":
+        # Only fill missing roles after all connected humans have picked.
+        return any(not views[i]["character"] for i in delegated) and all(
+            p["is_bot"] or p["delegated"] or views[p["seat"]]["character"] for p in players)
+    if stage == "draft":
+        return any(views[i]["offers"] for i in delegated)
+    if stage == "between":
+        return any(not views[i]["confirmed"] for i in delegated)
+    if stage == "play":
+        if any(v["claims"] for v in views):
+            return any(views[i]["claims"] for i in delegated)
+        return views[0]["actor"] in delegated
+    return False
+
+
+def _automated(players):
+    return [p["seat"] for p in players if p["is_bot"] or p["delegated"]]
+
+
+def pulse(db, uid, token, body):
+    """Only a seated human's own heartbeat can resume a stalled table."""
+    now = int(time.time())
+    db.execute("UPDATE sessions SET seen=? WHERE token=?", (now, token_key(token)))
+    info = lobby.summary(db, uid)
+    if info and info["auto_play"] and info["status"]=="playing":
+        code = info["code"]
+        db.execute("UPDATE seats SET active_at=? WHERE code=? AND uid=?", (now, code, uid))
+        players = members(db, code)
+        if any(p["delegated"] for p in players) and (not info["modset"] or info["modset"]==body.get("modset")):
+            room = active(db, uid)
+            views = json.loads(room["views"])
+            if _awaiting_delegate(views, players):
+                result = engine.run({"state":room["state"], "resume_bots":True, "bots":_automated(players),
+                                     "modset":room["modset"], "publish":bool(room["allow_watch"])})
+                _store_result(db, room, players, views, result)
+    online = db.execute("SELECT count(DISTINCT uid) FROM sessions WHERE seen>=? AND expires>?",
+                        (now-lobby.ONLINE_WINDOW,now)).fetchone()[0]
+    return {"now":now, "online":online}
+
+
 def room_action(db, uid, route, body):
     room = active(db,uid)
-    if route in ("create","join"):
+    _apply_action(db, uid, room, route, body)
+    if route != "move":
+        chat.room_change(db, uid, route, body, room)
+
+
+def _apply_action(db, uid, room, route, body):
+    if route in ("create", "join", "quick"):
         if room:
             raise Rejected("请先退出当前房间")
-        if route == "create":
-            while True:
-                code = str(secrets.randbelow(900000)+100000)
-                if not db.execute("SELECT 1 FROM rooms WHERE code=?", (code,)).fetchone():
-                    break
-            db.execute("INSERT INTO rooms(code,status,modset) VALUES(?,'waiting',?)",(code,requested_modset(body)))
-        else:
-            code = field(body,"code",6)
-            target = db.execute("SELECT modset FROM rooms WHERE code=? AND status='waiting'",(code,)).fetchone()
-            if not target:
-                raise Rejected("房间不存在或已经开始")
-            require_modset(target["modset"],body)
-        taken = {p["seat"] for p in members(db,code)}
-        if len(taken)==4:
-            raise Rejected("房间已满")
-        db.execute("INSERT INTO seats(code,seat,uid) VALUES(?,?,?)",(code,min(set(range(4))-taken),uid))
-        db.execute("UPDATE rooms SET rev=rev+1 WHERE code=?", (code,))
-        db.execute("DELETE FROM challenges WHERE code=? AND target=?", (code,uid))
+        if route == "join" and "invitation" in body:
+            community.check_invitation(db, uid, body)
+        lobby.enter(db, uid, route, body, requested_modset(body) if route == "create" else "")
         return
     if not room or body.get("code") != room["code"]:
         raise Rejected("房间已变更",409)
     code, status = room["code"], room["status"]
-    if route == "leave":
-        if status == "playing":
-            raise Rejected("对局进行中，重新登录可回到本桌")
-        if status == "waiting":
-            db.execute("DELETE FROM seats WHERE code=? AND uid=?",(code,uid))
-            db.execute("DELETE FROM challenges WHERE code=? AND sender=?",(code,uid))
-            db.execute("UPDATE rooms SET rev=rev+1 WHERE code=?", (code,))
-            if not any(not p["is_bot"] for p in members(db,code)):
-                db.execute("DELETE FROM challenges WHERE code=?", (code,))
-                db.execute("DELETE FROM seats WHERE code=?", (code,))
-                db.execute("DELETE FROM rooms WHERE code=?", (code,))
-        else:
-            db.execute("UPDATE seats SET active=0 WHERE code=? AND uid=?",(code,uid))
+    if route in lobby.ROOM_ROUTES:
+        lobby.manage(db, uid, room, route, body)
         return
     previous_views = json.loads(room["views"]) if room["views"] else []
     oldest = room["rev"]
@@ -228,6 +248,8 @@ def room_action(db, uid, route, body):
     revision = body.get("rev")
     if type(revision) is not int or not oldest <= revision <= room["rev"]:
         raise Rejected("牌桌已更新，请重新选择",409)
+    if room["auto_play"] and route=="move":
+        db.execute("UPDATE seats SET active_at=? WHERE code=? AND uid=?", (int(time.time()),code,uid))
     players = members(db,code)
     host = room_host(db,code)
     if route == "end_match":
@@ -239,23 +261,19 @@ def room_action(db, uid, route, body):
             db.executemany("UPDATE users SET points=points+? WHERE id=?",
                            [(sum(hand["delta"][p["seat"]] for hand in history), p["uid"])
                             for p in players if not p["is_bot"]])
-        db.execute("UPDATE rooms SET status='waiting', state=NULL, views=NULL, rev=rev+1 WHERE code=?", (code,))
+        community.save_result(db, room, players, history, True)
+        lobby.reset(db, code)
         return
     require_modset(room["modset"],body)
-    if route == "add_bot":
-        if status != "waiting" or uid != host["uid"]:
-            raise Rejected("只有房主可以在开局前添加人机")
-        free = set(range(4)) - {p["seat"] for p in players}
-        if not free:
-            raise Rejected("房间已满")
-        db.execute("INSERT INTO seats(code,seat,uid) VALUES(?,?,NULL)", (code,min(free)))
-        db.execute("UPDATE rooms SET rev=rev+1 WHERE code=?", (code,))
-        return
-    bots = [p["seat"] for p in players if p["is_bot"]]
+    bots = _automated(players)
     if route == "start":
         if status != "waiting" or len(players)!=4 or host["uid"]!=uid:
-            raise Rejected("需坐满四人，由首位玩家开局")
-        result = engine.run({"names":[p["name"] for p in players],"bots":bots,"modset":room["modset"]})
+            raise Rejected("需坐满四人，由房主开局")
+        characters, bot_level = lobby.start_options(room, players, host, body)
+        if room["auto_play"]:
+            db.execute("UPDATE seats SET active_at=? WHERE code=? AND uid IS NOT NULL", (int(time.time()),code))
+        result = engine.run({"names":[p["name"] for p in players],"bots":bots,"modset":room["modset"],
+                             "characters":characters,"bot_level":bot_level,"publish":bool(room["allow_watch"])})
         db.execute("DELETE FROM challenges WHERE code=?", (code,))
     elif route == "move" and status == "playing":
         action = body.get("action")
@@ -272,11 +290,16 @@ def room_action(db, uid, route, body):
         if not isinstance(tiles,list) or len(tiles)>7 or any(type(t) is not int or not 0<=t<=33 for t in tiles):
             raise Rejected("无效牌面")
         result = engine.run({"state":room["state"],"seat":room["seat"],"action":action,
-                             "bots":bots,"modset":room["modset"]})
+                             "bots":bots,"modset":room["modset"],"publish":bool(room["allow_watch"])})
     else:
         raise Rejected("当前无法执行此操作")
+    _store_result(db, room, players, previous_views, result)
+
+
+def _store_result(db, room, players, previous_views, result):
     if "error" in result:
         raise Rejected(result["error"])
+    code = room["code"]
     # Keep independent selections valid until the player's private decision changes.
     for seat, view in enumerate(result["views"]):
         oldest = room["rev"] + 1
@@ -294,39 +317,15 @@ def room_action(db, uid, route, body):
             if prior == current:
                 oldest = prior_rev
         # Retain brief gaps between polls without invalidating an independent decision.
-        view["events"] = (backlog + recent)[-max(32,len(recent)):] if view["stage"] != "draft" else []
+        view["events"] = (backlog + recent)[-max(32,len(recent)):] if view["stage"] not in ("characters","draft") else []
         view["input_rev"] = oldest
     finished = result["stage"]=="finished"
-    db.execute("UPDATE rooms SET state=?, views=?, rev=rev+1,status=? WHERE code=?",
-               (result["state"],json.dumps(result["views"],ensure_ascii=False),"finished" if finished else "playing",code))
+    audience = json.dumps(result["audience"]) if room["allow_watch"] and "audience" in result else None
+    db.execute("UPDATE rooms SET state=?, views=?, rev=rev+1,status=?,hand=?,audience=? WHERE code=?",
+               (result["state"],json.dumps(result["views"],ensure_ascii=False),"finished" if finished else "playing",
+                result["views"][0]["number"],audience,code))
+    if finished:
+        community.save_result(db, room, players, result["views"][0]["history"], False)
     if finished and not room["modset"]:
         db.executemany("UPDATE users SET points=points+? WHERE id=?",
                        [(result["scores"][p["seat"]],p["uid"]) for p in players if not p["is_bot"]])
-
-
-def social(db, uid, route, body):
-    name = field(body,"name",20)
-    other = db.execute("SELECT id FROM users WHERE name=?",(name,)).fetchone()
-    if not other or other[0]==uid:
-        raise Rejected("请选择其他已注册用户")
-    target = other[0]
-    link = db.execute("SELECT * FROM friends WHERE (sender=? AND target=?) OR (sender=? AND target=?)",
-                      (uid,target,target,uid)).fetchone()
-    if route == "friend":
-        if not link:
-            db.execute("INSERT INTO friends(sender,target) VALUES(?,?)",(uid,target))
-        elif link["sender"]==target and not link["accepted"]:
-            db.execute("UPDATE friends SET accepted=1 WHERE sender=? AND target=?",(target,uid))
-        else:
-            raise Rejected("已添加或正在等待对方接受")
-    elif route == "decline":
-        db.execute("DELETE FROM friends WHERE sender=? AND target=? AND accepted=0",(target,uid))
-    else:
-        room = active(db,uid)
-        if not link or not link["accepted"] or not room or room["status"]!="waiting" or room["code"]!=body.get("code"):
-            raise Rejected("请在等候中的房间邀请好友")
-        if active(db,target):
-            raise Rejected("好友已在其他牌桌")
-        if len(members(db,room["code"]))==4:
-            raise Rejected("房间已满")
-        db.execute("INSERT OR REPLACE INTO challenges VALUES(?,?,?)",(room["code"],uid,target))

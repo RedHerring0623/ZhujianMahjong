@@ -8,11 +8,11 @@ import wave
 from pathlib import Path
 
 import numpy as np
+from film_specs import FPS, SHORTS, cover_frame, frame_count
 
 HERE = Path(__file__).resolve().parent
 SAMPLE_RATE = 48000
 DURATION = 4.25
-FRAMES = 102
 MELODIES = {
     "lotus": [74, 81, 83, 86, 90, 93, 95, 98, 102],
     "winds": [67, 74, 79, 86],
@@ -187,6 +187,38 @@ def menu_cues():
         write_audio(folder / (name + ".wav"), voice)
 
 
+def drum_cue():
+    """A single short stroke with a skin attack and a resonant wooden shell."""
+    t = np.arange(round(SAMPLE_RATE * 0.52)) / SAMPLE_RATE
+    noise = np.random.default_rng(502).standard_normal(len(t))
+    attack = np.convolve(noise, np.hanning(12) / 6, "same") * np.exp(-115 * t)
+    phase = math.tau * (113 * t + 1.32 * (1 - np.exp(-56 * t)))
+    body = sum(
+        level * np.sin(partial * phase) * np.exp(-decay * t)
+        for partial, level, decay in [(1, 1, 11), (1.59, 0.51, 14), (2.14, 0.34, 21), (3.6, 0.18, 30)]
+    )
+    stroke = (body + 1.1 * attack) * (1 - np.exp(-t * 1600))
+    stroke *= np.minimum(1, (0.52 - t) / 0.09)
+    write_audio(HERE.parent / "client/assets/audio/drum.wav", np.column_stack((stroke, stroke)))
+
+
+def tile_slide():
+    """Felt friction as a tile leaves the hand. The table times the impact separately."""
+    t = np.arange(round(SAMPLE_RATE * 0.32)) / SAMPLE_RATE
+    noise = np.random.default_rng(419).standard_normal(len(t))
+
+    def smooth(width):
+        window = np.hanning(width)
+        return np.convolve(noise, window / window.sum(), "same")
+
+    # A brief rough edge gives way to a softer swish as the tile lifts.
+    felt = smooth(26)
+    grain = (smooth(9) - felt) * np.exp(-t * 25)
+    slide = ((felt - smooth(94)) + 0.54 * grain) * (1 - np.exp(-t * 320))
+    slide *= np.exp(-t * 9) * np.minimum(1, (0.32 - t) / 0.08)
+    write_audio(HERE.parent / "client/assets/audio/tile_slide.wav", np.column_stack((slide, slide)))
+
+
 def write_audio(destination, stereo):
     samples = (stereo * (10500 / np.max(abs(stereo)))).astype("<i2")
     with wave.open(str(destination), "wb") as file:
@@ -194,9 +226,16 @@ def write_audio(destination, stereo):
         file.writeframes(samples.tobytes())
 
 
+def destination(name):
+    group = "shorts" if name in SHORTS else "limit"
+    folder = HERE.parent / "client/assets/settlement" / group
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / name
+
+
 def poster(name, ffmpeg, frames):
     """A lightweight gallery preview from the final camera composition."""
-    dest = HERE.parent / "client/assets/settlement/limit" / f"{name}.webp"
+    dest = destination(name).with_suffix(".webp")
     subprocess.run(
         [
             ffmpeg,
@@ -204,7 +243,7 @@ def poster(name, ffmpeg, frames):
             "error",
             "-y",
             "-i",
-            str(frames / "087.png"),
+            str(frames / f"{cover_frame(name):03d}.png"),
             "-vf",
             "scale=360:224:flags=lanczos",
             "-c:v",
@@ -222,10 +261,11 @@ def encode(name, ffmpeg, frames):
     folder.mkdir(parents=True, exist_ok=True)
     output = folder / (name + ".ogv")
     sound = folder / "score.wav"
-    for i in range(1, FRAMES + 1):
+    for i in range(1, frame_count(name) + 1):
         if not (frames / f"{i:03}.png").is_file():
             raise FileNotFoundError(f"{name}: missing frame {i}")
-    mix(name, sound)
+    if name not in SHORTS:
+        mix(name, sound)
     subprocess.run(
         [
             ffmpeg,
@@ -233,36 +273,33 @@ def encode(name, ffmpeg, frames):
             "error",
             "-y",
             "-framerate",
-            "24",
+            str(FPS),
             "-start_number",
             "1",
             "-i",
             str(frames / "%03d.png"),
-            "-i",
-            str(sound),
+            *([] if name in SHORTS else ["-i", str(sound)]),
             "-t",
-            str(DURATION),
+            str(frame_count(name) / FPS),
             "-pix_fmt",
             "yuv420p",
             "-c:v",
             "libtheora",
             "-q:v",
             "8",
-            "-c:a",
-            "libvorbis",
-            "-q:a",
-            "4",
+            *(["-an"] if name in SHORTS else ["-c:a", "libvorbis", "-q:a", "4"]),
             str(output),
         ],
         check=True,
     )
-    subprocess.run(
+    decoded = subprocess.run(
         [ffmpeg, "-v", "error", "-xerror", "-i", str(output), "-f", "null", "-"],
-        check=True,
+        stderr=subprocess.PIPE,
     )
-    shutil.copyfile(
-        output, HERE.parent / "client/assets/settlement/limit" / output.name
-    )
+    # Some libtheora errors (coefficient overflow) leave the exit code at 0.
+    if decoded.returncode or decoded.stderr:
+        raise ValueError(f"{name}: {decoded.stderr[:400].decode(errors='replace')}")
+    shutil.copyfile(output, destination(name).with_suffix(".ogv"))
     poster(name, ffmpeg, frames)
     print(name, output.stat().st_size, "bytes")
 
@@ -282,12 +319,12 @@ def find_ffmpeg():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("name", choices=[*MELODIES, "win", "menu"])
+    parser.add_argument("name", choices=[*MELODIES, *SHORTS, "win", "menu", "drum", "tile_slide"])
     parser.add_argument("--ffmpeg")
     parser.add_argument(
         "--frames-dir",
         type=Path,
-        help="Folder with 001.png through 102.png rendered from the edited Blender project",
+        help="Folder with 001.png through 054.png (64 fan) or 102.png (88 fan)",
     )
     parser.add_argument("--poster-only", action="store_true")
     opt = parser.parse_args()
@@ -296,6 +333,10 @@ if __name__ == "__main__":
         win_chime()
     elif opt.name == "menu":
         menu_cues()
+    elif opt.name == "drum":
+        drum_cue()
+    elif opt.name == "tile_slide":
+        tile_slide()
     elif opt.poster_only:
         poster(opt.name, opt.ffmpeg or find_ffmpeg(), frames)
     else:

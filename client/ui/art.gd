@@ -18,6 +18,7 @@ const WRAP := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextSer
 static var _number_gap := RegEx.create_from_string(r"(?<=[0-9]) (?=\p{Han})")
 static var lock_style: StyleBoxFlat
 static var shadow: StyleBoxFlat
+static var small_shadow: ImageTexture
 
 # Keep quantities like "10 番" together without changing the catalog text.
 static func keep_units(value: String) -> String:
@@ -39,15 +40,47 @@ static func centered(canvas: CanvasItem, font: Font, bounds: Rect2, value: Strin
 	var base := bounds.get_center().y + (font.get_ascent(fontsize) - font.get_descent(fontsize)) * 0.5
 	label(canvas, font, Vector2(bounds.position.x, base), value, fontsize, color, bounds.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
+# A small tile's penumbra is only a few pixels wide. Rasterize the rounded
+# contact once, so a river doesn't rebuild dozens of shadow meshes per turn.
+static func _small_shadow() -> ImageTexture:
+	if small_shadow == null:
+		var image := Image.create(48,64,false,Image.FORMAT_RGBA8)
+		for y in 64:
+			for x in 48:
+				var corner := (Vector2(x+0.5,y+0.5)-Vector2(24,32)).abs()-Vector2(13,21)
+				var distance := corner.max(Vector2.ZERO).length()-6.0
+				var color := Color("#00080b94").lerp(Color("#001011b0"),1-smoothstep(-0.6,0.6,distance))
+				color.a *= 1-smoothstep(0,4,distance)
+				image.set_pixel(x,y,color)
+		image.generate_mipmaps()
+		small_shadow = ImageTexture.create_from_image(image)
+	return small_shadow
+
 static func _contact(canvas: CanvasItem, rect: Rect2, raised: bool) -> void:
+	var offset := Vector2(0.8,rect.size.y*(0.15 if raised else 0.087))
+	if Phone.active and not raised and rect.size.y<=64:
+		canvas.draw_texture_rect(_small_shadow(),Rect2(rect.position+offset,rect.size).grow(4),false)
+		return
 	if shadow == null:
 		shadow = StyleBoxFlat.new()
 		shadow.bg_color = Color("#001011b0")
 		shadow.shadow_color = Color("#00080b94")
 		shadow.shadow_size = 4
 		shadow.set_corner_radius_all(6)
-	var offset := Vector2(0.8,rect.size.y*(0.15 if raised else 0.087))
 	canvas.draw_style_box(shadow,Rect2(rect.position+offset,rect.size).grow(-0.7))
+
+static func _body(canvas: CanvasItem, rect: Rect2, frame: int, raised: bool) -> void:
+	var pixel := rect.size / Vector2(200,280*cos(PITCH))
+	var center := rect.get_center() + Vector2(0,50*sin(PITCH)*pixel.y)
+	var body := Rect2(center-FRAME*pixel/2,FRAME*pixel)
+	var src := Rect2(Vector2(frame%7,frame/7)*FRAME,FRAME)
+	var tint := Color(1.12,1.12,1.09) if raised else Color(1.045,1.025,1.0)
+	canvas.draw_texture_rect_region(BODY,body,src,tint)
+
+static func _decal(canvas: CanvasItem, rect: Rect2, tile: int) -> void:
+	var uv := Vector2(tile%9,tile/9)*CELL_SIZE
+	var size := CELL_SIZE*minf(rect.size.x/CELL_SIZE.x,rect.size.y/CELL_SIZE.y)
+	canvas.draw_texture_rect_region(FACES,Rect2(rect.get_center()-size/2,size),Rect2(uv,CELL_SIZE))
 
 # Orthographic projection of the 2 x 2.8 x 1 body in artwork/tiles.py. The image
 # contains no tile IDs. Only the visible, viewer-specific face gets a decal.
@@ -55,19 +88,16 @@ static func turn_tile(canvas: CanvasItem, rect: Rect2, tile: int, flip: float, r
 	var frame := clampi(roundi(flip*LAST),0,LAST)
 	if grounded:
 		_contact(canvas,rect,raised)
-	var pixel := rect.size / Vector2(200,280*cos(PITCH))
-	var center := rect.get_center() + Vector2(0,50*sin(PITCH)*pixel.y)
-	var body := Rect2(center-FRAME*pixel/2,FRAME*pixel)
-	var src := Rect2(Vector2(frame%7,frame/7)*FRAME,FRAME)
-	var tint := Color(1.12,1.12,1.09) if raised else Color(1.045,1.025,1.0)
-	canvas.draw_texture_rect_region(BODY,body,src,tint)
+	_body(canvas,rect,frame,raised)
 	if frame <= LAST/2 or tile < 0:
 		return
+	if frame == LAST:
+		_decal(canvas,rect,tile)
+		return
+	var pixel := rect.size / Vector2(200,280*cos(PITCH))
+	var center := rect.get_center() + Vector2(0,50*sin(PITCH)*pixel.y)
 	var uv := Vector2(tile%9,tile/9)*CELL_SIZE
 	var size := CELL_SIZE*minf(rect.size.x/CELL_SIZE.x,rect.size.y/CELL_SIZE.y)
-	if frame == LAST:
-		canvas.draw_texture_rect_region(FACES,Rect2(rect.get_center()-size/2,size),Rect2(uv,CELL_SIZE))
-		return
 	var angle := PI*(1.0-float(frame)/LAST)
 	var origin := center + Vector2(50*sin(angle),-50*cos(angle)*sin(PITCH))*pixel
 	var x := Vector2(size.x*cos(angle),size.x*pixel.y/pixel.x*sin(angle)*sin(PITCH))/2
@@ -108,11 +138,29 @@ static func lock_badge(canvas: CanvasItem, font: Font, rect: Rect2) -> void:
 static func back(canvas: CanvasItem, rect: Rect2) -> void:
 	turn_tile(canvas,rect,-1,0,false,true)
 
-static func public_face(canvas: CanvasItem, rect: Rect2, tile: int, hovered: int) -> void:
-	face(canvas, rect, tile)
+static func _highlight(canvas: CanvasItem, rect: Rect2, tile: int, hovered: int) -> void:
 	if tile == hovered:
 		canvas.draw_rect(rect, Color(1.0, 0.69, 0.10, 0.27))
 		canvas.draw_rect(rect.grow(-1), Color("#ffc34d"), false, 2.4, true)
+
+static func public_face(canvas: CanvasItem, rect: Rect2, tile: int, hovered: int) -> void:
+	face(canvas, rect, tile)
+	_highlight(canvas,rect,tile,hovered)
+
+# Non-overlapping phone slots can share one draw batch per layer. Empty
+# faces mean backs only. Never look up a concealed tile to paint its back.
+static func static_tiles(canvas: CanvasItem, slots: Array[Rect2], faces := [], hovered := -1) -> void:
+	for rect in slots:
+		_contact(canvas,rect,false)
+	for rect in slots:
+		_body(canvas,rect,0 if faces.is_empty() else LAST,false)
+	if faces.is_empty():
+		return
+	for i in slots.size():
+		_decal(canvas,slots[i],faces[i])
+	if hovered>=0:
+		for i in slots.size():
+			_highlight(canvas,slots[i],faces[i],hovered)
 
 static func meld_back(index: int, count: int, concealed: bool) -> bool:
 	return concealed and (index == 0 or index == count - 1)

@@ -2,7 +2,7 @@ extends "res://ui/menu_style.gd"
 
 const Board = preload("res://ui/online_board.gd")
 const Cards = preload("res://game/augments.gd")
-var api := HTTPRequest.new()
+var api: HTTPRequest
 var interval := Timer.new()
 var page := Control.new()
 var notice := Label.new()
@@ -17,11 +17,23 @@ var submitted_login := {}
 var invite := ""
 var friend_name := ""
 var room_code := ""
+var characters_for_room := ""
+var hard_bots_for_room := ""
 var data := {}
 var registering := false
 var board: Board
 var end_button: Button
-var landscape := Summit.new()
+const Scenery = preload("res://ui/teahouse/scenery.gd")
+const Login = preload("res://ui/teahouse/login.gd")
+const Address = preload("res://ui/teahouse/address.gd")
+var default_endpoint := ""
+var server_file := Address.PATH
+var configuring := false
+const Hub = preload("res://ui/teahouse/hub.gd")
+const Wire = preload("res://ui/teahouse/wire.gd")
+var wire: Wire
+var hub: Hub
+var landscape := Scenery.new()
 var phone_panels: Array[Rect2] = []
 
 func _ready() -> void:
@@ -29,7 +41,8 @@ func _ready() -> void:
 	Cards.load_mods()
 	landscape.show_behind_parent = true
 	add_child(landscape)
-	endpoint = endpoint.strip_edges().trim_suffix("/")
+	default_endpoint = endpoint.strip_edges().trim_suffix("/")
+	endpoint = Address.read(server_file,default_endpoint)
 	_restore_login()
 	add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -40,9 +53,6 @@ func _ready() -> void:
 	notice.add_theme_color_override("font_outline_color",Ink.SHADE)
 	notice.add_theme_constant_override("outline_size",7)
 	notice.add_theme_color_override("font_color",Art.GOLD)
-	add_child(api)
-	api.timeout = 20
-	api.request_completed.connect(_response)
 	interval.wait_time = 0.8
 	interval.timeout.connect(func():
 		if not token.is_empty() and pending.is_empty(): request("state"))
@@ -67,11 +77,13 @@ func _layout_phone() -> void:
 		place(end_button,Phone.bounds().end.x-168,9,141,72)
 		board.refresh()
 	else:
+		if is_instance_valid(hub):
+			clear_page()
 		render()
 
 func _place_phone_notice(room) -> void:
 	# The bottom of an active table is occupied by the hand or carry-over tiles.
-	if room != null and room.has("game") and room.game.stage != "draft":
+	if room != null and room.has("game") and room.game.stage not in ["characters","draft"]:
 		notice.max_lines_visible = 2
 		notice.add_theme_font_size_override("font_size",24)
 		place(notice,854,7,165+Phone.extra,76)
@@ -84,24 +96,50 @@ func _place_phone_notice(room) -> void:
 func _process(_delta: float) -> void:
 	# Android keyboards have different heights in landscape. Pan only the form,
 	# keeping its logical coordinates and the current focus/selection intact.
-	if is_instance_valid(board):
+	var target: Control = page
+	if is_instance_valid(hub) and is_instance_valid(hub.layer):
+		target = hub.layer
+		page.position.y = 0
+	elif is_instance_valid(board):
 		return
-	var shift := 0.0
+	var origin := Phone.screen.position.y if target!=page else 0.0
+	var shift := origin
 	var keyboard := DisplayServer.virtual_keyboard_get_height()
 	var field := get_viewport().gui_get_focus_owner()
+	var top := DisplayServer.window_get_size().y-keyboard
+	if is_instance_valid(hub):
+		for panel in [hub.chat,hub.expanded]:
+			if not is_instance_valid(panel): continue
+			var available := INF
+			if keyboard > 0 and field==panel.input:
+				var screen: Transform2D = get_viewport().get_screen_transform()*panel.get_global_transform_with_canvas()
+				available = (top-screen.origin.y)/screen.y.y + target.position.y-origin
+			panel.fit_keyboard(available)
 	if keyboard > 0 and field is LineEdit:
 		var to_pixels := get_viewport().get_screen_transform()*field.get_global_transform_with_canvas()
 		var bottom := (to_pixels*Vector2(0,field.size.y+26)).y
-		var top := DisplayServer.window_get_size().y-keyboard
-		shift = minf(0,page.position.y+(top-bottom)/to_pixels.y.y)
-	if absf(shift-page.position.y)>0.5:
-		page.position.y = shift
+		shift = minf(origin,target.position.y+(top-bottom)/to_pixels.y.y)
+	if absf(shift-target.position.y)>0.5:
+		target.position.y = shift
 		queue_redraw()
 
 func _menu() -> void:
 	get_tree().change_scene_to_file("res://menu.tscn")
 
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not Phone.active and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
+		if configuring:
+			configure_server(false)
+			get_viewport().set_input_as_handled()
+		elif is_instance_valid(hub) and hub.back():
+			get_viewport().set_input_as_handled()
+
 func _back() -> void:
+	if configuring:
+		configure_server(false)
+		return
+	if is_instance_valid(hub) and hub.back():
+		return
 	if is_instance_valid(board):
 		if not board.cancel_action():
 			_table_menu()
@@ -115,6 +153,9 @@ func _back() -> void:
 func _table_menu() -> void:
 	Phone.close_dialog(board)
 	var actions := [["暂离牌桌",_menu]]
+	if is_instance_valid(hub):
+		var unread := int(wire.inbox.room)+int(wire.inbox.private)
+		actions.push_front(["聊天"+(" %d" % mini(99,unread) if unread else ""),hub.open_chat.bind({})])
 	if board.room.get("can_end_match",false):
 		actions.append(["提前结束对局",_confirm_end])
 	Phone.dialog(self,"牌桌菜单","暂离会保留座位，重新登录就可以回来。",actions,"继续对局")
@@ -126,6 +167,21 @@ func _confirm_end() -> void:
 
 func _end_match() -> void:
 	request("end_match",{"code":board.room.code,"rev":int(board.room.rev)})
+
+func configure_server(editing: bool) -> void:
+	if not pending.is_empty() or not token.is_empty(): return
+	configuring = editing
+	notice.text = ""
+	render()
+
+func select_server(value: String) -> void:
+	if not configuring or not token.is_empty() or not pending.is_empty(): return
+	if endpoint!=value:
+		endpoint = value
+		invite = ""
+		submitted_login.clear()
+		_restore_login()
+	configure_server(false)
 
 func _toggle_registration() -> void:
 	if not pending.is_empty():
@@ -140,25 +196,19 @@ func _toggle_registration() -> void:
 	render()
 
 func _draw() -> void:
+	if data.is_empty() or is_instance_valid(hub):
+		return
 	if Phone.active:
 		if is_instance_valid(board):
 			draw_rect(Phone.screen,Ink.SHADE)
 			return
-		if not data.is_empty():
-			draw_rect(Phone.screen,Color("#032126c7"))
+		draw_rect(Phone.screen,Color("#032126c7"))
 		draw_set_transform(page.position)
-		if data.is_empty():
-			Ink.panel(self,phone_panels[0])
-			Ink.rule(self,Vector2(phone_panels[0].get_center().x,204),322,Ink.LINE)
-		else:
-			Ink.panel(self,phone_panels[1])
-			Ink.panel(self,phone_panels[2])
+		Ink.panel(self,phone_panels[1])
+		Ink.panel(self,phone_panels[2])
 		return
 	if is_instance_valid(board):
 		draw_rect(Rect2(Vector2.ZERO,size),Ink.SHADE)
-	elif data.is_empty():
-		Ink.panel(self,Rect2(66,95,582,710))
-		Ink.rule(self,Vector2(357,191),241,Ink.LINE)
 	else:
 		draw_rect(Rect2(Vector2.ZERO,size),Color("#032126c7"))
 		Ink.panel(self,Rect2(46,126,665,724))
@@ -180,24 +230,43 @@ func _toggle_remember(enabled: bool, checkbox: CheckBox) -> void:
 func request(route: String, payload := {}) -> void:
 	if pending == "state" and route != "state":
 		api.cancel_request()
+		api.queue_free()
 		pending = ""
 	if not pending.is_empty():
+		if route!="state" and is_instance_valid(hub): hub.hint("正在处理上一步，请稍候")
 		return
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	if not token.is_empty():
 		headers.append("Authorization: Bearer "+token)
+		payload = payload.duplicate()
+		if data.get("lobby_api",0)==1:
+			payload.lobby_api = 1
+			var current = data.get("room")
+			if route=="state" and current!=null and current.has("game"):
+				payload.known_game = [current.code,int(current.seat),int(current.rev)]
 		if not Cards.signature.is_empty():
-			payload = payload.duplicate()
 			payload.modset = Cards.signature
+	api = HTTPRequest.new()
+	api.timeout = 12 if route=="state" else 30
+	api.max_redirects = 0
+	add_child(api)
+	api.request_completed.connect(_completed.bind(api),CONNECT_ONE_SHOT)
 	pending = route
 	if route in ["login","register"]:
 		notice.text = "正在连接服务器…"
 	var err := api.request(endpoint+"/api/"+route,headers,HTTPClient.METHOD_POST,JSON.stringify(payload))
 	if err != OK:
+		api.queue_free()
 		pending = ""
 		notice.text = "无法连接，请检查服务器地址"
 	elif route in ["login","register"]:
 		submitted_login = {"name":payload.name.strip_edges(), "password":payload.password}
+
+func _completed(result: int, status: int, headers: PackedStringArray, bytes: PackedByteArray, source: HTTPRequest) -> void:
+	if source!=api: return
+	api.queue_free()
+	api = null
+	_response(result,status,headers,bytes)
 
 func _response(result: int, status: int, _headers: PackedStringArray, bytes: PackedByteArray) -> void:
 	var route := pending
@@ -213,6 +282,9 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 		return
 	if status != 200:
 		notice.text = reply.get("error","请求失败")
+		if is_instance_valid(hub) and status!=401:
+			hub.on_error(route,status,notice.text)
+			notice.text = ""
 		if status == 401 and not token.is_empty():
 			token = ""
 			data = {}
@@ -239,12 +311,26 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 	else:
 		if route != "state" or notice.text in ["连接中断，正在尝试重连…","正在连接服务器…"]:
 			notice.text = "邀请已发送" if route == "challenge" else ""
+		if reply.get("room") is Dictionary and reply.room.get("same_game",false):
+			var old = data.get("room")
+			if old==null or not old.has("game") or old.code!=reply.room.code or old.rev!=reply.room.rev or old.seat!=reply.room.seat:
+				# A changed identity must always get a fresh private view.
+				return
+			reply.room.erase("same_game")
+			reply.room.game = old.game
 		if data != reply:
 			var previous = data.get("room")
 			data = reply
 			render()
 			if previous is Dictionary and previous.get("status") == "playing" and room_returned_to_waiting(previous.code):
-				notice.text = "扩展房已提前结束，不计账户积分。" if previous.has("modset") else "房主已提前结束对局，已完成的局已结算。"
+				var message := "扩展房已提前结束，不计账户积分。" if previous.has("modset") else "房主已提前结束对局，已完成的局已结算。"
+				if is_instance_valid(hub): hub.hint(message)
+				else: notice.text = message
+			elif route=="state" and previous is Dictionary and data.get("room")==null and is_instance_valid(hub):
+				hub.hint("房间已解散或你已离开该桌")
+		if is_instance_valid(hub) and route!="state":
+			notice.text = ""
+			hub.on_success(route)
 		if route == "state" and is_instance_valid(board):
 			board.retry_unconfirmed_pick()
 
@@ -259,6 +345,13 @@ func clear_page() -> void:
 		page.remove_child(n)
 		n.queue_free()
 	board = null
+	hub = null
+
+func _mount_hub(on_board: bool) -> void:
+	hub = Hub.new()
+	page.add_child(hub)
+	hub.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hub.setup(self,wire,on_board)
 
 func input_row(parent: Control, title: String, value: String, update: Callable, hide := false) -> LineEdit:
 	if Phone.active:
@@ -307,11 +400,26 @@ func column(x: int,y: int,w: int,h: int) -> VBoxContainer:
 
 func render() -> void:
 	var room = data.get("room")
+	var modern: bool = data.get("lobby_api",0)==1
+	if modern and not is_instance_valid(wire):
+		wire = Wire.new()
+		wire.session = self
+		add_child(wire)
+	elif not modern and is_instance_valid(wire):
+		remove_child(wire)
+		wire.queue_free()
+		wire = null
 	if Phone.active:
 		_place_phone_notice(room)
 	if room != null and room.has("game") and board != null:
 		board.update_room(room)
 		end_button.visible = Phone.active or room.get("can_end_match",false)
+		if is_instance_valid(hub):
+			hub.sync()
+		return
+	var tea: bool = modern and (room==null or (room.get("managed",false) and not room.get("incompatible",false) and not room.has("game")))
+	if tea and is_instance_valid(hub) and not hub.game and hub.room.get("code","")==("" if room==null else room.code):
+		hub.sync()
 		return
 	clear_page()
 	landscape.visible = room == null or not room.has("game")
@@ -321,10 +429,13 @@ func render() -> void:
 		board.room = room
 		board.play.connect(func(action): request("move",{"code":room.code,"rev":int(board.room.rev),"action":action}))
 		board.leave.connect(func(): request("leave",{"code":room.code}))
+		board.rematch.connect(func(): request("rematch",{"code":room.code,"rev":int(board.room.rev)}))
 		page.add_child(board)
 		board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if modern: _mount_hub(true)
 		if Phone.active:
 			end_button = button(page,"菜单",_table_menu)
+			if is_instance_valid(hub): hub._badges()
 			place(end_button,Phone.bounds().end.x-168,9,141,72)
 			return
 		var confirm := ConfirmationDialog.new()
@@ -345,48 +456,39 @@ func render() -> void:
 		away.custom_minimum_size.y = 35
 		place(away,1268,861,120,35)
 		return
+	if tea:
+		landscape.scene = Scenery.HALL if room==null else Scenery.ROOM
+		_mount_hub(false)
+		return
+	# Older servers and pre-update, code-only rooms retain their original controls.
+	if is_instance_valid(wire): wire.listen({})
+	landscape.scene = Scenery.GATE if data.is_empty() else Scenery.HALL
+	if data.is_empty():
+		if configuring:
+			var server := Address.new()
+			page.add_child(server)
+			server.setup(self)
+			return
+		var login := Login.new()
+		page.add_child(login)
+		login.setup(self)
+		return
 	var mast := label(page,"竹间麻将·联机对战",32,Ink.PAPER)
 	mast.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var back := button(page,"返回主菜单",_back if Phone.active else _menu)
-	place(mast,110 if data.is_empty() else 75,118 if data.is_empty() else 39,320,60)
-	place(back,460 if data.is_empty() else 1198,124 if data.is_empty() else 45,147,48)
+	place(mast,75,39,320,60)
+	place(back,1198,45,147,48)
 	if Phone.active:
-		var area := phone_panels[0] if data.is_empty() else Phone.bounds()
-		var y := 102 if data.is_empty() else 24
-		place(mast,area.position.x+48,y,418,79)
-		place(back,area.end.x-248,y,200,79)
-		if registering:
-			back.text = "返回登录"
+		var area := Phone.bounds()
+		place(mast,area.position.x+48,24,418,79)
+		place(back,area.end.x-248,24,200,79)
 		mast.add_theme_font_size_override("font_size",37)
-	if data.is_empty():
-		var box := column(int(phone_panels[0].position.x)+48,222 if registering else 252,650,563) if Phone.active else column(115,219 if registering else 250,484,546)
-		box.add_theme_constant_override("separation",22 if Phone.active else 16)
-		label(box,"邀请码注册" if registering else "登录牌桌",36,Ink.GOLD)
-		input_row(box,"用户名",account,func(v): account=v)
-		input_row(box,"密码",secret,func(v): secret=v,true)
-		if registering:
-			input_row(box,"一次性邀请码",invite,func(v): invite=v)
-		if not Phone.active and ClassDB.class_exists(LOGIN_STORE):
-			var remember := CheckBox.new()
-			remember.text = "在这台电脑上记住用户名和密码"
-			remember.add_theme_font_size_override("font_size",18)
-			for state in ["normal","hover","pressed","hover_pressed"]:
-				remember.add_theme_stylebox_override(state,StyleBoxEmpty.new())
-			remember.add_theme_icon_override("unchecked",preload("res://assets/ink/unchecked.svg"))
-			remember.add_theme_icon_override("checked",preload("res://assets/ink/checked.svg"))
-			remember.button_pressed = remember_login
-			remember.toggled.connect(_toggle_remember.bind(remember))
-			box.add_child(remember)
-		var enter := button(box,"注册并登录" if registering else "登录",func():
-			request("register" if registering else "login",{"name":account,"password":secret,"invite":invite}))
-		Ink.primary_button(enter)
-		if not (Phone.active and registering):
-			button(box,"返回登录" if registering else "使用邀请码注册",_toggle_registration)
-		return
 	var left := _phone_column(1) if Phone.active else column(76,155,610,680)
 	var right := _phone_column(2) if Phone.active else column(763,155,592,680)
 	label(left,"%s   ·   %d 积分" % [data.user.name,data.user.points],29,Art.GOLD)
 	if room == null:
+		characters_for_room = ""
+		hard_bots_for_room = ""
 		var create := button(left,"创建房间",func(): request("create"))
 		if Phone.active: Ink.primary_button(create)
 		if not Cards.signature.is_empty() and data.get("augment_api",0) == Cards.Packs.API:
@@ -414,13 +516,40 @@ func render() -> void:
 						[["结束对局",func(): request("end_match",{"code":room.code,"rev":int(room.rev)})]],"取消"))
 			button(left,"退出账号",func(): request("logout"))
 			return
+		var host: bool = room.get("host_seat",room.members[0].seat)==room.seat
 		for p in room.members:
 			var detail := "" if p.get("is_bot", false) else "　·　%d 积分" % p.points
-			label(left,"%d 号位　%s%s" % [p.seat+1,p.name,detail])
-		if room.get("host_seat", room.members[0].seat) == room.seat:
-			if room.members.size() < 4:
-				button(left,"添加人机",func(): request("add_bot",{"code":room.code,"rev":int(room.rev)}))
-			var start := button(left,"开始五局对战",func(): request("start",{"code":room.code,"rev":int(room.rev)}))
+			var nickname: String = p.name
+			if p.get("is_bot",false) and (host or room.has("bot_level")):
+				var level := int(hard_bots_for_room==room.code) if host else int(room.bot_level)
+				nickname = Board.Round.bot_name(nickname,level)
+			label(left,"%d 号位　%s%s" % [p.seat+1,nickname,detail])
+		if host:
+			var can_set: bool = data.get("bot_level_api",0)==1 and room.members.any(func(p): return p.get("is_bot",false))
+			if room.members.size() < 4 or can_set:
+				var bots := HBoxContainer.new()
+				bots.add_theme_constant_override("separation",16)
+				left.add_child(bots)
+				if room.members.size() < 4:
+					button(bots,"添加人机",func(): request("add_bot",{"code":room.code,"rev":int(room.rev)})).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				if can_set:
+					var save_level := func(value):
+						hard_bots_for_room = room.code if value else ""
+						render.call_deferred()
+						return true
+					var level := difficulty_button(bots,int(hard_bots_for_room==room.code),save_level)
+					level.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation",16)
+			left.add_child(row)
+			if data.get("character_api",0)==1:
+				character_switch(row,characters_for_room==room.code,func(on): characters_for_room=room.code if on else "")
+			var start := button(row,"开始五局对战",func():
+				var payload := {"code":room.code,"rev":int(room.rev),"characters":characters_for_room==room.code}
+				if can_set:
+					payload.bot_level = int(hard_bots_for_room==room.code)
+				request("start",payload))
+			start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			start.disabled = room.members.size()!=4
 			if Phone.active and not start.disabled: Ink.primary_button(start)
 		else:

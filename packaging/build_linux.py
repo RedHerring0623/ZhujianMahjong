@@ -23,7 +23,7 @@ def build():
         with tarfile.open(archive,"w:gz",compresslevel=5) as bundle:
             def add(path, name):
                 bundle.add(path,arcname="mahjong-server/"+name)
-            for name in ("start.sh","apk.sh","background.py","app.py","service.py","engine.py","worker.gd","match.gd"):
+            for name in ("start.sh","apk.sh","background.py","app.py","service.py","lobby.py","community.py","chat.py","engine.py","worker.gd","match.gd"):
                 add(ROOT/"server"/name,name)
             add(godot,"runtime/godot")
             for name in ("project.godot","game","addons",".godot/extension_list.cfg"):
@@ -31,6 +31,8 @@ def build():
             for file in (ROOT/"client/addons/mcr").glob("*LICENSE*"):
                 add(file,"licenses/"+file.name)
             add(ROOT/"README.md","README.md")
+            for release in sorted((ROOT/"docs"/"版本记录").glob("发布说明-*.md")):
+                add(release, "docs/"+release.name)
             notice = Path(tmp)/"Godot.txt"
             notice.write_text("Godot Engine and third-party licenses: https://godotengine.org/license/\n")
             add(notice,"licenses/Godot.txt")

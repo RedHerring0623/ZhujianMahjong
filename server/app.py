@@ -1,20 +1,30 @@
 import base64
 import hmac
 import html
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as BaseServer
 import json
 import os
 import secrets
+import time
 from urllib.parse import parse_qs
 
 import service as s
+import lobby
+import community
+import chat
+
+
+class ThreadingHTTPServer(BaseServer):
+    # Several clients often open their board, chat and lobby connections on the same tick.
+    request_queue_size = max(BaseServer.request_queue_size, 64)
+    next_chat_cleanup = 0
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "Mahjong"
 
     def log_request(self, code="-", size="-"):
-        if self.path != "/api/state" or code != 200:
+        if self.path not in ("/api/state","/api/lobby","/api/feed","/api/pulse","/api/watch") or code != 200:
             super().log_request(code, size)
 
     def send_body(self, status, data, mime="application/json", headers=()):
@@ -28,8 +38,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         for key, value in headers:
             self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(payload)
+        try:
+            self.end_headers()
+            self.wfile.write(payload)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            # Cancelled polls and sign-outs can close the socket before a reply.
+            self.close_connection = True
 
     def admin(self):
         expected = "Basic " + base64.b64encode(("admin:"+self.server.password).encode()).decode()
@@ -61,6 +75,16 @@ class Handler(BaseHTTPRequestHandler):
             body += table(["邀请码","使用者"],[(c,html.escape(n) if n else "可使用") for c,n in codes])
             body += "<h2>玩家积分</h2>"+table(["用户名","累计积分"],[(html.escape(n),p) for n,p in users])
             statuses = {"waiting":"等候中","playing":"对局中","finished":"已结算","closed":"已解散"}
+            cases = db.execute("""SELECT r.id,p.name,u.name,r.excerpt FROM reports r
+                JOIN users u ON u.id=r.author JOIN users p ON p.id=r.reporter
+                WHERE NOT r.resolved ORDER BY r.id DESC LIMIT 50""")
+            body += "<h2>消息举报</h2>"+table(["举报人","发言者","举报内容","处理"],[
+                (html.escape(reporter),html.escape(author),html.escape(excerpt),
+                 form("mute","禁言一小时",rid)+form("resolve","忽略",rid))
+                for rid,reporter,author,excerpt in cases])
+            muted = db.execute("SELECT id,name FROM users WHERE muted_until>?", (int(time.time()),))
+            body += "<h2>禁言管理</h2>"+table(["用户名","操作"],[
+                (html.escape(name),form("unmute","解除禁言",uid)) for uid,name in muted])
             body += "<h2>房间</h2>"+table(["房间码","状态","成员","操作"],[
                 (code,statuses[state],"、".join(html.escape(p["name"]) for p in s.members(db,code)),
                  form("close","解散房间",code) if state in ("waiting","playing") else "") for code,state in rooms])
@@ -89,10 +113,17 @@ class Handler(BaseHTTPRequestHandler):
                         s.issue_invite(db)
                     elif self.path == "/admin/close":
                         code = form.get("code",[""])[0]
-                        updated = db.execute("UPDATE rooms SET status='closed' WHERE code=? AND status IN ('waiting','playing')",(code,))
-                        if updated.rowcount:
-                            db.execute("UPDATE seats SET active=0 WHERE code=?",(code,))
-                            db.execute("DELETE FROM challenges WHERE code=?",(code,))
+                        lobby.close(db, code)
+                        chat.withdraw(db, code)
+                    elif self.path in ("/admin/mute","/admin/resolve"):
+                        report = form.get("code",[""])[0]
+                        if self.path == "/admin/mute":
+                            db.execute("""UPDATE users SET muted_until=? WHERE id=(
+                                SELECT author FROM reports WHERE id=? AND resolved=0)""",
+                                (int(time.time())+3600,report))
+                        db.execute("UPDATE reports SET resolved=1 WHERE id=?",(report,))
+                    elif self.path == "/admin/unmute":
+                        db.execute("UPDATE users SET muted_until=0 WHERE id=?",(form.get("code",[""])[0],))
                     else:
                         raise s.Rejected("页面不存在",404)
                 return self.send_body(303,"","text/plain",[("Location","/admin")])
@@ -102,29 +133,45 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw)
             if not isinstance(body,dict):
                 raise s.Rejected("请求格式无效")
-            with s.database(route!="state") as db:
+            readonly = route in ("state","lobby","watch") or route in community.PROFILE_ROUTES or (
+                route == "feed" and not body.get("ack"))
+            with s.database(not readonly) as db:
                 if route in ("register","login"):
                     data = s.credentials(db,route,body)
                 else:
                     token = self.headers.get("Authorization","").removeprefix("Bearer ")
                     uid = s.identify(db,token)
-                    if route == "logout":
+                    if route == "lobby":
+                        data = {"rooms":lobby.directory(db,uid,body.get("modset",""))}
+                    elif route == "watch":
+                        data = s.watch(db,uid,body)
+                    elif route in chat.ROUTES:
+                        data = chat.dispatch(db,uid,route,body)
+                    elif route in community.PROFILE_ROUTES:
+                        data = community.read(db,uid,route,body)
+                    elif route == "pulse":
+                        data = s.pulse(db,uid,token,body)
+                        # Pulse requests already serialize writes, including on quiet tables.
+                        if data["now"] >= self.server.next_chat_cleanup:
+                            chat.clean(db, data["now"])
+                            self.server.next_chat_cleanup = data["now"] + 3600
+                    elif route == "logout":
                         db.execute("DELETE FROM sessions WHERE token=?",(s.token_key(token),))
                         data = {}
                     else:
-                        if route in ("friend","decline","challenge"):
-                            s.social(db,uid,route,body)
-                        elif route in ("create","join","add_bot","start","move","leave","end_match"):
+                        if route in community.ROUTES:
+                            community.update(db,uid,route,body)
+                        elif route in lobby.ROOM_ROUTES or route in ("start","move","end_match"):
                             s.room_action(db,uid,route,body)
                         elif route!="state":
                             raise s.Rejected("接口不存在",404)
-                        data = s.dashboard(db,uid,body.get("modset",""))
+                        data = s.dashboard(db,uid,body.get("modset",""),body.get("known_game") if route=="state" else None)
             self.send_body(200,data)
         except s.Rejected as error:
             self.send_body(error.status,{"error":str(error)})
         except (UnicodeError, ValueError):
             self.send_body(400,{"error":"请求格式无效"})
-        except (ConnectionResetError,BrokenPipeError):
+        except (ConnectionAbortedError,ConnectionResetError,BrokenPipeError):
             pass
         except Exception:
             import traceback
@@ -132,9 +179,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(503,{"error":"服务暂时不可用，请重试"})
 
 
-def main(on_ready=None):
+def main(on_ready=None, server=None):
     password = s.initialize()
-    server = ThreadingHTTPServer((os.getenv("HOST","0.0.0.0"), int(os.getenv("PORT","8080"))),Handler)
+    if server is None:
+        server = ThreadingHTTPServer((os.getenv("HOST","0.0.0.0"), int(os.getenv("PORT","8080"))),Handler)
     cert, key = os.getenv("MAHJONG_TLS_CERT"), os.getenv("MAHJONG_TLS_KEY")
     if cert or key:
         import ssl

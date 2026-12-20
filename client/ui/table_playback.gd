@@ -30,12 +30,22 @@ func pickup(seat: int, values: Array, count: int, tiles: Array, amount: int, rig
 
 # Keep the source even if an augment plays between removal and the meld signal.
 # Snapshot at enqueue time, independently of how many HTTP events arrive together.
-func attach_frame(view: Dictionary) -> void:
+func attach_frame(view: Dictionary, bot := false) -> void:
 	var event: Dictionary = queue.back()
 	event.view = view
+	# Thinking time is visual only. The referee can still return the whole
+	# sequence in a single reply, and human turns keep their usual timings.
+	event.bot = bot
+	if bot:
+		match event.kind:
+			Kind.DRAW: event.hold = 0.42
+			Kind.DISCARD: event.hold = 0.39
+			Kind.MELD: event.hold = 0.10
 	match event.kind:
 		Kind.DISCARD:
 			_remember_river(view)
+			# A revealed opponent's hand also sets from_player on the flying tile.
+			event.own_discard = offered_seat == int(view.seat)
 		Kind.MELD:
 			if event.meld_kind in ["chow","pung","kong"] and offered_seat >= 0:
 				var seat := posmod(offered_seat - int(view.seat),4)
@@ -99,7 +109,7 @@ func present(live: Dictionary) -> void:
 		wildcard = int(shown.wildcard)
 		var owner := int(shown.get("last_river_seat", -1))
 		if kind() == Kind.DISCARD:
-			if elapsed >= THROW_DURATION * CONTACT:
+			if elapsed >= LAND_TIME:
 				marker = discard_landing()
 		elif owner >= 0:
 			var count: int = shown.rivers[owner].size()
@@ -136,7 +146,18 @@ func caption() -> String:
 		Kind.DISCARD: return "出牌中"
 		Kind.MELD: return queue[0].caption
 		Kind.AUGMENT: return "海克斯生效"
+		Kind.TECHNIQUE: return queue[0].caption
 	return ""
+
+# Reserve enough of the silent beat before a bot acts for the current
+# recording. Never delay a human prompt, a skipped step or a result.
+func pace_voice(seconds: float) -> void:
+	if seconds<=0 or queue.size()<2: return
+	var next: Dictionary = queue[1]
+	if not next.get("bot",false) or next.kind not in [Kind.DISCARD,Kind.MELD,Kind.TECHNIQUE]: return
+	var active: Dictionary = queue[0]
+	var extra := clampf(seconds+0.06-float(active.duration),0.0,2.5)
+	active.hold = maxf(extra,active.get("hold",0.0))
 
 func advance(delta: float) -> bool:
 	if kind() == Kind.DEAL and elapsed < SORT_START and elapsed + delta >= SORT_START:
@@ -146,6 +167,7 @@ func advance(delta: float) -> bool:
 	return super(delta)
 
 func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
+	var slots: Array[Rect2] = []
 	for owner in range(4):
 		var seat := relative(owner)
 		if seat != 0 and kind() != Kind.DEAL:
@@ -158,9 +180,16 @@ func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
 				if flying and queue[0].indices.has(i):
 					continue
 				if faces.is_empty():
-					Art.back(canvas, Layout.back_slot(seat,i,count))
+					var back := Layout.back_slot(seat,i,count)
+					if Art.Phone.active:
+						slots.append(back)
+					else:
+						Art.back(canvas,back)
 				else:
 					Art.public_face(canvas, Layout.revealed_slot(seat,i,count), faces[i], hovered_face)
+			if not slots.is_empty():
+				Art.static_tiles(canvas,slots)
+				slots.clear()
 		var groups: Array = shown.melds[owner]
 		for i in range(groups.size()):
 			if seat == 0 and hide_own_melds:
@@ -177,9 +206,16 @@ func paint_tiles(canvas: CanvasItem, hide_own_melds := false) -> void:
 		var settled := river.size()
 		if kind() == Kind.DISCARD and owner == int(shown.last_river_seat):
 			settled -= 1 if queue[0].companion.is_empty() else 2
+		var sliding: bool = kind() == Kind.MELD and queue[0].has("claim") and queue[0].claim.seat == seat
+		if Art.Phone.active and guarded.is_empty() and not sliding:
+			for i in range(settled):
+				slots.append(Layout.river_slot(seat,i,river.size()))
+			Art.static_tiles(canvas,slots,river,hovered_face)
+			slots.clear()
+			continue
 		for i in range(settled):
 			var rect := Layout.river_slot(seat,i,river.size())
-			if kind() == Kind.MELD and queue[0].has("claim") and queue[0].claim.seat == seat:
+			if sliding:
 				var source: Dictionary = queue[0].claim
 				var old := Layout.river_slot(seat,i if i < source.index else i + 1,source.count)
 				var slide := smoothstep(0.25,Meld.LAND,elapsed / queue[0].duration)

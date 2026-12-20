@@ -208,6 +208,7 @@ static func finish_exchange(g) -> bool:
 	g.hands[g.effect_seat].sort()
 	g.phase = g.Phase.DISCARD
 	g.powers[g.effect_seat].dance_finished = true
+	g.Technique.refresh(g,g.effect_seat)
 	g.powers[g.effect_seat].dance_can_self_draw = true
 	g.augment_triggered.emit(g.effect_seat, g.effect_card, "舞毕 · 可自摸或出牌", [], [g.drawn])
 	return true
@@ -241,6 +242,7 @@ static func roll_bench(g, seat := 0) -> void:
 			after.append(face)
 	g.hands[seat].append_array(after)
 	g.hands[seat].sort()
+	g.Technique.refresh(g,seat)
 	if not after.is_empty():
 		var card = g.ability(seat,"bench")
 		g.augment_triggered.emit(seat,card,Cards.CARDS[card].title+" · 轮转", before, after)

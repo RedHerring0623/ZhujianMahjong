@@ -94,7 +94,7 @@ static func actions(parent: Control, board: Dictionary, callback: Callable) -> A
 		paid.risk.remaining = risk.charges
 		paid.risk.checked = risk.inspected
 		entries.append(["查险 · %d"%risk.charges,open.bind(parent,"probe",paid,callback)])
-	if risk.get("guard",0)>0 and not risk.danger.is_empty():
+	if risk.get("guard",0)>0 and risk.danger.any(func(face):return int(face)!=int(risk.get("protected_face",-1))):
 		entries.append(["横放",open.bind(parent,"guard",board,callback)])
 	for grid in board.get("collections",[]):
 		entries.append(["%s +%d"%[Cards.CARDS[int(grid.card)].title,grid.bonus],open.bind(parent,"grid",grid,callback)])
@@ -279,6 +279,7 @@ func _risk() -> void:
 	var note := "选择一张可打的牌，查验它能否被点胡。仅消耗一次查验机会。"
 	if protect:
 		note = "先选横放的险牌，再选正常打出的第二张" if pair else "选择一张险牌横放，其他人不能对它应牌"
+		if risk.has("protected_face"): note+="。受护的%s不能同时打出"%Tiles.title(int(risk.protected_face))
 	_label(note,Rect2(108,308,1224,51),25,Art.IVORY)
 	var hand := Array(PackedInt32Array(payload.hand))
 	var locks := Array(PackedInt32Array(payload.get("locks",[])))
@@ -288,7 +289,7 @@ func _risk() -> void:
 		if not payload.get("meld_discard",false) and locks.has(tile):
 			locks.erase(tile)
 			continue
-		if protect and ((pair and not chosen.is_empty()) or dangerous.has(tile)):
+		if protect and tile!=int(risk.get("protected_face",-1)) and ((pair and not chosen.is_empty()) or dangerous.has(tile)):
 			enabled.append(i)
 		elif not protect and not checked.has(tile):
 			enabled.append(i)

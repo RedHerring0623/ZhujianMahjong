@@ -131,12 +131,62 @@ struct Local {
                 change(r, -2);
             }
     }
+
+    // The bot compares many hypothetical hands. For long layouts merge
+    // equivalent prefixes after each rank instead of enumerating whole suits.
+    // Only the two unfinished chow tails, group/head counts and debt affect
+    // the suffix. Equal minima must keep the union of their improving faces.
+    void compact(bool only_pungs, bool seven) {
+        struct Prefix {
+            int groups, heads, debt, now, next;
+            Best best;
+        };
+        std::vector<Prefix> rows = {{0, 0, 0, 0, 0, {0, 0}}}, out;
+        rows.reserve(100);
+        out.reserve(100);
+        for (int r = 0; r < size; ++r) {
+            int16_t index[8 * 2 * 5 * 5 * 5];
+            std::fill(std::begin(index), std::end(index), int16_t(-1));
+            out.clear();
+            int t = offset + r, capacity = 4 - fixed[t], stock = held[t] + wall[t];
+            for (auto &row : rows) {
+                int room = capacity - row.now;
+                if (room < 0) continue;
+                int left = max_groups - row.groups;
+                int starts = (only_pungs || seven || size != 9 || r > 6) ? 0 : std::min(room, left);
+                for (int s = 0; s <= starts; ++s) {
+                    // A face can contain a pair, a pung or (in seven pairs)
+                    // two pairs. It can never contain both head and pung.
+                    for (int same : {0, 2, seven ? 4 : 3}) {
+                        if (s + same > room) break;
+                        int heads = row.heads + int(same == 2 && !seven);
+                        int groups = row.groups + s + (seven ? same / 2 : int(same == 3));
+                        if (heads > 1 || groups > max_groups) continue;
+                        int count = row.now + s + same;
+                        int d = row.debt + std::max(0, count - stock);
+                        if (d > budget) break;
+                        int a = row.next + s;
+                        int key = (((groups * 2 + heads) * 5 + d) * 5 + a) * 5 + s;
+                        if (index[key] < 0) {
+                            index[key] = int16_t(out.size());
+                            out.push_back({groups, heads, d, a, s, {}});
+                        }
+                        int need = std::max(0, count - held[t]);
+                        out[index[key]].best.offer(row.best.cost + need, row.best.outs | (need ? bit(t) : 0));
+                    }
+                }
+            }
+            rows.swap(out);
+        }
+        for (auto &row : rows)
+            parts.push_back({row.groups, row.heads, row.debt, row.best});
+    }
 };
 
 struct Planner {
     Counts held, wall, fixed;
     int joker, melds, fixed_suits, live_jokers, own_jokers;
-    bool has_chow;
+    bool has_chow, compact_routes = false;
     // At most one pre-draw face is removed per evaluation. Cache the other
     // suits across the legal discards of this particular draw.
     std::unordered_map<int, std::vector<Part>> cache;
@@ -156,7 +206,10 @@ struct Planner {
         if (it != cache.end())
             return it->second;
         Local l(suit, own_jokers + live_jokers, limit, held, wall, fixed);
-        l.build(mode == 1, mode == 2, mode >= 3 ? mode - 3 : -1);
+        if (compact_routes && mode < 3 && limit >= 3)
+            l.compact(mode == 1, mode == 2);
+        else
+            l.build(mode == 1, mode == 2, mode >= 3 ? mode - 3 : -1);
         return cache.emplace(key, std::move(l.parts)).first->second;
     }
     Best finish(Best raw) const {

@@ -6,6 +6,7 @@ const Round = preload("res://game/round.gd")
 const Tiles = preload("res://game/tiles.gd")
 const Art = preload("res://ui/art.gd")
 const Ink = preload("res://ui/ink.gd")
+const Scenery = preload("res://ui/table_scenery.gd")
 const Phone = preload("res://ui/phone.gd")
 const SEATS := ["你", "右家", "对家", "左家"]
 const PAPER := Color("#f3eddc")
@@ -15,7 +16,7 @@ const WinSweep = preload("res://ui/win_sweep.gd")
 const FanCinematic = preload("res://ui/fan_cinematic.gd")
 const LimitOpening = preload("res://ui/limit_opening.gd")
 const WinOpening = preload("res://ui/win_opening.gd")
-const FEATURE_TIME := 2.25
+const FEATURE_TIME := FanCinematic.Shorts.TIME
 const FAN_STEP := 1.12
 const FAN_FLY := 0.76
 const FAN_LAND := 1.02
@@ -95,7 +96,8 @@ func _stage(at: float, pos: Vector2, paint: Callable, parent: Node = self) -> vo
 	reveals.append({"at":at, "pos":pos, "layer":layer})
 
 func advance(delta: float) -> void:
-	if finished():
+	# The guide can cover the result while new room snapshots are arriving.
+	if not is_visible_in_tree() or finished():
 		return
 	elapsed = minf(duration, elapsed + delta)
 	if intro and intro.visible:
@@ -135,7 +137,8 @@ func _hand_groups() -> Array:
 	var groups := []
 	for group in score.groups.slice(game.melds[game.winner].size()):
 		var physical := []
-		for face in group:
+		for value in group:
+			var face := int(value)
 			if not removed and face == win_as:
 				removed = true
 				continue
@@ -319,7 +322,7 @@ func _draw_payment(layer: Node2D) -> void:
 		Art.centered(layer,font,Rect2(x,252,305,40),"本桌累计 %d 分" % game.scores[seat],25 if Phone.active else 19,Art.DIM)
 
 func _draw() -> void:
-	draw_texture_rect(Ink.LAKE,Phone.screen,false,Color(0.64,0.83,0.93))
+	draw_texture_rect(Scenery.background(),Phone.screen,false,Color(0.64,0.83,0.93))
 	draw_rect(Phone.screen,Color("#00152651"))
 	Ink.stroke(self,Rect2(34,12,331,62))
 	Ink.rule(self,Vector2(720,752),290,Ink.LINE)

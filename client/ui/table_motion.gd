@@ -6,11 +6,14 @@ const Art = preload("res://ui/art.gd")
 const Effects = preload("res://ui/table_effects.gd")
 const Meld = preload("res://ui/meld_motion.gd")
 const MELD_CLACK := preload("res://assets/audio/pung_land.wav")
+const DRUM := preload("res://assets/audio/drum.wav")
 const Pandora = preload("res://ui/pandora_motion.gd")
 const Layout = preload("res://ui/table_layout.gd")
 const Augments = preload("res://game/augments.gd")
+const Portrait = preload("res://ui/character_art.gd")
+const Cue = preload("res://ui/character_cue.gd")
 
-enum Kind { IDLE, DEAL, DRAW, DISCARD, MELD, AUGMENT }
+enum Kind { IDLE, DEAL, DRAW, DISCARD, MELD, AUGMENT, TECHNIQUE }
 const DEAL_STEP := 0.078
 const DEAL_FLIGHT := 0.26
 const SORT_START := 1.44
@@ -18,9 +21,11 @@ const SORT_TIME := 0.50
 
 const THROW_DURATION := 0.49
 const CONTACT := 0.86
+const LAND_TIME := THROW_DURATION * CONTACT
 # Leave a short reading beat on the settled tile before either mode advances.
 const DISCARD_HOLD := 0.22
 const OPPONENT_DRAW_HOLD := 0.18
+const SLIDE_SOUND := preload("res://assets/audio/tile_slide.wav")
 const LAND_SOUND := preload("res://assets/audio/tile_land.wav")
 
 var bench_flips := {}
@@ -36,8 +41,10 @@ var marker_angle := 0.0
 var wildcard := -1
 var hovered_face := -1
 var font: Font
+var brush := SystemFont.new()
 
 func _ready() -> void:
+	brush.font_names = PackedStringArray(Ink.BRUSH_FONTS)
 	marker_layer.draw.connect(_draw_marker)
 	visibility_changed.connect(func(): marker_layer.visible = visible)
 	if DisplayServer.get_name() == "headless":
@@ -93,6 +100,10 @@ func show_augment(id: int, caption: String, before: Array, after: Array) -> void
 	queue.append({"kind": Kind.AUGMENT, "duration": 1.35, "id": id, "caption": caption,
 		"before": before.duplicate(), "after": after.duplicate(),"bench":Augments.has(id,"bench") and (caption.is_empty() or caption.ends_with(" · 轮转"))})
 
+func show_technique(hero: int, skill: String, caption: String, before: Array, after: Array, public_faces: Array) -> void:
+	var faces := before+after if not after.is_empty() else public_faces.duplicate()
+	queue.append({"kind":Kind.TECHNIQUE,"duration":0.84,"hero":hero,"skill":skill,"caption":caption,"faces":faces,"edit":not before.is_empty()})
+
 func _play(clip: AudioStream, pitch := 1.0, gain := -7.0) -> void:
 	landing.stream = clip
 	landing.pitch_scale = pitch
@@ -109,27 +120,38 @@ func _sound_cues(event: Dictionary, end: float) -> void:
 			if index >= 0 and index < event.tiles.size() and elapsed < first_land+index*DEAL_STEP:
 				_play(LAND_SOUND,0.95+0.04*((index*3)%7),-18.0)
 		Kind.DISCARD:
-			if elapsed < THROW_DURATION*CONTACT and end >= THROW_DURATION*CONTACT:
-				_play(LAND_SOUND)
+			var own: bool = event.get("own_discard",false)
+			if elapsed < LAND_TIME and end >= LAND_TIME:
+				_play(LAND_SOUND,1.0,-4.0 if own else -7.0)
+			elif own and elapsed == 0.0 and end > 0.0:
+				_play(SLIDE_SOUND)
 		Kind.MELD:
 			var join_time: float = event.duration * Meld.LAND
 			if elapsed < join_time and end >= join_time:
 				var style: String = event.meld_kind
 				_play(LAND_SOUND if style == "chow" else MELD_CLACK,1.12 if style == "chow" else (1.0 if style == "pung" else 0.81))
-		Kind.AUGMENT:
+		Kind.AUGMENT,Kind.TECHNIQUE:
 			if elapsed < 0.14 and end >= 0.14:
-				_play(Ink.CHOICE_CUE,0.75,-10.0)
+				if event.get("skill")=="predict_suit" and event.get("resolved",false):
+					# The voice channel sequences the glass bell before a hit.
+					return
+				if event.get("skill")=="show_chow":
+					_play(DRUM,1.15 if event.faces.is_empty() else 1.0,-5.0)
+				else:
+					_play(Ink.CHOICE_CUE,0.75,-10.0)
 
 # Finish at most one event per frame so the table can swap in its settled tiles.
 func advance(delta: float) -> bool:
 	if not queue.is_empty():
-		var contact_time := THROW_DURATION * CONTACT
 		var end_time: float = queue[0].duration + queue[0].get("hold",0.0)
-		if landing != null and is_visible_in_tree() and elapsed+delta < end_time:
+		# A slow frame can finish an in-flight throw and cross the impact.
+		# Only a step large enough to skip the entire throw should mute it.
+		var skipped := delta >= end_time if kind() == Kind.DISCARD else elapsed+delta >= end_time
+		if landing != null and is_visible_in_tree() and not skipped:
 			_sound_cues(queue[0],elapsed+delta)
 		elapsed += delta
 		queue_redraw()
-		if kind() == Kind.DISCARD and elapsed >= contact_time:
+		if kind() == Kind.DISCARD and elapsed >= LAND_TIME:
 			marker = discard_landing()
 		if elapsed >= end_time:
 			queue.pop_front()
@@ -159,6 +181,45 @@ func _draw() -> void:
 				_draw_throw(event.companion, t)
 		Kind.MELD: _draw_group(event, t)
 		Kind.AUGMENT: _draw_augment(event, t)
+		Kind.TECHNIQUE: _draw_technique(event,t)
+
+func _draw_technique(event: Dictionary, t: float) -> void:
+	var alpha := smoothstep(0.0,0.18,t)*(1.0-smoothstep(0.78,1.0,t))
+	self_modulate = Color(Color.WHITE,alpha)
+	if event.hero:
+		Cue.paint(self,font,brush,event,t)
+		return
+	var y := 326.0+16.0*(1.0-smoothstep(0,0.3,t))-10*smoothstep(0.78,1,t)
+	var area := Rect2(587,y,266,98)
+	if event.skill=="river_complement":
+		var reach := 97.0*smoothstep(0,0.35,t)
+		for side in [-1,1]:
+			var start := area.get_center()+Vector2(side*(133+reach),0)
+			for strand in [-1,1]:
+				var points := PackedVector2Array()
+				for i in 23:
+					var f := i/22.0
+					points.append(start+Vector2(-side*f*reach,strand*14*sin(1.8*PI*f)*f))
+				draw_polyline(points,Ink.GOLD if strand>0 else Ink.JADE,1.6,true)
+			Ink.diamond(self,start,4,Ink.GOLD)
+	Ink.panel(self,area,Color("#082629fc"),Ink.GOLD)
+	var left := area.position.x+14
+	var center := (left+area.end.x-12)/2
+	var count: int = event.faces.size()
+	Portrait.line(self,font,Rect2(left,y+6,area.end.x-left-12,38 if count else 84),event.caption,27 if count else 32,Ink.PAPER,true)
+	for i in count:
+		var x := center+(i-(count-1)*0.5)*(69 if event.edit else 39)
+		# Both public signs turn over on the same frame, in sorted order.
+		var width := 34.0
+		if event.skill=="predict_wait" and count==2:
+			width *= maxf(0.05,smoothstep(0.04,0.27,t))
+		Art.face(self,Rect2(x-width/2,y+42,width,44),int(event.faces[i]))
+	if event.skill=="predict_wait" and count==1:
+		var stamp := Rect2(center+23,y+48,34,34).grow(9*(1.0-smoothstep(0.08,0.28,t)))
+		Art.box(self,stamp,Ink.CINNABAR,3,Ink.PAPER)
+		Art.centered(self,font,stamp,"中",23,Ink.PAPER)
+	if event.edit:
+		Art.centered(self,font,Rect2(center-17,y+43,34,41),"→",23,Ink.GOLD)
 
 func _draw_augment(event: Dictionary, t: float) -> void:
 	var ink: Color = Augments.CARDS[event.id].color

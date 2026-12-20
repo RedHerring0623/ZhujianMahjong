@@ -3,12 +3,11 @@ extends Node2D
 const Ink = preload("res://ui/ink.gd")
 const Art = preload("res://ui/art.gd")
 const Guide = preload("res://game/fan_guide.gd")
+const Shorts = preload("res://ui/short_film.gd")
+const Phone = preload("res://ui/phone.gd")
+const FRAME := Rect2(108,409,544,340)
 const PAINT = preload("res://ui/fan_painting.gdshader")
-const SHEETS := [
-	preload("res://assets/settlement/winds.webp"), preload("res://assets/settlement/ink.webp"),
-	preload("res://assets/settlement/stars.webp"), preload("res://assets/settlement/moon.webp"),
-	preload("res://assets/settlement/jade.webp")
-]
+const SHEETS := ["winds","ink","stars","moon","jade"]
 # Each entry owns a painting and a motion score. Order matches the 3 × 3 art sheets.
 enum Path { COMPASS, SPIRAL, LEAVES, LAMPS, PILLARS, PAIRS, ORBIT, PEAKS, WAVES, STARS, BLOOM, CUT, FALL, RIPPLE }
 const SCENES := {
@@ -45,8 +44,10 @@ var amount := 0
 var progress := 0.0
 var painting := ColorRect.new()
 var paint := ShaderMaterial.new()
+var sheet := -1
 var sparks := Node2D.new()
 var inscription := Node2D.new()
+var player: VideoStreamPlayer
 
 func _ready() -> void:
 	painting.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -60,33 +61,85 @@ func _ready() -> void:
 	sparks.draw.connect(_draw_sparks)
 	add_child(inscription)
 	inscription.draw.connect(_draw_inscription)
+	visibility_changed.connect(_sync_film)
+
+func _sync_film() -> void:
+	if player == null or player.stream == null:
+		return
+	if not visible:
+		_stop_film()
+	else:
+		player.paused = not is_visible_in_tree()
+
+func _stop_film() -> void:
+	if player:
+		player.stop()
+		player.stream = null
+		player.hide()
+	painting.show()
+	sparks.show()
+	queue_redraw()
+
+func _start_film() -> void:
+	_stop_film()
+	if not Shorts.TITLES.has(key) or DisplayServer.get_name() == "headless":
+		return
+	var film := Shorts.stream(key)
+	if film == null:
+		return
+	if player == null:
+		player = VideoStreamPlayer.new()
+		player.expand = true
+		player.position = FRAME.position
+		player.size = FRAME.size
+		player.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(player)
+	player.stream = film
+	player.paused = false
+	player.play()
+	player.show()
+	painting.hide()
+	sparks.hide()
 
 func play_at(name_text: String, fan: int, t: float) -> void:
 	var scene: Array = SCENES[name_text]
 	var index: int = scene[0]
-	if key != name_text:
+	if key != name_text or not visible:
 		key = name_text
 		amount = fan
-		paint.set_shader_parameter("paintings",SHEETS[index / 9])
 		paint.set_shader_parameter("cell",Vector2(index % 3, (index % 9) / 3))
 		paint.set_shader_parameter("drift",Vector2.from_angle(index * 2.4) * 0.035)
 		inscription.queue_redraw()
+		_start_film()
 	progress = clampf(t,0,1)
-	paint.set_shader_parameter("progress",progress)
+	if player and player.stream != null and (not player.is_playing() or (progress > 0.22 and player.stream_position <= 0)):
+		_stop_film()
+	# A working film doesn't need its fallback atlas. Load it only when the
+	# painting is actually visible, including a decoder failure mid-playback.
+	if painting.visible:
+		if sheet != index / 9:
+			sheet = index / 9
+			paint.set_shader_parameter("paintings",load("res://assets/settlement/%s.webp"%SHEETS[sheet]))
+		paint.set_shader_parameter("progress",progress)
 	inscription.position = Vector2(736 + 65*(1-smoothstep(0.08,0.32,progress)), 510)
 	inscription.modulate.a = smoothstep(0.08,0.34,progress)
-	sparks.queue_redraw()
+	if sparks.visible:
+		sparks.queue_redraw()
 	modulate.a = smoothstep(0,0.11,progress) * (1-smoothstep(0.82,1.0,progress))
 	show()
 
 func _draw() -> void:
-	draw_rect(Rect2(0,337,1440,426),Ink.SHADE)
-	Ink.panel(self,Rect2(43,338,1354,424),Ink.INK,Ink.LINE)
+	if player and player.visible:
+		Ink.panel(self,Rect2(80,386,1280,386),Ink.INK,Ink.LINE)
+		Ink.panel(self,FRAME.grow(7),Ink.SHADE,Ink.GOLD)
+	else:
+		draw_rect(Rect2(0,337,1440,426),Ink.SHADE)
+		Ink.panel(self,Rect2(43,338,1354,424),Ink.INK,Ink.LINE)
 
 func _draw_inscription() -> void:
 	Art.label(inscription,brush,Vector2(0,69),key,69,Color("#fff0ce"))
 	inscription.draw_line(Vector2(3,93),Vector2(398,93),Color("#8a744b"),1,true)
-	inscription.draw_multiline_string(font,Vector2(4,137),Guide.NOTES[key],HORIZONTAL_ALIGNMENT_LEFT,598,20,2,Art.IVORY,Art.WRAP)
+	inscription.draw_multiline_string(font,Vector2(4,137),Guide.NOTES[key],HORIZONTAL_ALIGNMENT_LEFT,598,26 if Phone.active else 22,3,Art.IVORY,Art.WRAP)
 	Art.label(inscription,font,Vector2(5,-18),"%d 番" % amount,32,Art.GOLD)
 
 func _draw_sparks() -> void:

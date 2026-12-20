@@ -2,6 +2,7 @@ extends "res://ui/menu_style.gd"
 
 signal play(action: Dictionary)
 signal leave
+signal rematch
 const FanBook = preload("res://ui/fan_book.gd")
 var book: FanBook
 var local_fans := []
@@ -21,12 +22,18 @@ const Stargaze = preload("res://ui/stargaze.gd")
 const AugmentBadge = preload("res://ui/augment_badge.gd")
 var badges: Array[AugmentBadge] = []
 const CardPanel = preload("res://ui/augment_panel.gd")
+const Gallery = preload("res://ui/character_gallery.gd")
+const SkillBadge = preload("res://ui/technique_badge.gd")
+const SkillPicker = preload("res://ui/technique_picker.gd")
+var gallery: Gallery
 const ACTIONS := {"pass_lock":"过胡锁手","pung":"碰","kong":"明杠","win":"胡","chow":"吃","added":"补杠","concealed":"暗杠"}
 const Motion = preload("res://ui/table_playback.gd")
 var motion := Motion.new()
+var voice := preload("res://ui/table_voice.gd").new()
 const Felt = preload("res://ui/table_felt.gd")
 var felt := Felt.new()
 const Settlement = preload("res://ui/settlement.gd")
+const CharacterScore = preload("res://ui/character_score.gd")
 var settlement: Settlement
 var settled_round := -1
 var draft_panel: CardPanel
@@ -41,7 +48,9 @@ var claim_index := -1
 
 func _ready() -> void:
 	super()
+	add_child(voice)
 	add_child(motion.marker_layer)
+	felt.mount(self)
 	for owner in range(4):
 		var badge := AugmentBadge.new()
 		badge.font = font
@@ -60,7 +69,11 @@ func _ready() -> void:
 
 func update_room(value: Dictionary) -> void:
 	if not g.is_empty() and room.rev == value.rev:
+		if room.get("members", []) != value.get("members", []):
+			queue_redraw()
 		room = value
+		if g.stage=="finished":
+			_update_rematch()
 		return
 	var first := g.is_empty()
 	var same_decision: bool = not first and room.game.has("input_rev") and room.game.input_rev == value.game.get("input_rev")
@@ -68,6 +81,11 @@ func update_room(value: Dictionary) -> void:
 	var bench_changed: bool = room.game.get("bench",[]) != value.game.get("bench",[])
 	var previous: Dictionary = room.game
 	room = value
+	voice.update({} if first else previous,room.game)
+	if room.game.stage=="characters" and is_instance_valid(gallery) and gallery.is_inside_tree():
+		g = room.game
+		gallery.sync(g)
+		return
 	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree() and room.game.stage == "draft" and draft_panel.hand_number == int(room.game.number) and draft_panel.update_offers(room.game.offers,room.game.get("rerolls",[])):
 		g = room.game
 		draft_panel.extra_slots = Array(PackedInt32Array(g.get("extra_slots",[])))
@@ -76,7 +94,7 @@ func update_room(value: Dictionary) -> void:
 		return
 	if is_instance_valid(settlement) and (room.game.stage == "draft" or settled_round != int(room.game.number)):
 		_close_settlement()
-	if room.game.stage == "draft" or (not first and g.number != room.game.number):
+	if room.game.stage in ["characters","draft"] or (not first and g.number != room.game.number):
 		motion.reset()
 	var was_busy := not motion.actions_ready()
 	if not first:
@@ -94,6 +112,7 @@ func update_room(value: Dictionary) -> void:
 	if motion.actions_ready() and same_decision and room.game.stage == "play":
 		g = room.game
 		motion.present(g)
+		voice.ready_to_act(g)
 		_update_badges()
 		return
 	_reset_controls()
@@ -111,13 +130,20 @@ func _open_fans() -> void:
 	book = FanBook.new()
 	book.track(local_fans,room.game.get("history",[]),int(room.game.seat),room.get("local",false))
 	book.return_text = "返回牌桌"
-	if g.stage=="draft":
+	if g.stage=="characters":
+		book.return_text = "返回选角"
+	elif g.stage=="draft":
 		book.return_text = "返回选卡"
 	elif g.has("trade") and not is_instance_valid(settlement):
 		book.return_text = "返回换卡"
 	elif g.stage!="play":
 		book.return_text = "返回结算"
-	book.closed.connect(func(): book = null)
+	if is_instance_valid(settlement):
+		settlement.hide()
+	book.closed.connect(func():
+		book = null
+		if is_instance_valid(settlement):
+			settlement.show())
 	# The leave / end-match controls are siblings of this board.
 	var host := get_parent() if get_parent() is Control else self
 	host.add_child(book)
@@ -132,6 +158,9 @@ func cancel_action() -> bool:
 		book._close()
 		return true
 	if Phone.close_dialog(self):
+		return true
+	if controls.has_node("TechniquePicker"):
+		controls.get_node("TechniquePicker").close()
 		return true
 	if controls.has_node("AugmentDecision"):
 		return controls.get_node("AugmentDecision").cancel()
@@ -151,7 +180,22 @@ func cancel_action() -> bool:
 func _process(delta: float) -> void:
 	if is_instance_valid(settlement):
 		settlement.advance(delta)
-	if not get_viewport().gui_is_dragging() and motion.advance(delta):
+	if get_viewport().gui_is_dragging():
+		return
+	if not motion.actions_ready() and motion.elapsed==0 and delta>0:
+		var step: Dictionary = motion.queue[0]
+		var audible: bool = is_visible_in_tree() and not step.get("quiet",false) and delta < float(step.duration)+float(step.get("hold",0.0))
+		# Multiple public techniques may resolve on the same winning discard.
+		var last_action := true
+		for i in range(1,motion.queue.size()):
+			if motion.queue[i].kind!=Motion.Kind.TECHNIQUE:
+				last_action = false
+				break
+		var won: bool = last_action and room.game.has("settlement") and int(room.game.history.back().winner)>=0
+		var waiting: bool = last_action and int(room.game.get("phase",-1))==Round.Phase.CLAIM
+		voice.step(step,audible,won,waiting)
+		if audible and not won: motion.pace_voice(voice.remaining_seconds())
+	if motion.advance(delta):
 		_reset_controls()
 
 func _relative(seat: int) -> int:
@@ -241,12 +285,42 @@ func _enqueue_event(event: Dictionary, previous: Dictionary) -> void:
 		"meld":
 			var groups: Array = frame.melds[owner]
 			var meld: Dictionary = groups[int(event.index)]
-			motion.show_meld(seat,event.index,room.members[owner].name+" · "+ACTIONS[meld.kind],meld,Layout.meld_slot(seat,groups,event.index))
+			motion.show_meld(seat,event.index,_nickname(owner)+" · "+ACTIONS[meld.kind],meld,Layout.meld_slot(seat,groups,event.index))
 		"augment":
-			var caption := str(event.caption) if seat == 0 else str(room.members[owner].name)+" · "+str(event.caption)
+			var caption := str(event.caption) if seat == 0 else _nickname(owner)+" · "+str(event.caption)
 			motion.show_augment(int(event.id),caption,event.before if seat == 0 else [],event.after if seat == 0 else [])
+		"technique":
+			var id := int(frame.characters[owner]) if frame.has("characters") else 0
+			var skill: String = frame.techniques[owner].kind
+			var public_faces: Array = event.get("faces",frame.techniques[owner].faces)
+			# A single action can emit a discard or chow and then its skill.
+			# Only the skill should speak, at the start of its own visible step.
+			var response := skill=="predict_suit" and event.has("faces")
+			var weight := 2*int(frame.techniques[owner].has("earned"))+int(seat==0)
+			var quiet := false
+			for i in range(motion.queue.size()-1,-1,-1):
+				var prior: Dictionary = motion.queue[i]
+				if prior.kind==Motion.Kind.TECHNIQUE:
+					# Duplicate characters can predict the same throw. Show all
+					# results, but speak just one hit (prefer the viewer on ties).
+					if response and prior.has("response_weight") and not prior.get("quiet",false):
+						if prior.response_weight<weight: prior.quiet = true
+						else: quiet = true
+					continue
+				var rewarded_chow: bool = prior.kind==Motion.Kind.MELD and prior.meld_kind=="chow" and skill=="show_chow" and event.has("faces")
+				if prior.owner==owner and (prior.kind==Motion.Kind.DISCARD or rewarded_chow):
+					prior.with_technique = true
+				elif prior.kind==Motion.Kind.DISCARD and response:
+					prior.skip_report = true
+				break
+			motion.show_technique(id,skill,event.caption,event.before if seat==0 else [],event.after if seat==0 else [],public_faces)
+			motion.queue.back().resolved = event.has("faces")
+			if response:
+				motion.queue.back().response_weight = weight
+				motion.queue.back().quiet = quiet
 		_: return
-	motion.attach_frame(frame)
+	motion.attach_frame(frame,bool(room.members[owner].get("is_bot",false)))
+	motion.queue.back().owner = owner
 
 func send(op: String, value := -1, extra := -1, tiles := []) -> void:
 	play.emit({"op":op,"value":value,"extra":extra,"tiles":tiles})
@@ -262,10 +336,26 @@ func refresh() -> void:
 	motion.present(room.game)
 	g = motion.shown
 	_update_badges()
+	felt.update_scene(g.stage=="play",not picking_win and (not Phone.active or g.get("claims",[]).is_empty()))
 	queue_redraw()
 	match g.stage:
+		"characters":
+			var previous := gallery.selected if is_instance_valid(gallery) else Round.Characters.FIRST_PICK
+			gallery = Gallery.new()
+			# Older referees only accept the initial four IDs.
+			gallery.available = Array(PackedInt32Array(g.get("character_ids",[1,2,3,4]))).filter(func(id):return Round.Characters.ROSTER.has(id))
+			gallery.selected = previous if previous in gallery.available else gallery.available.front()
+			gallery.preview.connect(voice.preview)
+			gallery.chosen.connect(func(id): send("character",id))
+			controls.add_child(gallery)
+			gallery.sync(g)
 		"draft": draft_controls()
-		"play": table_controls()
+		"play":
+			if motion.actions_ready():
+				voice.ready_to_act(g)
+			table_controls()
+			if Phone.active:
+				felt.weather.reserve_edges(Cards.find(_cards(g),"bench")!=0,item_bar!=null)
 		_: score_controls()
 	_update_hover()
 
@@ -295,9 +385,25 @@ func _update_hover() -> void:
 		motion.queue_redraw()
 		queue_redraw()
 
+# Replay frames may omit difficulty. Use the match roster without changing
+# server identities or applying the local preference to an online table.
+func _nickname(owner: int) -> String:
+	var member: Dictionary = room.members[owner]
+	if not member.get("is_bot",false):
+		return member.name
+	var levels: Array = room.game.get("bot_levels",[])
+	var level := int(levels[owner]) if owner<levels.size() else int(room.get("bot_level",0))
+	return Round.bot_name(member.name,level)
+
 func _seat_title(owner: int) -> String:
 	var wind: String = Tiles.WINDS[posmod(owner-int(g.dealer),4)]
-	var nickname: String = room.members[owner].name
+	var nickname := _nickname(owner)
+	if room.members[owner].get("is_bot",false):
+		return "%s %s  %d分 %d花" % [wind,nickname,g.scores[owner],g.flowers[owner].size()]
+	if room.members[owner].get("delegated",false):
+		nickname = "托管·"+nickname
+	elif not room.members[owner].get("online",true):
+		nickname = "离线·"+nickname
 	if Phone.active:
 		var available := 125 if owner == int(g.seat) else 105
 		if font.get_string_size(nickname,HORIZONTAL_ALIGNMENT_LEFT,-1,24).x > available:
@@ -319,7 +425,7 @@ func _update_badges() -> void:
 		badge.visible = g.stage == "play" and not picking_win
 		if not badge.visible:
 			continue
-		badge.accessibility_name = "%s的海克斯" % room.members[owner].name
+		badge.accessibility_name = "%s的海克斯" % _nickname(owner)
 		if not Phone.active:
 			badge.tooltip_text = badge.accessibility_name
 		badge.cards_available = own or owner < pools.size()
@@ -342,9 +448,9 @@ func _update_badges() -> void:
 			place(badge,pos.x-width/2-37,pos.y-16,32,32)
 
 func _draw() -> void:
-	if g.is_empty(): return
-	Felt.surround(self)
-	Felt.masthead(self,heading)
+	if g.is_empty() or g.stage=="characters": return
+	if not Phone.active or not _own_skill():
+		Felt.masthead(self,heading)
 	var room_name := "人机海克斯" if room.get("local",false) else "房间 %s" % room.code
 	if room.has("modset"):
 		room_name = "扩展房 %s" % room.code
@@ -357,10 +463,8 @@ func _draw() -> void:
 	if not Phone.active:
 		Art.face(self,Rect2(1132,17,32,43),g.wildcard)
 		Art.label(self,font,Vector2(1179,51),("封印 · " if g.get("scoring_joker",g.wildcard)<0 else "癞子 · ")+Tiles.title(g.wildcard),20,Art.IVORY)
-	if motion.actions_ready() and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE:
-		felt.surface(self)
-	else:
-		felt.paint(self,font,g.wall,_relative(g.dealer),motion.active_seat())
+	if not (motion.actions_ready() and g.actor == g.seat and g.phase == Round.Phase.EXCHANGE):
+		felt.compass(self,font,g.wall,_relative(g.dealer),motion.active_seat())
 	for abs_seat in range(4):
 		var rel := posmod(abs_seat-int(g.seat),4)
 		var title := _seat_title(abs_seat)
@@ -387,7 +491,10 @@ func hint() -> String:
 	if g.get("pass_locked",false): return "已锁手 · 仅可自摸"
 	if g.get("listening",false): return "已听牌 · 可自摸或跳过" if g.get("win",false) else "已听牌 · 等待胡牌"
 	if g.phase == Round.Phase.CLAIM: return "等待其他玩家应牌"
-	if g.actor != g.seat: return "等待 "+str(room.members[g.actor].name)+" 操作"
+	if g.actor != g.seat: return "等待 "+_nickname(int(g.actor))+" 操作"
+	if g.get("technique",{}).get("kind")=="river_complement" and motion.hovered_face>=0:
+		var targets := Round.Technique.river_targets(g.rivers,int(g.seat),motion.hovered_face,int(g.wildcard))
+		if not targets.is_empty(): return "若留在河尾，下巡可织"+SkillPicker.names(targets)
 	if g.has("claim_notice") or g.has("risk"): return Decision.discard_hint(g)
 	match int(g.phase):
 		Round.Phase.SUIT: return "请选择季节" if not g.get("suits",[]).is_empty() and g.suits[0]>=34 else "请选择起手花色"
@@ -404,6 +511,8 @@ func hint() -> String:
 
 # A fresh state poll after a move is authoritative, including when a request failed.
 func retry_unconfirmed_pick() -> void:
+	if is_instance_valid(gallery) and gallery.is_inside_tree() and gallery.pending:
+		gallery.sync(room.game,true)
 	if is_instance_valid(draft_panel) and draft_panel.is_inside_tree():
 		if draft_panel.submitted:
 			refresh()
@@ -420,6 +529,10 @@ func draft_controls() -> void:
 	panel.extra_slots = Array(PackedInt32Array(g.get("extra_slots",[])))
 	panel.ready_count = g.ready
 	panel.hand_number = g.number
+	if g.has("characters"):
+		panel.characters = Array(PackedInt32Array(g.characters))
+		panel.player_seat = int(g.seat)
+		panel.players = range(4).map(_nickname)
 	for card in g.get("cards",[]):
 		panel.owned_titles.append(Cards.CARDS[int(card)].title)
 	panel.font = font
@@ -513,10 +626,28 @@ func _guide_button() -> void:
 	if Phone.active:
 		place(guide,1028+Phone.extra,9,125,72)
 	else:
-		place(guide,772,17,120,47)
+		place(guide,965 if _own_skill() else 772,17,120,47)
+
+func _own_skill() -> bool:
+	return g.has("techniques") and not g.techniques[int(g.seat)].is_empty()
+
+func _skill_buttons() -> void:
+	for seat in g.get("techniques",[]).size():
+		if g.techniques[seat].is_empty() and not SkillBadge.targeted(g,seat): continue
+		var badge := SkillBadge.new()
+		badge.setup(g,seat,font,motion.actions_ready(),Cards.find(_cards(g),"bench")!=0)
+		badge.pressed.connect(_inspect_skill.bind(seat,badge.hero))
+		controls.add_child(badge)
+
+func _inspect_skill(seat: int, id: int) -> void:
+	if not motion.actions_ready() or controls.has_node("TechniquePicker"): return
+	var reason := "轮到自己出牌时可用"
+	if g.get("listening",false): reason="已报听或锁手，无法发动主动技能"
+	SkillPicker.open(controls,g.techniques[seat],g.get("technique",{}),id,seat==int(g.seat),play.emit,reason,int(g.seat),range(4).map(_nickname))
 
 func table_controls() -> void:
 	_guide_button()
+	if not picking_win: _skill_buttons()
 	if Cards.find(_cards(g),"bench") != 0:
 		_make_bench()
 	if not motion.actions_ready():
@@ -786,6 +917,7 @@ func win_picker() -> void:
 	picker.selection_changed.connect(func(ok): confirm.disabled=not ok)
 
 func _show_settlement() -> void:
+	voice.result(g)
 	var last: Dictionary = g.history.back()
 	var data: Dictionary = g.settlement
 	var result := Round.new()
@@ -801,7 +933,9 @@ func _show_settlement() -> void:
 	result.opening_scores = data.opening_scores
 	result.winning_score = data.score
 	if result.winner >= 0:
-		result.hands[result.winner] = last.hand
+		# JSON numbers are floats. Both the film and the hand breakdown erase
+		# one physical copy of the winning tile by its integer face.
+		result.hands[result.winner] = Array(PackedInt32Array(last.hand))
 		result.melds[result.winner] = data.melds
 		if data.has("rivers"):
 			result.rivers = data.rivers
@@ -823,9 +957,10 @@ func _show_settlement() -> void:
 	settlement = Settlement.new()
 	settlement.game = result
 	settlement.viewer_seat = int(g.seat)
-	settlement.seat_titles = room.members.map(func(member): return member.name)
+	settlement.seat_titles = range(4).map(_player_title)
 	settlement.font = font
 	settlement.heading = heading
+	settlement.visible = not is_instance_valid(book)
 	add_child(settlement)
 	var next := button(settlement,"跳过动画",func():
 		if settlement.finished():
@@ -850,7 +985,7 @@ func _history_line(index: int) -> String:
 	var deltas := PackedStringArray()
 	for value in row.delta:
 		deltas.append("%+d" % value)
-	var who: String = "" if row.winner<0 else room.members[row.winner].name+"　"
+	var who := "" if row.winner<0 else _nickname(int(row.winner))+"　"
 	return "第 %d 局　%s%s　　%s" % [index+1,who,row.result,"  /  ".join(deltas)]
 
 func _last_payment() -> String:
@@ -895,6 +1030,35 @@ func _balance_text(seat: int) -> String:
 func _leave_button() -> Button:
 	return button(controls,"返回房间" if room.get("local",false) else "返回大厅",func(): leave.emit())
 
+func _rematch_button(rect: Rect2) -> void:
+	if not room.get("managed",false) or room.get("local",false):
+		return
+	var again := button(controls,"原桌再来",func(): rematch.emit())
+	again.name = "Rematch"
+	place(again,rect.position.x,rect.position.y,rect.size.x,rect.size.y)
+	Ink.primary_button(again)
+	_update_rematch()
+
+func _update_rematch() -> void:
+	var again := controls.get_node_or_null("Rematch") as Button
+	if not again: return
+	var players: Array = room.members.filter(func(p): return not p.is_bot and p.active)
+	var confirmed := players.filter(func(p): return p.again)
+	again.disabled = confirmed.any(func(p): return p.seat==room.seat)
+	if again.disabled:
+		again.text = "等待牌友 %d / %d" % [confirmed.size(),players.size()]
+
+func _player_title(index: int) -> String:
+	var nickname := _nickname(index)
+	if not g.has("characters"): return nickname
+	var prefix: String = Round.Characters.ROSTER[int(g.characters[index])].name+" · "
+	var title := prefix+nickname
+	# The narrowest card has room for 264 px at the phone font size.
+	while nickname.length()>1 and font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,28).x>264:
+		nickname = nickname.left(nickname.length()-1)
+		title = prefix+nickname+"…"
+	return title
+
 func score_controls() -> void:
 	if g.has("settlement") and settled_round != int(g.number):
 		_show_settlement()
@@ -905,18 +1069,20 @@ func score_controls() -> void:
 		return
 	_guide_button()
 	var final_hand: bool = g.stage=="finished"
+	if final_hand:
+		voice.final_scores(g)
 	var title := "%d 局总决算" % g.get("total_hands",3) if final_hand else "第 %d 局结算" % g.number
 	var pool_titles := PackedStringArray()
 	for card in g.get("cards",[]):
 		pool_titles.append(Cards.CARDS[int(card)].title)
-	if Phone.active:
-		_phone_score(title,final_hand,pool_titles)
+	if Phone.active or g.has("characters"):
+		_column_score(title,final_hand,pool_titles)
 		return
 	place(label(controls,title,40),95,120,820,66)
 	place(label(controls,"已选海克斯　" + " · ".join(pool_titles),18,Art.GOLD),100,178,1230,32)
 	for i in range(4):
 		var x := 100+326*i
-		place(label(controls,room.members[i].name,25),x,210,294,45)
+		place(label(controls,_player_title(i),25),x,210,294,45)
 		place(label(controls,"%+d 分" % g.scores[i],36,Art.GOLD),x,267,294,55)
 		if final_hand and not room.members[i].get("is_bot", false):
 			place(label(controls,_balance_text(i),19,Art.DIM),x,329,294,36)
@@ -927,6 +1093,7 @@ func score_controls() -> void:
 	place(summary,100,580,1230,69)
 	if final_hand:
 		place(_leave_button(),1040,735,275,56)
+		_rematch_button(Rect2(739,735,277,56))
 	elif g.confirmed:
 		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready),90,732,640,55)
 	else:
@@ -936,19 +1103,31 @@ func score_controls() -> void:
 				tile_button(i,g.carry[i],Rect2(95+i*62,724,56,78),toggle.bind(i,5),true)
 		place(_next_hand(),1040,655,275,55)
 
-func _phone_score(title: String, final_hand: bool, pool_titles: PackedStringArray) -> void:
+func _column_score(title: String, final_hand: bool, pool_titles: PackedStringArray) -> void:
 	var safe := Phone.bounds().grow(-65)
 	var x := safe.position.x
 	var width := safe.size.x
 	place(label(controls,title,43),x,108,355,61)
-	place(label(controls,"已选海克斯　"+" · ".join(pool_titles),25,Art.GOLD),x+397,116,width-397,49)
+	var pool := label(controls,"已选海克斯　"+" · ".join(pool_titles),25 if Phone.active else 22,Art.GOLD)
+	pool.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	place(pool,x+397,116,width-397,49)
 	var column := (width+18)/4
+	var top := 368 if final_hand else 323
+	var portraits := g.has("characters")
 	for i in range(4):
+		if portraits:
+			var score := CharacterScore.new()
+			var balance := _balance_text(i) if final_hand and not room.members[i].get("is_bot",false) else ""
+			score.setup(g,i,_player_title(i),balance,font,heading)
+			controls.add_child(score)
+			place(score,x+column*i,203,column-18,292 if final_hand else 257)
+			top = int(score.get_rect().end.y)+12
+			continue
 		var panel := Control.new()
 		controls.add_child(panel)
 		place(panel,x+column*i,181,column-18,165 if final_hand else 123)
 		panel.draw.connect(func(): Ink.panel(panel,Rect2(Vector2.ZERO,panel.size),Ink.INK,Ink.LINE))
-		var nickname := label(panel,room.members[i].name,26)
+		var nickname := label(panel,_player_title(i),26)
 		nickname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		place(nickname,26,10,column-64,41)
 		place(label(panel,"%+d 分" % g.scores[i],36,Art.GOLD),26,51,column-64,57)
@@ -957,29 +1136,36 @@ func _phone_score(title: String, final_hand: bool, pool_titles: PackedStringArra
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	controls.add_child(scroll)
-	var top := 368 if final_hand else 323
-	place(scroll,x,top,width,(728 if final_hand else 623)-top)
+	var next_y := 636
+	if portraits and not final_hand and g.carry.is_empty():
+		next_y = 735
+	var bottom := (745 if portraits else 728) if final_hand else next_y-13
+	place(scroll,x,top,width,bottom-top)
 	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation",8)
+	rows.add_theme_constant_override("separation",3 if portraits and Phone.active else 8)
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(rows)
 	for i in range(g.history.size()+1):
 		var summary: bool = i==g.history.size()
-		var line := label(rows,_last_payment() if summary else _history_line(i),26,Art.DIM if summary else Art.IVORY)
+		var line := label(rows,_last_payment() if summary else _history_line(i),26 if Phone.active else 21,Art.DIM if summary else Art.IVORY)
 		# Ellipsis plus autowrap has a minimum height of one pixel in a VBox.
 		line.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if portraits and g.history.size()>1:
+		# Keep the last hand and its payment readable below the taller portraits.
+		scroll.ensure_control_visible.call_deferred(rows.get_child(-1))
 	if final_hand:
 		var leave_button := _leave_button()
 		place(leave_button,safe.end.x-267,759,267,84)
-		Ink.primary_button(leave_button)
+		if not room.get("managed",false): Ink.primary_button(leave_button)
+		_rematch_button(Rect2(safe.end.x-592,759,302,84))
 	elif g.confirmed:
-		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready,30),x,664,width,64)
+		place(label(controls,"等待其他玩家继续  %d / 4" % g.ready,30),x,next_y+28,width,64)
 	else:
 		if not g.carry.is_empty():
 			place(label(controls,Cards.title_for(_cards(g),"carry","留牌")+" · 选五张带入下局，或直接跳过　%d / 5" % selected.size(),26),x,642,width-304,68)
 			for i in range(g.carry.size()):
 				tile_button(i,g.carry[i],Layout.hand_slot(i,g.carry.size()),toggle.bind(i,5),true)
 		var next := _next_hand()
-		place(next,safe.end.x-267,636,267,78)
+		place(next,safe.end.x-267,next_y,267,78)
 		Ink.primary_button(next)

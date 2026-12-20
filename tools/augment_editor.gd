@@ -44,7 +44,7 @@ var imported := {}
 var pending := {}
 var target := Catalog.PATH
 var asset_dir := Catalog.CUSTOM
-var index_path := ProjectSettings.globalize_path("res://../modding/官方海克斯.md").simplify_path()
+var index_path := ProjectSettings.globalize_path("res://../docs/官方海克斯.md").simplify_path()
 var original_index := ""
 
 func _initialize() -> void:
@@ -89,7 +89,7 @@ func _open() -> void:
 	_build_odds()
 	if args.has("--write-list") or args.has("--check-list"):
 		var ok := _save_index() if args.has("--write-list") else original_index.replace("\r\n","\n")==_markdown()
-		print("官方清单已同步。" if ok else "清单不一致或写入失败，请检查 modding/官方海克斯.md。")
+		print("官方清单已同步。" if ok else "清单不一致或写入失败，请检查 docs/官方海克斯.md。")
 		quit(int(not ok))
 		return
 	if args.has("--self-test"):

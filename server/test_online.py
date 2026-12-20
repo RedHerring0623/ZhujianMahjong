@@ -24,7 +24,7 @@ class QuietHandler(app.Handler):
         pass
 
 
-class OnlineMatch(unittest.TestCase):
+class ServiceCase(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -44,12 +44,20 @@ class OnlineMatch(unittest.TestCase):
         self.addCleanup(self.http.shutdown)
         self.addCleanup(service.engine.close)
 
-    def api(self, seat, path, **data):
-        headers = {"Content-Type":"application/json","Authorization":"Bearer "+self.tokens.get(seat,"")}
+    def api(self, account, path, **data):
+        headers = {"Content-Type":"application/json","Authorization":"Bearer "+self.tokens.get(account,"")}
         req = Request(self.url+"/api/"+path,data=json.dumps(data).encode(),headers=headers)
         with urlopen(req,timeout=75) as result:
             return json.load(result)
 
+    @contextmanager
+    def rejected(self):
+        with self.assertRaises(HTTPError) as caught:
+            yield
+        caught.exception.close()
+
+
+class OnlineMatch(ServiceCase):
     @unittest.skipUnless(sys.platform == "win32", "Windows Credential Manager")
     def test_remember_login(self):
         with service.database(True) as db:
@@ -59,15 +67,9 @@ class OnlineMatch(unittest.TestCase):
                "--script", "res://tests/remember_login_test.gd", "--", self.url]
         try:
             for step in ["register", "reopen", "forgotten"]:
-                subprocess.run([*cmd, step, invite], check=True, timeout=30)
+                subprocess.run([*cmd, step, invite, str(service.DATA/"client-server.cfg")], check=True, timeout=30)
         finally:
             subprocess.run([*cmd, "cleanup"], check=True, timeout=15)
-
-    @contextmanager
-    def rejected(self):
-        with self.assertRaises(HTTPError) as caught:
-            yield
-        caught.exception.close()
 
     def test_full_match(self):
         with self.rejected():
@@ -142,6 +144,24 @@ class OnlineMatch(unittest.TestCase):
             points = sum(hand["delta"][i] for hand in views[i]["history"])
             self.assertEqual(points,state["user"]["points"])
             self.assertEqual(points,views[i]["scores"][i])
+        for i in (0, 1):
+            ballot = self.api(i,"rematch",code=key,rev=room["rev"])["room"]
+            self.assertEqual(ballot["status"], "finished")
+            self.assertTrue(ballot["members"][i]["again"])
+        for i in (2, 3):
+            self.assertIsNone(self.api(i,"leave",code=key)["room"])
+        record = self.api(0,"history")
+        self.assertEqual(len(record["games"]),1)
+        self.assertEqual(record["games"][0]["delta"],views[0]["scores"][0])
+        self.assertEqual(len(record["recent"]),3)
+        self.assertEqual(set(record["games"][0]["hands"][0]), {"winner","delta"})
+        kept = self.api(0,"state")["room"]
+        self.assertEqual((kept["status"],kept["code"],len(kept["members"])),("waiting",key,2))
+        self.assertNotIn("game", kept)
+        with self.rejected():
+            self.api(1,"rematch",code=key,rev=room["rev"])
+        for i in (0,1):
+            self.assertEqual(self.api(i,"state")["user"]["points"],views[i]["scores"][i])
             self.assertIsNone(self.api(i,"leave",code=key)["room"])
         self.assertEqual(sum(views[0]["scores"]),0)
         print(f"Four accounts, five hands, {step} actions, scores {views[0]['scores']}")
@@ -332,6 +352,111 @@ class OnlineMatch(unittest.TestCase):
         with service.database() as db:
             row = db.execute("SELECT modset,rev,state FROM rooms WHERE code='123456'").fetchone()
         self.assertEqual(tuple(row),("",7,"old"))
+
+    def test_character_selection(self):
+        for seat in range(2):
+            with service.database(True) as db:
+                invite = service.issue_invite(db)
+            self.tokens[seat] = self.api(seat,"register",name=f"选角{seat}",password="test-password",invite=invite)["token"]
+        room = self.api(0,"create")["room"]
+        key = room["code"]
+        room = self.api(1,"join",code=key)["room"]
+        for _ in range(2):
+            room = self.api(0,"add_bot",code=key,rev=room["rev"])["room"]
+        with self.rejected():
+            self.api(1,"start",code=key,rev=room["rev"],characters=True)
+        with self.rejected():
+            self.api(0,"start",code=key,rev=room["rev"],characters="yes")
+        for level in [-1, 2, "1", True, 0.5, None]:
+            with self.rejected():
+                self.api(0,"start",code=key,rev=room["rev"],bot_level=level)
+        with self.rejected():
+            self.api(1,"start",code=key,rev=room["rev"],bot_level=1)
+        result = self.api(0,"start",code=key,rev=room["rev"],characters=True,bot_level=1)
+        self.assertEqual(result["bot_level_api"],1)
+        self.assertEqual(result["room"]["game"]["bot_levels"],[1]*4)
+        self.assertEqual(result["character_api"],1)
+        first = result["room"]["rev"]
+        self.assertEqual(result["room"]["game"]["stage"],"characters")
+        with self.rejected():
+            self.api(0,"move",code=key,rev=first,action={"op":"character","value":0})
+        command = {"op":"character","value":4}
+        room = self.api(0,"move",code=key,rev=first,action=command)["room"]
+        self.assertEqual(room["game"]["character"],4)
+        service.engine.close()
+        waiting = self.api(1,"state")["room"]["game"]
+        self.assertEqual(waiting["bot_levels"],[1]*4)
+        self.assertEqual((waiting["character"],waiting["ready"],waiting["events"]),(0,1,[]))
+        self.assertNotIn("characters",waiting)
+        with self.rejected():
+            self.api(0,"move",code=key,rev=first,action=command)
+        # Independent choices can legitimately refer to the same revision.
+        room = self.api(1,"move",code=key,rev=first,action=command)["room"]
+        self.assertEqual(room["game"]["characters"][:2],[4,4])
+        self.assertEqual(room["game"]["stage"],"draft")
+        self.assertEqual(room["game"]["ready"],2)
+        self.assertEqual(self.api(0,"state")["room"]["game"]["characters"],room["game"]["characters"])
+        with self.rejected():
+            self.api(1,"end_match",code=key,rev=room["rev"])
+        room = self.api(0,"end_match",code=key,rev=room["rev"])["room"]
+        self.assertNotIn("game",room)
+        self.assertEqual(self.api(1,"state")["user"]["points"],0)
+        room = self.api(0,"start",code=key,rev=room["rev"])["room"]
+        self.assertEqual(room["game"]["stage"],"draft")
+        self.assertNotIn("characters",room["game"])
+        self.assertEqual(room["game"]["bot_levels"],[0]*4)
+
+    def test_character_game(self):
+        with service.database(True) as db:
+            invite = service.issue_invite(db)
+        self.tokens[0] = self.api(0,"register",name="试技",password="test-password",invite=invite)["token"]
+        room = self.api(0,"create")["room"]
+        key = room["code"]
+        for _ in range(3):
+            room = self.api(0,"add_bot",code=key,rev=room["rev"])["room"]
+        room = self.api(0,"start",code=key,rev=room["rev"],characters=True,bot_level=1)["room"]
+        room = self.api(0,"move",code=key,rev=room["rev"],action={"op":"character","value":5})["room"]
+        roster = room["game"]["characters"]
+        self.assertEqual(roster[0],5)
+        self.assertEqual(len(set(roster)),4)
+        self.assertTrue(set(roster) <= set(range(1,6)))
+        used = set()
+        for _ in range(600):
+            game = room["game"]
+            self.assertEqual(game["characters"],roster)
+            self.assertEqual(game["bot_levels"],[1]*4)
+            for event in game["events"]:
+                frame = event["board"]
+                for other in frame["techniques"][1:]:
+                    self.assertNotIn("truth",other)
+                if event["kind"]=="technique" and event["owner"]!=0:
+                    self.assertEqual((event["before"],event["after"]),([],[]))
+            if game["stage"]=="finished":
+                break
+            if game["stage"]=="draft":
+                action = {"op":"pick","value":game["offers"][0]}
+            elif game["stage"]=="between":
+                action = {"op":"next"}
+            elif game.get("technique",{}).get("groups"):
+                self.assertNotIn(game["number"],used)
+                used.add(game["number"])
+                choice = game["technique"]["groups"][0]
+                face,extra = choice["choices"][0]
+                action = {"op":"technique","tiles":choice["tiles"],"value":face,"extra":extra}
+            else:
+                action = legal_move(game)
+            rev = room["rev"]
+            room = self.api(0,"move",code=key,rev=rev,action=action)["room"]
+            if action["op"]=="technique":
+                with self.rejected():
+                    self.api(0,"move",code=key,rev=rev,action=action)
+                service.engine.close()
+                self.assertEqual(self.api(0,"state")["room"],room)
+        self.assertTrue(used)
+        self.assertEqual(game["stage"],"finished")
+        self.assertEqual(len(game["history"]),5)
+        self.assertTrue(all(h["characters"]==roster for h in game["history"]))
+        self.assertEqual(self.api(0,"state")["user"]["points"],game["scores"][0])
 
     def test_bot_room(self):
         for i in range(2):

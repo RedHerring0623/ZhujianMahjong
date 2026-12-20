@@ -5,8 +5,22 @@ const PLAYER := "player"
 const PATH := "user://local_mahjong.sqlite3"
 const STANDARD := "standard"
 const HEX := "hex"
+# Optional profile data stays separate from the ledger and live match snapshots.
+const CHARACTER_TABLE := """CREATE TABLE IF NOT EXISTS local_characters(
+	player_id TEXT PRIMARY KEY REFERENCES players(id), character_id INTEGER NOT NULL)"""
+const BOT_TABLE := """CREATE TABLE IF NOT EXISTS local_bot_preferences(
+	player_id TEXT PRIMARY KEY REFERENCES players(id), level INTEGER NOT NULL CHECK(level IN (0,1)))"""
+const SKILLS := "character_skills"
+const VOICES := "character_voices"
+const DEFAULTS := {SKILLS:false, VOICES:true}
+const OPTION_TABLE := """CREATE TABLE IF NOT EXISTS local_options(
+	player_id TEXT REFERENCES players(id), option TEXT, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+	PRIMARY KEY(player_id,option))"""
 const SCHEMA := [
 	"CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, points INTEGER NOT NULL DEFAULT 0)",
+	CHARACTER_TABLE,
+	BOT_TABLE,
+	OPTION_TABLE,
 	"""CREATE TABLE IF NOT EXISTS settlements(
 		seq INTEGER PRIMARY KEY, match_id TEXT NOT NULL UNIQUE, player_id TEXT NOT NULL REFERENCES players(id),
 		mode TEXT NOT NULL CHECK(mode IN ('standard','hex')), settled_at TEXT NOT NULL,
@@ -38,6 +52,7 @@ static func hand_record(game: Round) -> Dictionary:
 		for id in cards[seat]:
 			titles[str(id)] = Round.Augments.CARDS[id].title
 	hand.merge({"number":game.number,"dealer":game.dealer,"turn":game.turn,"cards":cards,"card_titles":titles,
+		"bot_level":game.bot_levels[1],
 		"fan":game.winning_score.get("fan",0),"wildcard":game.wildcard,
 		"substitutions":game.winning_score.get("substitutions",[]),
 		"melds":[] if game.winner < 0 else game.melds[game.winner].duplicate(true)})
@@ -72,7 +87,13 @@ func _open() -> bool:
 	var version := _query("PRAGMA user_version")
 	if not version.is_empty() and error.is_empty():
 		match int(version[0].user_version):
-			1: return true
+			1:
+				# Existing version-one databases may predate the menu preference.
+				_query(CHARACTER_TABLE)
+				_query(BOT_TABLE)
+				_query(OPTION_TABLE)
+				if error.is_empty():
+					return true
 			0:
 				_query("BEGIN IMMEDIATE")
 				for statement in SCHEMA:
@@ -98,6 +119,67 @@ func profile() -> Dictionary:
 		error = "无法读取本地玩家资料，请检查数据库。"
 		return {}
 	return rows[0]
+
+func bot_level() -> int:
+	if not _open():
+		return Round.Difficulty.NORMAL
+	var rows := _query("SELECT level FROM local_bot_preferences WHERE player_id=?",[PLAYER])
+	return Round.Difficulty.NORMAL if rows.is_empty() else int(rows[0].level)
+
+func set_bot_level(level: int) -> bool:
+	if level not in Round.Difficulty.values():
+		error = "人机难度无效。"
+		return false
+	if not _open():
+		return false
+	_query("""INSERT INTO local_bot_preferences(player_id,level) VALUES(?,?)
+		ON CONFLICT(player_id) DO UPDATE SET level=excluded.level""",[PLAYER,level])
+	if not error.is_empty():
+		error = "无法保存人机难度，请检查设备存储空间后重试。"
+	return error.is_empty()
+
+func enabled(option: String) -> bool:
+	if not DEFAULTS.has(option):
+		error = "设置项无效。"
+		return false
+	if not _open():
+		return DEFAULTS[option]
+	var rows := _query("SELECT enabled FROM local_options WHERE player_id=? AND option=?",[PLAYER,option])
+	return DEFAULTS[option] if rows.is_empty() else bool(rows[0].enabled)
+
+func set_enabled(option: String, value: bool) -> bool:
+	if not DEFAULTS.has(option):
+		error = "设置项无效。"
+		return false
+	if not _open():
+		return false
+	_query("""INSERT INTO local_options(player_id,option,enabled) VALUES(?,?,?)
+		ON CONFLICT(player_id,option) DO UPDATE SET enabled=excluded.enabled""",[PLAYER,option,int(value)])
+	if not error.is_empty():
+		error = "无法保存设置，请检查设备存储空间后重试。"
+	return error.is_empty()
+
+func preferred_character() -> int:
+	if not _open():
+		return 0
+	var rows := _query("SELECT character_id FROM local_characters WHERE player_id=?",[PLAYER])
+	if not error.is_empty():
+		return 0
+	if not rows.is_empty() and Round.Characters.profiles.has(rows[0].character_id):
+		return rows[0].character_id
+	return Round.Characters.FIRST_PICK
+
+func set_preferred_character(id: int) -> bool:
+	if not Round.Characters.profiles.has(id):
+		error = "该角色不可用，请重新选择。"
+		return false
+	if not _open():
+		return false
+	_query("""INSERT INTO local_characters(player_id,character_id) VALUES(?,?)
+		ON CONFLICT(player_id) DO UPDATE SET character_id=excluded.character_id""",[PLAYER,id])
+	if not error.is_empty():
+		error = "无法保存本地角色，请检查设备存储空间后重试。"
+	return error.is_empty()
 
 func records(limit: int, offset := 0) -> Array:
 	if not _open():

@@ -19,6 +19,25 @@ BUILD_TOOLS = "36.1.0"
 ABIS = {"arm64-v8a": "arm64", "armeabi-v7a": "arm32", "x86_64": "x86_64"}
 
 
+def mobile_textures(project):
+    """Apply mobile import settings to the disposable Android export tree only."""
+    ink = project / "assets/ink"
+    # At 2x scale the title is 986 px wide and each call uses half its sheet.
+    # Keep original sizes for the full-screen backgrounds and tile face atlas.
+    for name, limit in (("calls", 768), ("title", 1296), ("brush", 1296)):
+        path = ink / f"{name}.png.import"
+        text = path.read_text(encoding="utf8")
+        path.write_text(text.replace("process/size_limit=0", f"process/size_limit={limit}"), encoding="utf8")
+    # Keep the original RGB grids and mipmaps. The GLES 3 preset exports ETC2.
+    images = list(ink.glob("cards[0-9]*.webp.import"))
+    images.extend((project / "assets/characters").glob("*.webp.import"))
+    images.extend(project / f"assets/settlement/{name}.webp.import"
+                  for name in ("winds", "ink", "stars", "moon", "jade"))
+    for path in images:
+        text = path.read_text(encoding="utf8")
+        path.write_text(text.replace("compress/mode=0", "compress/mode=2"), encoding="utf8")
+
+
 def install(target, check, filename, digest, folder="", base=GOOGLE):
     if (target / check).is_file():
         return target

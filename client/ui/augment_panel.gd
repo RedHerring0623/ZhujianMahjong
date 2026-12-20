@@ -11,6 +11,10 @@ const Phone = preload("res://ui/phone.gd")
 const Choice = preload("res://ui/augment_choice.gd")
 const Reroll = preload("res://ui/augment_reroll.gd")
 const Ink = preload("res://ui/ink.gd")
+const Portrait = preload("res://ui/character_art.gd")
+var characters := []
+var player_seat := 0
+var players := []
 const Search = preload("res://ui/augment_search.gd")
 const PAGE_SIZE := 3
 const CARD_GAP := 38
@@ -53,6 +57,19 @@ func _draw() -> void:
 	draw_texture_rect(Ink.LAKE,bounds,false,Color(0.72,0.91,1.0))
 	draw_rect(bounds,Color("#02142362"))
 	Ink.rule(self,Vector2(720,42 if Phone.active else 69),295,Ink.LINE,138)
+	if not characters.is_empty():
+		if not Phone.active:
+			var hero: Dictionary = Portrait.Characters.ROSTER[characters[player_seat]]
+			Art.centered(self,font,Rect2(381,124,678,37),hero.name+"　·　"+hero.hint,19,Ink.GOLD)
+		for seat in 4:
+			var own := seat==player_seat
+			var x := (221-Phone.extra if seat<2 else 1010+Phone.extra)
+			var y := (5 if Phone.active else 17)+(seat%2)*49
+			var id: int = characters[seat]
+			Portrait.avatar(self,Rect2(x,y,43,43),id)
+			var who: String = "我" if own else players[seat]
+			if who.length()>7: who=who.left(6)+"…"
+			Portrait.line(self,font,Rect2(x+52,y,205,43),who+" · "+Portrait.Characters.ROSTER[id].name,22 if Phone.active else 19,Ink.GOLD if own else Art.IVORY)
 
 func _label(value: String, pos: Vector2, extent: Vector2, font_size: int, ink: Color) -> Label:
 	var node := Label.new()
@@ -117,6 +134,7 @@ func _show_page(index: int) -> void:
 	for slot in range(count):
 		var id := int(ids[page * PAGE_SIZE + slot])
 		var choice := Choice.new()
+		if not characters.is_empty(): choice.character = characters[player_seat]
 		choice.card_id = id
 		choice.numbered = not online
 		choice.tier = Augments.CARDS[id].tier
@@ -193,6 +211,16 @@ func update_ready(count: int) -> void:
 		status.text = "第 %d / 5 局　·　选择一张加入本场" % hand_number
 	if not owned_titles.is_empty():
 		status.text += "　　 已持有　" + "、".join(owned_titles)
+	if not characters.is_empty():
+		status.position.x = 462
+		status.size.x = 516
+		if not owned_titles.is_empty():
+			var summary := "第 %d 局"%hand_number if local_draft else "已选 %d / 4"%ready_count
+			status.text = summary+"　·　已持有 " + "、".join(owned_titles)
+		var pt := 21 if Phone.active else 17
+		while pt>14 and font.get_string_size(status.text,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x>510:
+			pt -= 1
+		status.add_theme_font_size_override("font_size",pt)
 
 func _change_page(step: int) -> void:
 	if not online and not selecting:

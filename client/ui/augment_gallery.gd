@@ -12,8 +12,10 @@ const STEP := Vector2(260,210)
 class Thumbnail extends Button:
 	var card_id: int
 	var brush: Font
+	var illustration: Texture2D
 
 	func _ready() -> void:
+		illustration = Choice.Illustrations.icon(card_id)
 		var data: Dictionary = Cards.CARDS[card_id]
 		accessibility_name = data.title + " · " + Choice.RANK[data.tier]
 		accessibility_description = data.rule
@@ -32,7 +34,7 @@ class Thumbnail extends Button:
 		draw_rect(frame,Ink.PAPER if hot else tint,false,2 if hot else 1.5,true)
 		# Keep the 3:2 illustration clear, including details in its corners.
 		var scene := Rect2(5,5,size.x-10,size.y-41)
-		Choice.paint_scene(self,card_id,scene)
+		Choice.Illustrations.paint(self,illustration,scene)
 		var tag := Rect2(5,scene.end.y,56,size.y-scene.end.y)
 		Art.centered(self,get_theme_default_font(),tag,Choice.RANK[data.tier],20,tint)
 		draw_line(Vector2(tag.end.x,tag.position.y+8),tag.end-Vector2(0,8),Color(tint,0.5),1,true)
@@ -56,11 +58,13 @@ var caption: Label
 var previous_card: Button
 var next_card: Button
 var viewing := -1
+var nearby := PageArt.new()
 
 func _ready() -> void:
 	super()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(overview)
+	add_child(nearby)
 	var tabs := ["全部"] + Choice.RANK + ["扩展"]
 	for i in range(tabs.size()):
 		var tab := button(overview,tabs[i],_filter.bind(i))
@@ -112,6 +116,7 @@ func _filter(value: int) -> void:
 	_show_page(0)
 
 func _show_page(index: int) -> void:
+	var direction := -1 if index < page else 1
 	page = index
 	previous.disabled = page == 0
 	next.disabled = (page+1)*PER_PAGE >= ids.size()
@@ -132,7 +137,51 @@ func _show_page(index: int) -> void:
 		card.position = origin + Vector2(i%columns-(in_row-1)/2.0,row-(rows-1)/2.0)*STEP
 		card.pressed.connect(_view.bind(page*PER_PAGE+i))
 		entries.add_child(card)
+	var first := (page+direction)*PER_PAGE
+	nearby.prepare(ids.slice(first,first+PER_PAGE) if first>=0 else [])
 	queue_redraw()
+
+# A filter can scatter 15 cards over as many sheets. Read at most five
+# built-in sheets ahead, one at a time, for the first or adjacent page.
+class PageArt extends Node:
+	var sheets: Array[Texture2D] = []
+	var upcoming: Array[String] = []
+	var loading := ""
+
+	func prepare(ids: Array) -> void:
+		sheets.clear()
+		upcoming.clear()
+		for id in ids:
+			var source: String = Cards.CARDS[id].icon
+			if Cards.Catalog.valid_ink(source):
+				var path := Choice.Illustrations.sheet_path(int(source.trim_prefix("ink:")))
+				if not upcoming.has(path):
+					upcoming.append(path)
+				if upcoming.size()==5:
+					break
+		set_process(not loading.is_empty() or not upcoming.is_empty())
+
+	func _process(_delta: float) -> void:
+		if not loading.is_empty():
+			if ResourceLoader.load_threaded_get_status(loading)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				return
+			var texture := ResourceLoader.load_threaded_get(loading) as Texture2D
+			if texture and upcoming.has(loading):
+				sheets.append(texture)
+			upcoming.erase(loading)
+			loading = ""
+		if upcoming.is_empty():
+			set_process(false)
+		elif ResourceLoader.load_threaded_request(upcoming[0])==OK:
+			loading = upcoming[0]
+		else:
+			upcoming.pop_front()
+
+	func _exit_tree() -> void:
+		# Balance the outstanding request even if Back is pressed mid-load.
+		if not loading.is_empty():
+			ResourceLoader.load_threaded_get(loading)
+			loading = ""
 
 func _view(index: int) -> void:
 	if index < 0 or index >= ids.size():

@@ -4,6 +4,8 @@ const Art = preload("res://ui/art.gd")
 const Phone = preload("res://ui/phone.gd")
 const Cards = preload("res://game/augments.gd")
 const FACE_SIZE := Vector2(352, 520)
+const Characters = preload("res://game/characters.gd")
+var character := 0
 const Ink = preload("res://ui/ink.gd")
 const RULE_BOUNDS := Rect2(32,296,288,154)
 const Illustrations = preload("res://ui/augment_art.gd")
@@ -69,6 +71,10 @@ func _draw() -> void:
 	Ink.panel(self,box,BASE[tier],tint)
 	var picture := Rect2(10,10,size.x-20,222)
 	Illustrations.paint(self,illustration,picture,highlight*11)
+	if character and Characters.likes(character,Cards.CARDS[card_id]):
+		var tag := Rect2(19,18,128,38)
+		Art.box(self,tag,Color("#103037f0"),4,Ink.GOLD)
+		Art.centered(self,font,tag,Characters.RULES[character].name+"推荐",20,Ink.GOLD)
 	var edge := picture.end.y
 	var fade := Color(BASE[tier],0)
 	draw_polygon(PackedVector2Array([Vector2(10,edge-60),picture.end-Vector2(0,60),picture.end,Vector2(10,edge)]),

@@ -3,6 +3,7 @@ extends SceneTree
 # Offline deterministic sweep. Four different triples share each table. Pass
 # -- --all [--shard=0/4] for the complete catalog, or --table=N to replay.
 # --order=0..5 rotates seat and all six possible orders for each held triple.
+# Add --hard to play the same fixtures with the stronger policy.
 const MatchState = preload("res://game/match_state.gd")
 const Round = preload("res://game/round.gd")
 const Cards = preload("res://game/augments.gd")
@@ -16,6 +17,7 @@ var draws := 0
 var seed_offset := 0
 var permutation := 0
 var trace := false
+var hard := false
 
 func check(ok: bool, why: String) -> void:
 	if not ok:
@@ -25,6 +27,7 @@ func check(ok: bool, why: String) -> void:
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	trace = "--trace" in args
+	hard = "--hard" in args
 	var all := "--all" in args
 	var shards := 1
 	var shard := 0
@@ -108,6 +111,7 @@ func _play() -> void:
 	var s := MatchState.new()
 	s.viewers = []
 	var g := s.game
+	if hard: g.bot_levels.fill(Round.Difficulty.HARD)
 	g.number = 3+current%2
 	s.total_hands = g.number+1
 	g.rng.seed = 37013+current+seed_offset

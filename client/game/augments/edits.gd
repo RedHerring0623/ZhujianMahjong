@@ -313,7 +313,7 @@ static func apply(g, seat: int, card: int, opening: bool, mode: int, indices: Ar
 	if data.modes[mode].has("used"):
 		var origin: int = data.modes[mode].origin
 		Effects.mark_target(p,origin,Cards.trait_for(origin,"item"),after[0])
-	_replace(g,seat,indices,after)
+	replace_tiles(g,seat,indices,after)
 	if not opening:
 		g._set_item_wait(seat,card,e.cooldown)
 		Effects.item_used(g,seat,card,kind,after[0])
@@ -336,7 +336,7 @@ static func apply(g, seat: int, card: int, opening: bool, mode: int, indices: Ar
 
 # Commit simultaneously. Updating the first face before looking up the next
 # would misidentify an equal copy during a swap, including bench and double draws.
-static func _replace(g, seat: int, indices: Array, after: Array) -> void:
+static func replace_tiles(g, seat: int, indices: Array, after: Array) -> void:
 	var hand: Array = g.hands[seat]
 	var bench: Array = g.powers[seat].bench
 	var pickup := draw_indices(hand,g.drawn,g.double_draws,g.supplement_for_pair)
@@ -358,3 +358,4 @@ static func _replace(g, seat: int, indices: Array, after: Array) -> void:
 		if not g.double_draws.is_empty() and idx in pickup:
 			g.double_draws[pickup.find(idx)] = after[k]
 	hand.sort()
+	g.Technique.refresh(g,seat)

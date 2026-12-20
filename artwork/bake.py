@@ -13,13 +13,13 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from encode import mix
-from films import FPS, LENGTH, SCENES
+from films import SCENES
+from film_specs import FPS, SHORTS, cover_frame, frame_count
 from stage import Stage
 from studio import setup
 from tiles import atlas
 
 DEST = HERE.parent / "build" / "films" / "edit"
-TIMES = np.arange(1, LENGTH + 1, dtype=np.float32)
 
 
 def curve(owner, path, component, values, step=False):
@@ -34,7 +34,7 @@ def curve(owner, path, component, values, step=False):
     track = animation.action.fcurve_ensure_for_datablock(owner, path, index=component)
     points = track.keyframe_points
     points.add(len(indices))
-    points.foreach_set("co", np.column_stack((TIMES[indices], values[indices])).ravel())
+    points.foreach_set("co", np.column_stack((indices + 1, values[indices])).astype(np.float32).ravel())
     for point in points:
         point.interpolation = "CONSTANT" if step else "LINEAR"
     track.update_autoflags(owner)
@@ -55,7 +55,7 @@ def properties(scene):
         yield cam, "dof.aperture_fstop", 1
     for path in bpy.data.curves:
         yield path, "bevel_depth", 1
-        if path.name.startswith("Gilt ribbon"):
+        if path.name.startswith(("Gilt ribbon", "Flutter")):
             for p in path.splines[0].points:
                 yield path, p.path_from_id("co"), 4
     for material in bpy.data.materials:
@@ -68,13 +68,13 @@ def properties(scene):
                     yield tree, socket.path_from_id("default_value"), 1
 
 
-def fish_keys(obj, shapes):
-    # Absolute shape keys preserve the travelling bend of the spine and fins.
+def shape_keys(obj, shapes):
+    # Absolute shape keys preserve travelling waves in fins and silk.
     # The mesh is never replaced, so the materials and scale colours stay editable.
     obj.data.vertices.foreach_set("co", shapes[0])
     moments = []
     for frame, shape in enumerate(shapes, 1):
-        key = obj.shape_key_add(name=f"Swim {frame:03d}", from_mix=False)
+        key = obj.shape_key_add(name=f"Pose {frame:03d}", from_mix=False)
         obj.data.shape_keys.use_relative = False
         key.interpolation = "KEY_LINEAR"
         key.data.foreach_set("co", shape)
@@ -83,20 +83,21 @@ def fish_keys(obj, shapes):
 
 
 def animate(stage):
+    length = stage.scene.frame_end
     channels = [
-        (owner, path, np.empty((LENGTH, width), dtype=np.float32))
+        (owner, path, np.empty((length, width), dtype=np.float32))
         for owner, path, width in properties(stage.scene)
     ]
-    fish = {
-        obj: np.empty((LENGTH, len(obj.data.vertices) * 3), dtype=np.float32)
+    meshes = {
+        obj: np.empty((length, len(obj.data.vertices) * 3), dtype=np.float32)
         for obj in stage.scene.objects
-        if obj.name.startswith("Koi") and obj.type == "MESH"
+        if obj.name.startswith(("Koi", "Silk wave")) and obj.type == "MESH"
     }
-    for i in range(LENGTH):
+    for i in range(length):
         stage.animate(i + 1)
         for owner, path, rows in channels:
             rows[i] = owner.path_resolve(path)
-        for obj, shapes in fish.items():
+        for obj, shapes in meshes.items():
             obj.data.vertices.foreach_get("co", shapes[i])
     for owner, path, rows in channels:
         for component, values in enumerate(rows.T):
@@ -104,11 +105,11 @@ def animate(stage):
             if path == "hide_render":
                 owner.hide_viewport = owner.hide_render
                 curve(owner, "hide_viewport", 0, values, True)
-    for obj, shapes in fish.items():
-        fish_keys(obj, shapes)
+    for obj, shapes in meshes.items():
+        shape_keys(obj, shapes)
     # Compare actual evaluated Blender frames to the procedural renderer.
     changing = [(o, p, r) for o, p, r in channels if np.any(r != r[0])]
-    for frame in (1, 17, 39, 62, 87, LENGTH):
+    for frame in sorted({1, length // 6, length * 2 // 5, length * 3 // 5, length * 6 // 7, length}):
         stage.scene.frame_set(frame)
         for owner, path, rows in changing:
             if (
@@ -117,7 +118,7 @@ def animate(stage):
             ):
                 raise ValueError(f"Frame {frame}: {owner.name} {path}")
         depsgraph = bpy.context.evaluated_depsgraph_get()
-        for obj, shapes in fish.items():
+        for obj, shapes in meshes.items():
             actual = np.empty_like(shapes[0])
             obj.evaluated_get(depsgraph).data.vertices.foreach_get("co", actual)
             np.testing.assert_allclose(actual, shapes[frame - 1], atol=1e-5)
@@ -168,20 +169,21 @@ def workspace(scene):
 
 def film(name):
     scene = setup(1440, 900, 22, (0.014, 0.027, 0.049))
-    scene.frame_start, scene.frame_end = 1, LENGTH
+    scene.frame_start, scene.frame_end = 1, frame_count(name)
     scene.render.fps = FPS
     scene.render.filepath = f"//renders/{name}/###.png"
     stage = Stage(scene)
     SCENES[name](stage)
     animate(stage)
-    audio = DEST / f"{name}.wav"
-    mix(name, audio)
-    scene.sequence_editor_create().strips.new_sound(name, str(audio), 1, 1)
-    # The VSE is only for reference audio. F12 must render the actual camera.
-    scene.render.use_sequencer = False
-    for frame in (1, 24, 48, 72, 96):
+    if name not in SHORTS:
+        audio = DEST / f"{name}.wav"
+        mix(name, audio)
+        scene.sequence_editor_create().strips.new_sound(name, str(audio), 1, 1)
+        # The VSE is only for reference audio. F12 must render the actual camera.
+        scene.render.use_sequencer = False
+    for frame in [1, *range(FPS, scene.frame_end + 1, FPS)]:
         scene.timeline_markers.new(f"{frame:03d}", frame=frame)
-    scene.frame_set(87)
+    scene.frame_set(cover_frame(name))
     return scene
 
 

@@ -129,10 +129,19 @@ static func title_for(owned, action: String, fallback := "") -> String:
 	var id := find(owned,action)
 	return CARDS[id].title if id else fallback
 
-static func can_add(owned: Array, candidate: int) -> bool:
+static func _conflict(a: Dictionary, b: Dictionary) -> bool:
+	for tag in a.tags:
+		if b.conflicts.has(tag): return true
+	for tag in b.tags:
+		if a.conflicts.has(tag): return true
+	return false
+
+static func can_add(owned: Array, candidate: int, character := {}) -> bool:
 	if candidate in owned or not CARDS.has(candidate):
 		return false
 	var extra: Dictionary = CARDS[candidate]
+	if not character.is_empty() and _conflict(character,extra):
+		return false
 	var slots: int = extra.slots
 	var locks: int = extra.locks
 	var jokers: int = extra.jokers
@@ -147,10 +156,5 @@ static func can_add(owned: Array, candidate: int) -> bool:
 		slots += card.slots
 		locks += card.locks
 		jokers += card.jokers
-		for tag in card.tags:
-			if extra.conflicts.has(tag):
-				return false
-		for tag in extra.tags:
-			if card.conflicts.has(tag):
-				return false
+		if _conflict(card,extra): return false
 	return slots <= 13 and locks <= 10 and jokers <= Spec.MAX_GIFT_JOKERS and (not needs_suit or removed < 3)

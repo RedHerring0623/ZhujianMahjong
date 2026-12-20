@@ -7,6 +7,7 @@ const Decisions = preload("res://game/augments/decisions.gd")
 const Edits = preload("res://game/augments/edits.gd")
 const Scoring = preload("res://game/scoring.gd")
 const Tiles = preload("res://game/tiles.gd")
+const TechniqueBot = preload("res://game/augments/technique_bot.gd")
 
 static func mandatory(g, seat: int) -> Dictionary:
 	if g.actor()!=seat:
@@ -122,19 +123,27 @@ static func _wants_listen(g, seat: int) -> bool:
 				return true
 	return false
 
-static func discard(g, seat: int, first: int) -> Dictionary:
+static func discard(g, seat: int, first: int, planner = null) -> Dictionary:
 	var tiles := [first]
-	if not g.double_draws.is_empty():
+	if planner==null and not g.double_draws.is_empty():
 		tiles.append(g.bot_discard(first))
+	var risk: Dictionary = Decisions.risk(g,seat) if planner==null else planner.risk_view
+	var skill := {}
+	var prefer_listen := _wants_listen(g,seat)
+	if planner!=null or not g.technique_for(seat).is_empty():
+		var plan: Dictionary = planner.play(prefer_listen) if planner!=null else TechniqueBot.new(g,seat,risk).choose(tiles,prefer_listen)
+		skill = plan.skill
+		tiles = plan.tiles.duplicate()
+		if tiles.is_empty(): return skill
+		prefer_listen = plan.listen
 	var listen := false
-	if _wants_listen(g,seat):
+	if prefer_listen and skill.is_empty():
 		var choices: Array = g.listen_discards(seat)
 		if not choices.is_empty():
 			listen = true
 			var sorted := tiles.duplicate()
 			sorted.sort()
 			tiles = sorted if choices.has(sorted) else choices[0].duplicate()
-	var risk := Decisions.risk(g,seat)
 	if risk.get("warning",false) or risk.get("charges",0)>0:
 		var playable := Decisions.playable(g,seat)
 		for face in tiles:
@@ -146,7 +155,7 @@ static func discard(g, seat: int, first: int) -> Dictionary:
 				return {"op":"probe","value":tiles[i],"card":risk.inspect}
 			if tiles[i] not in risk.danger:
 				continue
-			if risk.guard>0:
+			if risk.guard>0 and not tiles.has(g.Technique.protected_face(g,seat)):
 				tiles.push_front(tiles.pop_at(i))
 				return {"op":"guard","value":int(listen),"tiles":tiles}
 			if not listen:
@@ -155,6 +164,8 @@ static func discard(g, seat: int, first: int) -> Dictionary:
 						tiles[i] = face
 						playable.erase(face)
 						break
+	if not skill.is_empty() and tiles==skill.tiles:
+		return skill
 	if listen:
 		return {"op":"listen","tiles":tiles}
 	if tiles.size()==2:

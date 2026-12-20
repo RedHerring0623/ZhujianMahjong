@@ -7,6 +7,7 @@ const ListenPicker = preload("res://ui/listen_picker.gd")
 var waiting_self_win := false
 const ItemBar = preload("res://ui/item_bar.gd")
 const Decision = preload("res://ui/augment_decision.gd")
+const SkillPicker = preload("res://ui/technique_picker.gd")
 var decisions := {}
 var item_bar: ItemBar
 const Round = preload("res://game/round.gd")
@@ -35,6 +36,7 @@ var font := SystemFont.new()
 var heading := SystemFont.new()
 var controls := Control.new()
 var motion := Motion.new()
+var voice := preload("res://ui/table_voice.gd").new()
 var felt := Felt.new()
 var rules_open := false
 var book: FanBook
@@ -58,16 +60,20 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	font.font_names = PackedStringArray(["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC"])
 	heading.font_names = PackedStringArray(Ink.BRUSH_FONTS)
+	felt.mount(self)
 	add_child(motion.marker_layer)
 	add_child(controls)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	controls.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(motion)
+	add_child(voice)
+	voice.configure_local(store.preferred_character(),store.enabled(Store.VOICES))
 	motion.font = font
 	tray.changed.connect(_on_tray_changed)
 	_connect_round(game)
 	# Only the standard round has this connection. A trial runs on its own Round.
 	game.hand_finished.connect(_settle_standard)
+	game.bot_levels.fill(store.bot_level())
 	game.rng.randomize()
 	Phone.mount(self,_layout_phone,_back)
 	_new_hand()
@@ -82,6 +88,9 @@ func _layout_phone() -> void:
 		_refresh()
 
 func _back() -> void:
+	if controls.has_node("TechniquePicker"):
+		controls.get_node("TechniquePicker").close()
+		return
 	if fans_open:
 		book._close(rules_open)
 		return
@@ -147,6 +156,17 @@ func _connect_round(round_state: Round) -> void:
 	round_state.tiles_drawn.connect(_on_draw)
 	round_state.meld_formed.connect(_on_meld)
 	round_state.augment_triggered.connect(_on_augment)
+	round_state.technique_used.connect(_on_technique)
+	round_state.technique_resolved.connect(_on_resolution)
+
+func _on_resolution(seat: int, caption: String, faces: Array) -> void:
+	motion.show_technique(0,game.technique_for(seat).kind,caption,[],[],faces)
+	_capture_frame()
+
+func _on_technique(seat: int, caption: String, before: Array, after: Array) -> void:
+	var status := Round.Technique.status(game,seat,0)
+	motion.show_technique(0,status.kind,caption,before if seat==0 else [],after if seat==0 else [],status.faces)
+	_capture_frame()
 
 func _on_augment(seat: int, id: int, caption: String, before: Array, after: Array) -> void:
 	motion.show_augment(id, caption if seat == 0 else SEATS[seat] + " · " + caption,
@@ -159,6 +179,7 @@ func _view() -> Dictionary:
 		if game.can_see_hand(0,seat):
 			revealed[seat] = game.hands[seat]
 	return {"stage":"finished" if game.phase == Round.Phase.FINISHED else "play", "seat":0,
+		"number":game.number,"dealer":game.dealer,"listening_seats":game.powers.map(func(p): return p.get("listening",false)),
 		"actor":game.actor(),"guarded":game.powers.map(func(p): return p.guarded),
 		"bench":game.bench, "wildcard":game.wildcard, "wall":game.wall.size(), "last":game.last_play,
 		"last_river_seat":game.last_river_seat, "counts":game.hands.map(func(h): return h.size()),
@@ -170,9 +191,13 @@ func _capture_frame() -> void:
 	view.values = _hand_values(right)
 	view.right_count = right.size()
 	view.locks = _hand_locks(view.values)
-	motion.attach_frame(view)
+	var event: Dictionary = motion.queue.back()
+	var actor := int(view.last_river_seat) if event.kind==Motion.Kind.DISCARD else int(event.get("seat",0))
+	event.owner = actor
+	motion.attach_frame(view,actor>0)
 
 func _show_tests() -> void:
+	voice.stop()
 	choosing_augment = true
 	_refresh()
 
@@ -180,6 +205,7 @@ func _start_test(id: int) -> void:
 	if normal_game == null:
 		normal_game = game
 		game = Round.new()
+		game.bot_levels = normal_game.bot_levels.duplicate()
 		game.rng.randomize()
 		_connect_round(game)
 	# A fresh selection replaces the complete trial build, including match bonuses.
@@ -201,6 +227,7 @@ func _leave_tests() -> void:
 	_refresh()
 
 func _new_hand() -> void:
+	voice.stop()
 	_clear_settlement()
 	pair_selection.clear()
 	tray.game = game
@@ -257,7 +284,7 @@ func _on_draw(seat: int, pickup: Array) -> void:
 func _on_meld(seat: int, meld: Dictionary) -> void:
 	var groups: Array = game.melds[seat]
 	var index := groups.rfind(meld)
-	motion.show_meld(seat, index, SEATS[seat] + " · " + ACTIONS[meld.kind],
+	motion.show_meld(seat, index, _seat_title(seat) + " · " + ACTIONS[meld.kind],
 		meld, Layout.meld_slot(seat, groups, index))
 	_capture_frame()
 
@@ -270,6 +297,10 @@ func _process(delta: float) -> void:
 		if in_limit_opening and not settlement.intro.visible and not settlement.finished():
 			_refresh()
 		return
+	if normal_game == null and not motion.actions_ready() and motion.elapsed==0 and delta>0:
+		var step: Dictionary = motion.queue[0]
+		var audible := is_visible_in_tree() and delta < float(step.duration)+float(step.get("hold",0.0))
+		voice.step(step,audible,game.phase==Round.Phase.FINISHED and game.winner>=0)
 	if motion.advance(delta):
 		_refresh()
 		return
@@ -290,7 +321,7 @@ func _process(delta: float) -> void:
 		return
 	if game.phase == Round.Phase.CLAIM:
 		_resolve({})
-	elif game.can_self_win(Round.BOT_MIN_FAN):
+	elif game.bot_self_win():
 		game.self_win()
 		_refresh()
 	else:
@@ -366,7 +397,19 @@ func _open_listen(choices: Array) -> void:
 	picker.start(view,choices,_right_draws(),font,_play_listen_tiles.bind(true))
 	_set_hover(-1)
 
+func _skill() -> void:
+	SkillPicker.open(controls,Round.Technique.status(game,0,0),decisions.get("technique",{}),0,true,_decision)
+
 func _decision(cmd: Dictionary) -> void:
+	if cmd.op=="technique" and not cmd.tiles.is_empty():
+		var record := _record_discard.bind(_discard_sources(cmd.tiles),false)
+		game.tiles_discarded.connect(record,CONNECT_ONE_SHOT)
+		if Round.Decisions.act(game,0,cmd.op,cmd.value,cmd.extra,cmd.tiles):
+			pair_selection.clear()
+			_refresh()
+		else:
+			game.tiles_discarded.disconnect(record)
+		return
 	if cmd.op=="guard":
 		_play_listen_tiles(cmd.tiles,cmd.get("value",0)==1,true)
 		return
@@ -377,7 +420,17 @@ func _decision(cmd: Dictionary) -> void:
 		pair_selection.clear()
 		_refresh()
 
-func _play_listen_tiles(tiles: Array, declare: bool, guard := false) -> void:
+# Record at the discard signal, before any passive response goes on the queue.
+func _record_discard(seat: int, tiles: Array, sources: Array, locked: bool) -> void:
+	var n: int = game.rivers[seat].size()
+	var companion := {}
+	var visible_hand := game.can_see_hand(0,seat)
+	if tiles.size()==2:
+		companion = {"tile":tiles[1],"source":sources[1],"target":Layout.river_slot(seat,n-1,n),"from_player":visible_hand,"locked":false}
+	motion.discard(tiles[0],sources[0],Layout.river_slot(seat,n-tiles.size(),n),visible_hand,locked,companion)
+	_capture_frame()
+
+func _discard_sources(tiles: Array) -> Array:
 	var values := _hand_values()
 	var sources := []
 	for tile in tiles:
@@ -387,18 +440,23 @@ func _play_listen_tiles(tiles: Array, declare: bool, guard := false) -> void:
 			values[i] = -1
 		else:
 			sources.append(Layout.bench_slot(maxi(0,game.bench.find(tile))))
+	return sources
+
+func _play_listen_tiles(tiles: Array, declare: bool, guard := false) -> void:
+	var sources := _discard_sources(tiles)
 	if tiles.size() == 1:
 		_play_discard(tiles[0],sources[0],false,declare,guard)
 	else:
 		_play_pair(tiles.duplicate(),sources,declare,guard)
 
 func _play_discard(tile: int, source: Rect2, locked_copy := false, declare := false, guard := false) -> void:
+	var record := _record_discard.bind([source],locked_copy)
+	game.tiles_discarded.connect(record,CONNECT_ONE_SHOT)
 	var ok := Round.Decisions.act(game,0,"guard",int(declare),-1,[tile]) if guard else (game.declare_listen(0,[tile]) if declare else game.discard(tile,-1,locked_copy))
 	if ok:
-		var count: int = game.rivers[game.turn].size()
-		motion.discard(tile, source, Layout.river_slot(game.turn, count - 1, count), game.can_see_hand(0, game.turn), locked_copy)
-		_capture_frame()
 		_refresh()
+	else:
+		game.tiles_discarded.disconnect(record)
 
 func _update_pair_submit() -> void:
 	pair_submit.text = "打出两张（%d/2）" % pair_selection.size()
@@ -415,17 +473,13 @@ func _discard_pair() -> void:
 	_play_pair(tiles, sources)
 
 func _play_pair(tiles: Array, sources: Array, declare := false, guard := false) -> void:
+	var record := _record_discard.bind(sources,false)
+	game.tiles_discarded.connect(record,CONNECT_ONE_SHOT)
 	var ok := Round.Decisions.act(game,0,"guard",int(declare),-1,tiles) if guard else (game.declare_listen(0,tiles) if declare else game.discard_pair(tiles))
 	if not ok:
+		game.tiles_discarded.disconnect(record)
 		return
 	pair_selection.clear()
-	var seat := game.turn
-	var count: int = game.rivers[seat].size()
-	var visible_hand := game.can_see_hand(0, seat)
-	var companion := {"tile":tiles[1], "source":sources[1], "target":Layout.river_slot(seat,count-1,count),
-		"from_player":visible_hand, "locked":false}
-	motion.discard(tiles[0], sources[0], Layout.river_slot(seat,count-2,count), visible_hand, false, companion)
-	_capture_frame()
 	_refresh()
 
 func _request_win(choice := {"kind":"win"}) -> void:
@@ -469,8 +523,14 @@ func _open_fans() -> void:
 	book.closed.connect(func():
 		if rules_open and not book.back_to_rules:
 			_toggle_rules()
-		book = null)
+		book = null
+		_sync_settlement())
 	add_child(book)
+	_sync_settlement()
+
+func _sync_settlement() -> void:
+	if settlement != null:
+		settlement.visible = not fans_open and not choosing_augment and not rules_open and game.phase == Round.Phase.FINISHED
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.pressed and not event.echo and event.keycode==KEY_F1 and not has_node("PhoneDialog"):
@@ -509,10 +569,10 @@ func _refresh() -> void:
 	decisions = {} if busy else Round.Decisions.view(game,0)
 	decisions.merge({"hand":game.hands[0],"locks":game.locked_tiles,"meld_discard":game.meld_discard,
 		"pair":game.double_draws,"wildcard":game.wildcard})
-	if settlement != null:
-		settlement.visible = not choosing_augment and not rules_open and game.phase == Round.Phase.FINISHED
+	_sync_settlement()
 	local_claims = [] if busy else game.claims(0)
 	motion.visible = not choosing_augment and not rules_open and win_options.is_empty()
+	felt.update_scene(settlement==null,motion.visible and (not Phone.active or local_claims.is_empty()))
 	queue_redraw()
 	if choosing_augment:
 		var panel := AugmentPanel.new()
@@ -546,8 +606,12 @@ func _refresh() -> void:
 			_button("返回牌桌", Rect2(735, 643, 190, 48), _toggle_rules, true)
 		return
 	if game.phase == Round.Phase.FINISHED and not busy and settlement == null:
+		if normal_game == null:
+			voice.standard_result(game)
 		settlement = Settlement.new()
 		settlement.game = game
+		for seat in range(1,4):
+			settlement.seat_titles[seat] = _seat_title(seat)
 		settlement.account_text = _account_text()
 		settlement.font = font
 		settlement.heading = heading
@@ -603,6 +667,8 @@ func _refresh() -> void:
 					tile.armed = false
 			_set_hover(-1))
 		controls.add_child(item_bar)
+	if Phone.active:
+		felt.weather.reserve_edges(has_bench,item_bar!=null)
 	if busy:
 		return
 	if Decision.pending(controls,decisions,_decision):
@@ -646,6 +712,9 @@ func _refresh() -> void:
 		var choices := game.listen_discards(0)
 		decisions.listen_discards = choices
 		decisions.win = game.can_self_win()
+		var skill := Round.Technique.status(game,0,0)
+		if not skill.is_empty():
+			actions.append([skill.name+(" · "+SkillPicker.remaining(skill) if skill.used else ""),_skill,false,[]])
 		for entry in Decision.actions(controls,decisions,_decision):
 			actions.append([entry[0],entry[1],false,[]])
 		if not choices.is_empty():
@@ -861,7 +930,6 @@ func _draw() -> void:
 			draw_rect(Phone.screen,Color("#102b25"))
 			_draw_rules_overlay()
 		return
-	Felt.surround(self)
 	Felt.masthead(self,heading)
 	if Phone.active:
 		Felt.phone_header(self,font,"%s风圈 · 第 %d 局 · %s坐庄" % [Tiles.WINDS[game.round_wind()],game.number,SEATS[game.dealer]],game.wildcard,game.scoring_wildcard(0)<0)
@@ -871,10 +939,8 @@ func _draw() -> void:
 			Art.face(self, Rect2(513, 14, 35, 48), game.wildcard)
 			Art.label(self, font, Vector2(560, 50), ("已封印 · " if game.scoring_wildcard(0)<0 else "本局癞子 · ") + Tiles.title(game.wildcard), 19, Art.GOLD)
 		Art.label(self, font, Vector2(874, 51), "%s风圈 · 第 %02d 局  /  %s坐庄" % [Tiles.WINDS[game.round_wind()], game.number, SEATS[game.dealer]], 18, Art.GOLD, 267, HORIZONTAL_ALIGNMENT_RIGHT)
-	if motion.actions_ready() and tray.inline_active():
-		felt.surface(self)
-	else:
-		felt.paint(self,font,motion.shown.wall,game.dealer,-1 if game.phase == Round.Phase.FINISHED else motion.active_seat())
+	if not (motion.actions_ready() and tray.inline_active()):
+		felt.compass(self,font,motion.shown.wall,game.dealer,-1 if game.phase == Round.Phase.FINISHED else motion.active_seat())
 	for seat in range(1,4):
 		_draw_opponent(seat,Layout.seat_pos(seat))
 	motion.paint_tiles(self,game.phase == Round.Phase.CARRY)
@@ -978,9 +1044,12 @@ func _draw_rules_overlay() -> void:
 		return
 	_draw_rules()
 
+func _seat_title(seat: int) -> String:
+	return SEATS[0] if seat==0 else Round.bot_name(SEATS[seat],game.bot_levels[seat])
+
 func _draw_opponent(seat: int, pos: Vector2) -> void:
 	var active: bool = seat == motion.active_seat() and game.phase != Round.Phase.FINISHED
-	var text := "%s · %s   %d 花   %d 分" % [SEATS[seat], game.seat_name(seat), motion.shown.flowers[seat].size(), game.scores[seat]]
+	var text := "%s  %s  %d花  %d分" % [_seat_title(seat), game.seat_name(seat), motion.shown.flowers[seat].size(), game.scores[seat]]
 	Felt.opponent(self,font,pos,text,active)
 
 func _draw_rules() -> void:
@@ -998,7 +1067,7 @@ func _draw_rule_lines() -> void:
 		["杠牌", "支持暗杠、明杠、补杠。杠后从牌尾补摸，可抢补杠。"],
 		["胡牌", "普通和型、七对、十三幺、不靠和组合龙等，均须够番。"],
 		["优先", "胡优先于碰、杠，再到吃。同优先级按出牌者下家起算。"],
-		["番数", "玩家 1 番起和，人机总番至少 8 番。每张花另加 1 番。"],
+		["番数", "1 番起和，困难人机会按局势决定是否胡牌。每花另加 1 番。" if game.hard_bot(1) else "玩家 1 番起和，一般人机总番至少 8 番。每花另加 1 番。"],
 		["圈风", "每四盘换圈，依次为东、南、西、北。"],
 		["积分", "未和者各付底分 8。自摸三家另付番分，点胡由放铳者另付。"]
 	]
