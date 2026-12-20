@@ -86,6 +86,11 @@ func _exercise() -> void:
 	root.add_child(view)
 	view.interval.stop()
 	await capture("login",view)
+	tap(view,"换服  ·  127.0.0.1:1")
+	check(view.configuring,"switch server from login")
+	await capture("server",view)
+	view._back()
+	check(not view.configuring,"server back returns to login")
 	var state := _lobby_data()
 	view.data = state
 	view.render()

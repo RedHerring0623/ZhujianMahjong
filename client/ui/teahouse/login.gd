@@ -25,6 +25,24 @@ func setup(owner_page) -> void:
 	back.add_theme_font_size_override("font_size",24 if wide else 18)
 	place(back,width-inset-(167 if wide else 130),38 if wide else 46,167 if wide else 130,75 if wide else 48)
 	place(label(self,"邀请码注册" if registration else "登录牌桌",32,Ink.GOLD),inset,151,width-inset*2,54)
+	var address: String = session.endpoint.trim_prefix("https://").trim_prefix("http://")
+	var location := Rect2(inset+147,140 if wide else 147,width-inset*2-147,70 if wide else 55)
+	if registration:
+		var current := label(self,address,23 if wide else 17,Art.DIM)
+		current.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		current.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		current.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		current.position = location.position
+		current.size = location.size
+	else:
+		var server := button(self,"换服  ·  "+address,session.configure_server.bind(true))
+		server.name = "ServerAddress"
+		server.accessibility_name = "切换服务器"
+		server.tooltip_text = "切换服务器　"+session.endpoint
+		server.clip_text = true
+		server.add_theme_font_size_override("font_size",24 if wide else 17)
+		server.position = location.position
+		server.size = location.size
 	var name_entry := _field("用户名",session.account,213,false,func(v): session.account = v)
 	var pass_entry := _field("密码","",346,true,func(v): session.secret = v)
 	pass_entry.text = session.secret

@@ -356,7 +356,7 @@ func room_details(r: Dictionary) -> void:
 	txt(p,seats,Rect2(46,322,668,50),25,FAINT,MIDDLE)
 	if extra:
 		var info := "仅观战公开牌面" if r.get("allow_watch",false) else ""
-		if r.get("auto_play",false): info += "　离线满 90 秒人机代打，重连接手"
+		if r.get("auto_play",false): info += "　离线满 90 秒人机代打，重连后接手"
 		txt(p,info.strip_edges(),Rect2(45,374,670,52),24,GOLD,MIDDLE)
 	var area := Rect2(171,h-124,418,81)
 	if Rooms.watchable(r):

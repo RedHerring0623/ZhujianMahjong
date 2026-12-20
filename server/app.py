@@ -37,8 +37,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         for key, value in headers:
             self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(payload)
+        try:
+            self.end_headers()
+            self.wfile.write(payload)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            # Cancelled polls and sign-outs can close the socket before a reply.
+            self.close_connection = True
 
     def admin(self):
         expected = "Basic " + base64.b64encode(("admin:"+self.server.password).encode()).decode()
@@ -162,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(error.status,{"error":str(error)})
         except (UnicodeError, ValueError):
             self.send_body(400,{"error":"请求格式无效"})
-        except (ConnectionResetError,BrokenPipeError):
+        except (ConnectionAbortedError,ConnectionResetError,BrokenPipeError):
             pass
         except Exception:
             import traceback

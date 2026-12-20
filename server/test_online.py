@@ -67,7 +67,7 @@ class OnlineMatch(ServiceCase):
                "--script", "res://tests/remember_login_test.gd", "--", self.url]
         try:
             for step in ["register", "reopen", "forgotten"]:
-                subprocess.run([*cmd, step, invite], check=True, timeout=30)
+                subprocess.run([*cmd, step, invite, str(service.DATA/"client-server.cfg")], check=True, timeout=30)
         finally:
             subprocess.run([*cmd, "cleanup"], check=True, timeout=15)
 

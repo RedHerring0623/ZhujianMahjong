@@ -97,7 +97,7 @@ func _options_changed() -> void:
 		button_style(auto_button,"selected" if options.auto_play else "normal")
 	error.text = "允许观众查看牌河、公开副露和分数，不能查看手牌" if options.allow_watch else default_note
 	if options.auto_play:
-		error.text = ("仅观战公开牌面　·　" if options.allow_watch else "")+"离线满 90 秒由人机代打，重连接手"
+		error.text = ("仅观战公开牌面　·　" if options.allow_watch else "")+"离线满 90 秒由人机代打，重连后接手"
 	error.add_theme_color_override("font_color",FAINT)
 
 func _toggle_auto() -> void:

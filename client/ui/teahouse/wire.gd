@@ -72,6 +72,7 @@ func _start(route: String, body: Dictionary) -> bool:
 	add_child(api)
 	pending[route] = api
 	api.timeout = 12.0
+	api.max_redirects = 0
 	var headers := PackedStringArray(["Content-Type: application/json","Authorization: Bearer "+session.token])
 	api.request_completed.connect(_response.bind(route,body,Time.get_ticks_msec(),api),CONNECT_ONE_SHOT)
 	if api.request(session.endpoint+"/api/"+route,headers,HTTPClient.METHOD_POST,JSON.stringify(body)) != OK:

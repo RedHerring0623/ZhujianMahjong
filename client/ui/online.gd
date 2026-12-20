@@ -25,6 +25,10 @@ var board: Board
 var end_button: Button
 const Scenery = preload("res://ui/teahouse/scenery.gd")
 const Login = preload("res://ui/teahouse/login.gd")
+const Address = preload("res://ui/teahouse/address.gd")
+var default_endpoint := ""
+var server_file := Address.PATH
+var configuring := false
 const Hub = preload("res://ui/teahouse/hub.gd")
 const Wire = preload("res://ui/teahouse/wire.gd")
 var wire: Wire
@@ -37,7 +41,8 @@ func _ready() -> void:
 	Cards.load_mods()
 	landscape.show_behind_parent = true
 	add_child(landscape)
-	endpoint = endpoint.strip_edges().trim_suffix("/")
+	default_endpoint = endpoint.strip_edges().trim_suffix("/")
+	endpoint = Address.read(server_file,default_endpoint)
 	_restore_login()
 	add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -115,10 +120,16 @@ func _menu() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not Phone.active and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
-		if is_instance_valid(hub) and hub.back():
+		if configuring:
+			configure_server(false)
+			get_viewport().set_input_as_handled()
+		elif is_instance_valid(hub) and hub.back():
 			get_viewport().set_input_as_handled()
 
 func _back() -> void:
+	if configuring:
+		configure_server(false)
+		return
 	if is_instance_valid(hub) and hub.back():
 		return
 	if is_instance_valid(board):
@@ -148,6 +159,21 @@ func _confirm_end() -> void:
 
 func _end_match() -> void:
 	request("end_match",{"code":board.room.code,"rev":int(board.room.rev)})
+
+func configure_server(editing: bool) -> void:
+	if not pending.is_empty() or not token.is_empty(): return
+	configuring = editing
+	notice.text = ""
+	render()
+
+func select_server(value: String) -> void:
+	if not configuring or not token.is_empty() or not pending.is_empty(): return
+	if endpoint!=value:
+		endpoint = value
+		invite = ""
+		submitted_login.clear()
+		_restore_login()
+	configure_server(false)
 
 func _toggle_registration() -> void:
 	if not pending.is_empty():
@@ -214,6 +240,7 @@ func request(route: String, payload := {}) -> void:
 			payload.modset = Cards.signature
 	api = HTTPRequest.new()
 	api.timeout = 12 if route=="state" else 30
+	api.max_redirects = 0
 	add_child(api)
 	api.request_completed.connect(_completed.bind(api),CONNECT_ONE_SHOT)
 	pending = route
@@ -429,6 +456,11 @@ func render() -> void:
 	if is_instance_valid(wire): wire.listen({})
 	landscape.scene = Scenery.GATE if data.is_empty() else Scenery.HALL
 	if data.is_empty():
+		if configuring:
+			var server := Address.new()
+			page.add_child(server)
+			server.setup(self)
+			return
 		var login := Login.new()
 		page.add_child(login)
 		login.setup(self)
