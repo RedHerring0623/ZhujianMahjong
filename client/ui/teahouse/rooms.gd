@@ -57,6 +57,12 @@ func _mode() -> void:
 static func available(r: Dictionary) -> bool:
 	return r.status=="waiting" and int(r.taken)<4 and bool(r.compatible) and not r.removed
 
+static func features(r: Dictionary) -> String:
+	return "允许观战" if r.get("allow_watch",false) else ""
+
+static func watchable(r: Dictionary) -> bool:
+	return r.status=="playing" and r.get("allow_watch",false) and not r.locked and not r.removed
+
 static func status(r: Dictionary) -> String:
 	if r.status=="playing":
 		return "第 %d / 5 局" % maxi(1,int(r.hand))
@@ -122,5 +128,8 @@ func _room(r: Dictionary) -> void:
 	txt(line,status(r),Rect2(547*unit,6,175*unit,h*0.48),26 if mobile else 21,JADE if available(r) and r.online else FAINT,MIDDLE)
 	txt(line,"开启角色" if r.characters else "关闭角色",Rect2(547*unit,h*0.49,175*unit,h*0.42),22 if mobile else 17,FAINT,MIDDLE)
 	var join := available(r)
+	if watchable(r):
+		btn(line,"观战",Rect2(w-124,(h-hit)/2.0,117,hit),hub.watch.bind(r),"normal","tiles")
+		return
 	var action: Callable = hub.join.bind(r.code,bool(r.locked)) if join else hub.room_details.bind(r)
 	btn(line,"加入" if join else "详情",Rect2(w-124,(h-hit)/2.0,117,hit),action,"selected" if join else "normal","lock" if r.locked else "")

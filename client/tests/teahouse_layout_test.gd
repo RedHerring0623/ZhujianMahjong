@@ -67,7 +67,7 @@ func _lobby_data() -> Dictionary:
 		friends.append({"name":names[i],"avatar":i+1,"presence":["idle","waiting","playing","offline"][mini(i,3)],
 			"accepted":1,"outgoing":0,"points":584-i*83,"room_code":null})
 	return JSON.parse_string(JSON.stringify({"user":{"name":"青竹","avatar":0,"points":1260,"quiet":0},
-		"lobby_api":1,"friends":friends,"room":null,"blocked":[],"challenges":[]}))
+		"lobby_api":1,"watch_api":1,"friends":friends,"room":null,"blocked":[],"challenges":[]}))
 
 func _run() -> void:
 	for dims in [Vector2i(1280,800),Vector2i(960,720),Vector2i(1280,720),Vector2i(1440,720),Vector2i(1600,720),Vector2i(1680,720)]:
@@ -100,13 +100,29 @@ func _exercise() -> void:
 		wire.rooms.append({"code":str(582716+i*1261),"host":state.friends[i].name,"title":titles[i],
 			"locked":i==1,"bots":i%3,"friend":i==0,"online":true,"avatar":i+1,"compatible":true,
 			"modded":i==1,"characters":i%2==0,"bot_level":i%2,"taken":[3,2,4,1,2,3][i],
-			"status":"playing" if i==2 else "waiting","hand":3,"removed":false})
+			"status":"playing" if i==2 else "waiting","allow_watch":i==2,"hand":3,"removed":false})
 	wire.directory_changed.emit()
 	if not Phone.active:
 		wire.messages = [{"id":1,"name":"听雨","kind":"text","created":1700000000,"text":"三缺一，有没有人来？","avatar":1},
 			{"id":2,"name":"小满","kind":"text","created":1700000015,"text":"等我一下，马上到！","avatar":3}]
 		wire.feed_changed.emit()
 	await capture("lobby",hub)
+	tap(hub.lobby,"观战")
+	await settle()
+	check(hub.dialog=="watch" and wire.watching==wire.rooms[2].code,"open from directory")
+	var public_view := {"code":wire.watching,"title":titles[2],"rev":12,"players":[],
+		"table":{"stage":"play","number":3,"total_hands":5,"scores":[46,-18,-2,-26],"dealer":0,
+			"wall":41,"turn":1,"last_river_seat":0,"wildcard":2,"rivers":[[4,9,15,1,3,24,20,5,29,1,32,24,15,5,12,8],
+			[31,12,1,12,4,8,19,22,20,23,31,14,31],[9,15,18,0,7,33,1,16,2,8,4],[7,1,30,20,21,24,27,19,17,16,14,28]],
+			"melds":[[[6,6,6]],[[2,3,4],[-1,-1,-1,-1]],[],[[16,16,16]]]}}
+	for i in 4:
+		public_view.players.append({"name":state.friends[i].name,"avatar":i+1,"is_bot":false})
+	wire.watch_update.emit(JSON.parse_string(JSON.stringify(public_view)))
+	await capture("watch",hub.pane)
+	wire.watch_update.emit({"code":wire.watching,"rev":12})
+	check(hub.spectator.table.wall==41,"preserve known spectator state")
+	tap(hub.pane,"退出观战")
+	check(wire.watching=="" and hub.dialog=="","watch session stops")
 	tap(hub.lobby,"好友房")
 	check(hub.lobby.rows.get_child_count()==1,"filter by friend")
 	tap(hub.lobby,"全部")
@@ -122,7 +138,10 @@ func _exercise() -> void:
 	if hub.dialog!="settings":
 		view.free()
 		return
+	tap(hub.form,"观战 · 关")
+	check(hub.form.options.allow_watch,"explicit watch opt in")
 	tap(hub.form,"私人 · 不列出")
+	check(not hub.form.options.allow_watch,"private disables spectators")
 	tap(hub.form,"困难")
 	tap(hub.form,"开启")
 	check(hub.form.options.private and hub.form.options.bot_level and hub.form.options.characters,"form toggles")

@@ -2,6 +2,7 @@ extends "res://ui/teahouse/widgets.gd"
 
 const Rooms = preload("res://ui/teahouse/rooms.gd")
 const Waiting = preload("res://ui/teahouse/waiting.gd")
+const Watching = preload("res://ui/teahouse/watching.gd")
 const People = preload("res://ui/teahouse/people.gd")
 const Chat = preload("res://ui/teahouse/chat.gd")
 const Form = preload("res://ui/teahouse/form.gd")
@@ -14,6 +15,7 @@ var room := {}
 var game := false
 var lobby: Rooms
 var waiting: Waiting
+var spectator: Watching
 var people: People
 var chat: Chat
 var expanded: Chat
@@ -49,6 +51,7 @@ func setup(client, network: Wire, on_board := false) -> void:
 	wire.inbox_changed.connect(_badges)
 	wire.hint.connect(hint)
 	wire.detail.connect(_result)
+	if not wire.watching.is_empty(): wire.observe("")
 	if game:
 		wire.listen({})
 		if not mobile:
@@ -121,11 +124,13 @@ func _header() -> void:
 		if room.locked: badge += " · 密码"
 		txt(left,room.title,Rect2(29,5,333,81),39,GOLD,LEFT,true)
 		btn(left,"# "+room.code,Rect2(369,y,193,h),copy_code,"flat","copy",26 if mobile else 22).tooltip_text = "复制房间号"
-		txt(left,badge,Rect2(576,12,172,69),23 if mobile else 19,PAPER)
+		var feature := Rooms.features(room)
+		txt(left,badge,Rect2(564,5 if feature else 12,200,42 if feature else 69),22 if mobile else 19,PAPER)
+		if feature: txt(left,feature,Rect2(553,45,230,40),21 if mobile else 18,GOLD)
 		messages_button = btn(left,"好友",Rect2(w-575,y,169,h),people_window.bind(0,false),"normal","friends",24 if mobile else 20)
 		chat_button = btn(left,"聊天",Rect2(w-393,y,171,h),open_chat.bind({}),"normal","chat",24 if mobile else 20)
 		btn(left,"暂离房间",Rect2(w-210,y,188,h),away,"normal","back")
-	last_heading = [user,room.get("title",""),room.get("private"),room.get("locked")]
+	last_heading = [user,room.get("title",""),room.get("private"),room.get("locked"),Rooms.features(room)]
 	_status()
 	_badges()
 
@@ -160,7 +165,7 @@ func sync() -> void:
 	var data: Dictionary = session.data
 	var previous := room
 	room = data.room if data.get("room")!=null else {}
-	if not game and last_heading!=[data.user,room.get("title",""),room.get("private"),room.get("locked")]:
+	if not game and last_heading!=[data.user,room.get("title",""),room.get("private"),room.get("locked"),Rooms.features(room)]:
 		_header()
 	if is_instance_valid(waiting): waiting.sync()
 	if is_instance_valid(people): people.sync()
@@ -267,6 +272,9 @@ func popup(key: String, title: String, dimensions: Vector2, sheet := true) -> Co
 
 func close() -> void:
 	if not is_instance_valid(layer): return
+	if is_instance_valid(spectator):
+		wire.observe("")
+		spectator = null
 	var reset := is_instance_valid(expanded)
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus and layer.is_ancestor_of(focus): focus.release_focus()
@@ -332,7 +340,9 @@ func _settings(current: Dictionary) -> void:
 	form.setup(self,current)
 
 func room_details(r: Dictionary) -> void:
-	var p := popup("details",r.title,Vector2(760,520))
+	var extra := Rooms.features(r)
+	var h := 580 if extra else 520
+	var p := popup("details",r.title,Vector2(760,h))
 	picture(p,Scenery.portrait(int(r.avatar)),Rect2(48,136,121,121))
 	txt(p,"房主　"+r.host,Rect2(191,133,510,57),29)
 	txt(p,"# "+r.code+"　·　"+Rooms.status(r),Rect2(191,193,510,49),25,JADE)
@@ -341,8 +351,20 @@ func room_details(r: Dictionary) -> void:
 	txt(p,options,Rect2(36,262,688,58),24,PAPER,MIDDLE)
 	var seats := "%d 名真人　·　%d 名人机　·　%d 个空位" % [r.taken-r.bots,r.bots,4-r.taken]
 	txt(p,seats,Rect2(46,322,668,50),25,FAINT,MIDDLE)
-	var b := btn(p,"输入密码加入" if r.locked else "加入房间",Rect2(171,396,418,81),join.bind(r.code,bool(r.locked)),"gold","lock" if r.locked else "play",28)
-	b.disabled = not Rooms.available(r)
+	if extra: txt(p,extra,Rect2(45,374,670,52),25,GOLD,MIDDLE)
+	var area := Rect2(171,h-124,418,81)
+	if Rooms.watchable(r):
+		btn(p,"进入观战",area,watch.bind(r),"gold","tiles",28)
+	else:
+		var b := btn(p,"输入密码加入" if r.locked else "加入房间",area,join.bind(r.code,bool(r.locked)),"gold","lock" if r.locked else "play",28)
+		b.disabled = not Rooms.available(r)
+
+func watch(r: Dictionary) -> void:
+	if not room.is_empty() or not Rooms.watchable(r): return
+	var p := popup("watch","",Vector2(1362+Phone.extra*2,838),false)
+	spectator = Watching.new()
+	position_at(p,spectator,Rect2(Vector2.ZERO,p.size))
+	spectator.setup(self,r)
 
 func join_code() -> void:
 	var p := popup("code","房间码加入",Vector2(667,370))

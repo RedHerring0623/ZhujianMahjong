@@ -1,6 +1,8 @@
 extends Node
 
 # Side channels have their own requests. They never cancel an action or replace a board.
+signal watch_update(payload: Dictionary)
+signal watch_error(reason: String, terminal: bool)
 signal directory_changed
 signal presence_changed
 signal feed_changed
@@ -13,6 +15,9 @@ const Cards = preload("res://game/augments.gd")
 var session
 var rooms := []
 var listed := false
+var watching := ""
+var observed_rev := -1
+var poll_watch := 0.0
 var online := 0
 var ping := -1
 var time_offset := 0
@@ -37,7 +42,10 @@ func _process(delta: float) -> void:
 	if clock >= due.pulse:
 		_start("pulse",{})
 		due.pulse = clock+10.0
-	if clock >= due.lobby and session.data.get("room")==null:
+	if not watching.is_empty() and clock>=poll_watch:
+		_start("watch",{"code":watching,"rev":observed_rev})
+		poll_watch = clock+1.25
+	if watching.is_empty() and clock >= due.lobby and session.data.get("room")==null:
 		_start("lobby",{"modset":Cards.signature})
 		due.lobby = clock+3.0
 	if clock >= due.feed:
@@ -83,7 +91,9 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 	var reply = JSON.parse_string(bytes.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS else null
 	if status!=200 or not reply is Dictionary:
 		var reason: String = reply.get("error","请求失败") if reply is Dictionary else "网络暂不可用，请稍后重试"
-		if route=="pulse":
+		if route=="watch":
+			watch_error.emit(reason,status in [400,401,403,404,410])
+		elif route=="pulse":
 			ping = -1
 			presence_changed.emit()
 		elif route=="feed" and status==403:
@@ -97,6 +107,10 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 			hint.emit("房间列表加载失败，正在重试")
 		return
 	match route:
+		"watch":
+			if reply.code==watching:
+				observed_rev = int(reply.rev)
+				watch_update.emit(reply)
 		"pulse":
 			online = int(reply.online)
 			ping = Time.get_ticks_msec()-started
@@ -143,6 +157,17 @@ func _response(result: int, status: int, _headers: PackedStringArray, bytes: Pac
 			hint.emit("举报已提交给管理员")
 		_:
 			detail.emit(route,reply)
+
+func observe(code: String) -> void:
+	if pending.has("watch"):
+		var api: HTTPRequest = pending.watch
+		pending.erase("watch")
+		api.cancel_request()
+		api.queue_free()
+	watching = code
+	observed_rev = -1
+	poll_watch = 0.0
+	if code.is_empty(): refresh_rooms()
 
 func refresh_rooms() -> void:
 	due.lobby = 0.0
