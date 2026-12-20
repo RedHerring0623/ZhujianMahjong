@@ -87,8 +87,10 @@ func _draw_seat(panel: Control, owner: int) -> void:
 		panel.draw_rect(Rect2(Vector2.ZERO,panel.size).grow(-4),GOLD,false,2)
 	var tint := GOLD if active else JADE
 	Art.label(panel,font,Vector2(w-221,46),"%d 分%s" % [table.scores[owner],delta],26,tint,198,RIGHT)
-	var wind: String = WINDS[posmod(owner-int(table.get("dealer",0)),4)]
-	var seat_title := wind+(" · 庄家" if owner==int(table.get("dealer",-1)) else "家")
+	var seat_title := "座位 %d" % (owner+1)
+	if table.has("dealer"):
+		var dealer := int(table.dealer)
+		seat_title = WINDS[posmod(owner-dealer,4)]+(" · 庄家" if owner==dealer else "家")
 	if active: seat_title += "　·　当前回合"
 	Art.label(panel,font,Vector2(104,79),seat_title,20,tint)
 	if not table.has("rivers"):

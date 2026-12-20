@@ -22,6 +22,7 @@ var last_id := 0
 var ads := {}
 var editing := ""
 var full_height := 0.0
+var resting_y := 0.0
 
 func setup(host, expanded := false) -> void:
 	hub = host
@@ -30,6 +31,7 @@ func setup(host, expanded := false) -> void:
 	var room: Dictionary = hub.room
 	var w := size.x
 	full_height = size.y
+	resting_y = position.y
 	var panel := box(self,Rect2(Vector2.ZERO,size))
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var x := 15
@@ -68,7 +70,12 @@ func setup(host, expanded := false) -> void:
 
 func fit_keyboard(available: float) -> void:
 	# Keep the channel and the composer in view while the message list shrinks.
-	var height := clampf(floorf(available)-16,hit*3+46,full_height)
+	# Use the gap beneath the waiting room header before panning the page.
+	var minimum := hit*3+46
+	var room := floorf(available+position.y-resting_y)-16
+	var lift := clampf(minimum-room,0.0,maxf(0.0,resting_y-117))
+	position.y = resting_y-lift
+	var height := clampf(room+lift,minimum,full_height)
 	if is_equal_approx(height,size.y): return
 	var follow := _at_bottom()
 	size.y = height

@@ -58,7 +58,7 @@ func setup(client) -> void:
 	url.text_submitted.connect(func(_text): _test())
 	result = txt(self,"",Rect2(48,281,764,74),24,FAINT)
 	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var note := txt(self,"只连接你信任的服务器。账号和战绩由各服分别保存，公网请用 HTTPS。",Rect2(48,363,764,91),24 if mobile else 22,PAPER)
+	var note := txt(self,"账号和战绩由各服分别保存。请只连接可信的服务器，公网请用 HTTPS 地址。",Rect2(48,363,764,91),24 if mobile else 22,PAPER)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	test = btn(self,"测试连接",Rect2(48,478,292,84),_test,"normal","refresh",26)
 	btn(self,"保存并返回",Rect2(361,478,450,84),_save,"gold","ready",28)
