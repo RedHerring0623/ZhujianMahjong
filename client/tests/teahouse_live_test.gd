@@ -47,7 +47,7 @@ func _connect_as(key: String) -> Online:
 	return view
 
 func _settle(client: Online) -> void:
-	await _await_condition(func(): return client.pending.is_empty(),"HTTP reply")
+	await _await_condition(func(): return client.pending.is_empty(),"HTTP reply "+client.pending)
 	await process_frame
 
 func _refresh(client: Online) -> void:
@@ -57,6 +57,49 @@ func _refresh(client: Online) -> void:
 func _run() -> void:
 	page = _connect_as("TEST_ACCOUNT")
 	await _settle(page)
+	if OS.get_cmdline_user_args().has("claim"):
+		await _claim_while_chatting()
+	else:
+		await _lobby()
+	page.free()
+	peer.free()
+	await process_frame
+	print("Live teahouse: ",failures," failures")
+	quit(1 if failures else 0)
+
+func _claim_while_chatting() -> void:
+	peer = _connect_as("TEST_HOST")
+	await _settle(peer)
+	var hub = page.hub
+	var board = page.board
+	await _await_condition(func(): return board.motion.actions_ready() and peer.board.motion.actions_ready(),"deal")
+	check(not board.has_action(),"waiting for another seat")
+	hub.open_chat({})
+	var draft := "等我应完这张牌"
+	hub.expanded.input.text = draft
+	hub.expanded.input.text_changed.emit(draft)
+	hub.expanded.input.grab_focus()
+	var original := page.endpoint
+	page.endpoint = original+"/offline"
+	await _refresh(page)
+	check(page.notice.text.contains("重连") and page.board==board,"connection interruption preserves table")
+	page.endpoint = original
+	await _refresh(page)
+	check(page.notice.text=="" and hub.expanded.input.text==draft,"reconnect keeps draft")
+	peer.hub.act("move",{"action":{"op":"discard","value":4}})
+	await _settle(peer)
+	await _refresh(page)
+	await _await_condition(func(): return board.has_action() and hub.dialog=="","collapse for claim")
+	check(board.g.claims.any(func(c):return c.kind=="pung"),"pung offered")
+	hub.open_chat({})
+	check(hub.expanded.input.text==draft,"claim preserved chat draft")
+	hub.close()
+	hub.act("move",{"action":{"op":"claim","value":0}})
+	await _settle(page)
+	await _await_condition(func(): return board.has_action() and board.g.claims.is_empty(),"player's draw after passing")
+	check(int(board.g.actor)==1 and page.board==board,"draw advances without resetting board")
+
+func _lobby() -> void:
 	var wire = page.wire
 	var hub = page.hub
 	await _await_condition(func(): return wire.listed and wire.online>0 and wire.messages.size()>0,"directory, presence, chat")
@@ -170,11 +213,6 @@ func _run() -> void:
 	await _settle(page)
 	check(page.hub.room.is_empty(),"back in lobby")
 	await _observe_public_game()
-	page.free()
-	peer.free()
-	await process_frame
-	print("Live teahouse: ",failures," failures")
-	quit(1 if failures else 0)
 
 func _observe_public_game() -> void:
 	await _refresh(peer)
